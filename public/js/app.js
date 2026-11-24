@@ -25,6 +25,7 @@ import * as store from "./views/store.js";
 import * as protection from "./views/protection.js";
 import * as events from "./views/events.js";
 import * as teleports from "./views/teleports.js";
+import * as entities from "./views/entities.js";
 import * as shop from "./views/shop.js";
 import * as wipes from "./views/wipes.js";
 import * as discord from "./views/discord.js";
@@ -34,10 +35,10 @@ import * as publicPage from "./views/public-page.js";
 import * as settings from "./views/settings.js";
 import * as account from "./views/account.js";
 
-const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings };
+const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings };
 
 const OWNER_NAV = [
-      { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["wipes", "Wipes & Events"]] },
+      { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
   { group: "COMMERCE", items: [["shop", "Shop & Kits"], ["orders", "Orders"], ["economy", "Currencies"], ["store", "Ads"]] },
   { group: "DISCORD", items: [["discord", "KOBAbot"], ["killfeed", "Killfeed Templates"], ["teams", "Roles"]] },
   { group: "Account", items: [["owner", "Bot setup"], ["account", "Settings"]] },

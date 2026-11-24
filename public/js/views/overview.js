@@ -1,4 +1,5 @@
-import { esc, fmt, compact, clock, countdown, timeAgo, dateTime, timezoneLabel, icon, sparkline, barChart, toast } from "../ui.js";
+import { esc, fmt, compact, countdown, timeAgo, dateTime, timezoneLabel, icon, sparkline, barChart, toast } from "../ui.js";
+import { bindFeedFilters, consoleLinesMarkup, feedFilterMarkup, visibleConsoleLines } from "../feed.js";
 import { featureToggle, bindFeatureToggles } from "./shared.js";
 
 export const title = "Overview";
@@ -16,6 +17,8 @@ export function render(state, ctx) {
   const online = Number(s.server.previewOnline) || s.derived.online;
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const ordersToday = (s.orders ?? []).filter((order) => Number(order.at) >= todayStart).length;
+  const consoleLines = s.console.slice(-60);
+  const consoleShown = visibleConsoleLines(consoleLines).length;
 
   return `
   <div class="grid cols-4">
@@ -53,18 +56,10 @@ export function render(state, ctx) {
         <div class="row" style="gap:6px"><a class="tag" href="#/account" title="Change timezone">${esc(timezoneLabel())}</a><span class="tag tag--green"><span class="dot dot--green"></span> connected</span></div>
       </div>
       <div class="console" style="margin:14px 16px 0">
+        ${feedFilterMarkup(consoleLines)}
         <button class="console-jump" type="button" data-console-jump hidden>Jump to latest ↓</button>
         <div class="console__body" id="console-body">
-          ${s.console
-            .slice(-60)
-            .map(
-              (l) => `<div class="console-line">
-                <time>${clock(l.ts)}</time>
-                <span class="lvl lvl--${esc(l.level)}">${esc(l.level.toUpperCase())}</span>
-                <span>${esc(l.text)}</span>
-              </div>`,
-            )
-            .join("")}
+          ${consoleLinesMarkup(consoleLines)}
         </div>
         <form class="console__input" id="console-form" autocomplete="off">
           <span class="prompt">rcon ›</span>
@@ -77,7 +72,7 @@ export function render(state, ctx) {
           .map((c) => `<button class="btn btn--xs btn--ghost" data-cmd="${esc(c)}">${esc(c)}</button>`)
           .join("")}
         <span class="spacer"></span>
-        <span class="hint">${s.console.length} lines buffered</span>
+        <span class="hint">${s.console.length} lines buffered · <span data-feed-visible>${consoleShown}</span> shown</span>
       </div>
     </section>
 
@@ -165,6 +160,7 @@ export function render(state, ctx) {
 }
 
 export function mount(root, ctx) {
+  bindFeedFilters(root);
   const body = root.querySelector("#console-body");
   const jump = root.querySelector("[data-console-jump]");
   if (body) {

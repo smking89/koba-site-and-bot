@@ -1,4 +1,5 @@
-import { esc, fmt, icon, toast, clock, timeAgo, confirmDialog } from "../ui.js";
+import { esc, fmt, icon, toast, timeAgo, confirmDialog } from "../ui.js";
+import { bindFeedFilters, consoleLinesMarkup, feedFilterMarkup, visibleConsoleLines } from "../feed.js";
 
 export const title = "Server management";
 export function subtitle(state) {
@@ -55,6 +56,8 @@ export function render(state) {
   const groups = s.commandGroups ?? [];
   const banned = s.bannedItems ?? [];
   const statusOn = s.status === "online";
+  const consoleLines = state.console.slice(-44);
+  const consoleShown = visibleConsoleLines(consoleLines).length;
 
   return `
   <div class="grid cols-4">
@@ -145,17 +148,9 @@ export function render(state) {
         <span class="tag tag--green"><span class="dot dot--green"></span> connected</span>
       </div>
       <div class="console" style="margin:12px 16px 0">
+        ${feedFilterMarkup(consoleLines)}
         <div class="console__body" id="console-body">
-          ${state.console
-            .slice(-44)
-            .map(
-              (line) => `<div class="console-line">
-                <time>${clock(line.ts)}</time>
-                <span class="lvl lvl--${esc(line.level)}">${esc(line.level.toUpperCase())}</span>
-                <span>${esc(line.text)}</span>
-              </div>`,
-            )
-            .join("")}
+          ${consoleLinesMarkup(consoleLines)}
         </div>
         <form class="console__input" id="console-form" autocomplete="off">
           <span class="prompt">rcon ›</span>
@@ -165,6 +160,8 @@ export function render(state) {
       </div>
       <div class="row row--wrap" style="padding:10px 16px 14px;gap:5px">
         ${["playerlist", "server.save", "server.info", "time", "help"].map((command) => `<button class="btn btn--xs btn--ghost" data-command="${command}">${command}</button>`).join("")}
+        <span class="spacer"></span>
+        <span class="hint"><span data-feed-visible>${consoleShown}</span> shown</span>
       </div>
     </section>
   </div>
@@ -287,6 +284,7 @@ export function render(state) {
 }
 
 export function mount(root, ctx) {
+  bindFeedFilters(root);
   const body = root.querySelector("#console-body");
   if (body) body.scrollTop = body.scrollHeight;
 

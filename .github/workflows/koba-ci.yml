@@ -1,0 +1,25 @@
+name: KOBA CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check dashboard modules
+        run: |
+          for file in public/js/feed.js public/js/views/entities.js public/js/views/overview.js public/js/views/server.js; do
+            node --check "$file"
+          done
+      - name: Landing plan copy
+        run: npm run plan:check
+      - name: Console feed taxonomy
+        run: npm run feed:check
+      - name: Entity tools wiring
+        run: npm run entities:check

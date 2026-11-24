@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Verifies Entity Tools end to end without a server: seed catalogs, the rendered
+// panels, and that every action the page emits is handled by server.ts.
+// Run with: node --experimental-strip-types scripts/check-entities.mjs
+import { existsSync, readFileSync } from "node:fs";
+import { createSeed, ENTITY_CATALOG, VEHICLE_CATALOG, BUILD_KINDS } from "../seed.ts";
+import * as page from "../public/js/views/entities.js";
+
+const failures = [];
+const expect = (ok, message) => {
+  if (!ok) failures.push(message);
+};
+const file = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+expect(page.title === "Entity Tools", `unexpected page title: ${page.title}`);
+expect(typeof page.render === "function" && typeof page.mount === "function", "entity page needs render and mount");
+
+const names = ENTITY_CATALOG.map((entry) => entry.name);
+expect(names.length >= 30, `entity catalog is thin: ${names.length} entries`);
+expect(new Set(names).size === names.length, "entity catalog has duplicate names");
+expect(ENTITY_CATALOG.every((entry) => entry.name && entry.group), "every entity needs a name and group");
+expect(VEHICLE_CATALOG.length >= 15, `vehicle catalog is thin: ${VEHICLE_CATALOG.length} entries`);
+
+const state = createSeed();
+const html = page.render(state, { state, action() {} });
+
+for (const heading of [
+  "Spawn Entity",
+  "Respawn Groups",
+  "Saved Entity Locations",
+  "Add Vehicle · Dial-a-Ride",
+  "Bridge Builder",
+  "House Builder",
+  "Apache Helicopter Sculpture",
+  "Node Sign Printer",
+  "Colosseum PVP Arena",
+  "Saved builds",
+]) {
+  expect(html.includes(heading), `missing panel: ${heading}`);
+}
+
+expect((html.match(/data-form="entityBuild"/g) ?? []).length === 5, "expected five builder forms");
+const spawnSelect = /<select name="entity" size="7"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "";
+expect(/<option value="[^"]+" selected>/.test(spawnSelect), "sized entity listbox must preselect an option");
+for (const kind of BUILD_KINDS) expect(html.includes(`data-kind="${kind}"`), `missing builder kind: ${kind}`);
+for (const group of state.entities.respawnGroups) expect(html.includes(group.name), `respawn group not rendered: ${group.name}`);
+for (const place of state.entities.locations) expect(html.includes(place.name), `saved location not rendered: ${place.name}`);
+
+const source = file("../public/js/views/entities.js");
+const actions = new Set([...source.matchAll(/ctx\.action\("([A-Za-z]+)"/g)].map((match) => match[1]));
+expect(actions.size >= 10, `expected the page to call several actions, found ${actions.size}`);
+const server = file("../server.ts");
+for (const action of actions) expect(server.includes(`case "${action}":`), `server.ts has no case for action ${action}`);
+
+for (const seedField of ["spawned", "respawnGroups", "locations", "builds", "fleet"]) {
+  expect(seedField in state.entities, `seed entities is missing ${seedField}`);
+}
+expect(state.entityCatalog?.length === ENTITY_CATALOG.length, "state must expose the entity catalog to the page");
+expect(state.vehicleCatalog?.length === VEHICLE_CATALOG.length, "state must expose the vehicle catalog to the page");
+
+const app = file("../public/js/app.js");
+expect(app.includes('"./views/entities.js"'), "app.js does not import the entity page");
+expect(app.includes('["entities", "Entity Tools"]'), "Entity Tools is missing from the owner navigation");
+
+// Bridge wiring: actions must be collectable and the bot must expose a narrow
+// console endpoint that only accepts entity commands.
+expect(server.includes("async function handleAction"), "handleAction must be async to await bridge delivery");
+expect(server.includes("deliverEntityCommands"), "server.ts has no entity bridge dispatcher");
+expect((server.match(/entityCommand\(/g) ?? []).length >= 7, "entity actions do not queue bridge commands");
+expect(server.includes("bridgeReady"), "state must report whether the bridge is ready");
+const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
+expect(html.includes("Local simulator") && bridgeHtml.includes("Bridge ready"), "entity page has no bridge status badge");
+
+// KOBA-Site.zip ships without kobabot/, so the bot-side check only runs in the repo.
+const botFile = new URL("../kobabot/src/services/bridge-server.js", import.meta.url);
+if (existsSync(botFile)) {
+  const bot = readFileSync(botFile, "utf8");
+  expect(bot.includes("area === 'console'"), "KOBABot bridge has no console route");
+  expect(bot.includes("SITE_CONSOLE_PREFIXES"), "bridge console route is not allowlisted");
+  for (const prefix of ["spawnentity ", "build.bridge ", "nodesign ", "teleport "]) {
+    expect(bot.includes(prefix), `bridge allowlist is missing ${prefix.trim()}`);
+  }
+}
+
+expect(file("../package.json").includes("package:zips"), "package.json has no package:zips script");
+expect(file("../scripts/package-zips.sh").includes("KOBA-Site.zip"), "packaging script does not build KOBA-Site.zip");
+
+if (failures.length) {
+  console.error("Entity tools check failed:\n");
+  for (const failure of failures) console.error(`- ${failure}`);
+  process.exit(1);
+}
+console.log(`Entity check passed: ${names.length} entities, ${actions.size} actions, 5 builders and the owner page are wired.`);

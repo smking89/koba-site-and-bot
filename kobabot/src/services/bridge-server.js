@@ -59,6 +59,18 @@ import { addClanRankIcon } from './badge-service.js';
 import { CLAN_RANK_TEMPLATES, CLAN_RANK_TIERS, RANK_PERMISSIONS } from '../config/clan-ranks.js';
 import { getRankIconForGuild } from '../db/repositories/clan-ranks.js';
 
+// The dashboard's Entity Tools may only run these command families through the
+// bridge; the endpoint is not a general-purpose console.
+const SITE_CONSOLE_PREFIXES = [
+  'spawnentity ',
+  'build.bridge ',
+  'build.house ',
+  'build.apache ',
+  'build.colosseum ',
+  'nodesign ',
+  'teleport ',
+];
+
 const log = createLogger('bridge');
 
 /**
@@ -188,6 +200,18 @@ async function route({ method, parts, body, query }) {
   if (kind !== 'guilds' || !guildId) return null;
 
   const guild = guildOrThrow(guildId);
+
+  if (area === 'console' && method === 'POST') {
+    const command = String(body?.command ?? '').trim();
+    if (!command || command.length > 400) throw new ValidationError('A console command is required (400 characters at most).');
+    if (!SITE_CONSOLE_PREFIXES.some((prefix) => command.startsWith(prefix))) {
+      throw new ValidationError('That console command is not allowed from the site.');
+    }
+    const connection = runtime.rconManager?.connectionFor?.(guild.id);
+    if (!connection) throw new ValidationError('No game server is connected to this Discord server.');
+    await connection.send(command);
+    return { command, serverId: connection.serverId };
+  }
 
   if (!area && method === 'GET') {
     return {

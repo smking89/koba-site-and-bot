@@ -62,6 +62,103 @@ const KILL_SEED = [
   ["Diesel_Dan", "WetSock", "M39 Rifle", 132, true, 1900],
 ];
 
+export const ENTITY_CATALOG: { name: string; group: string }[] = [
+  { name: "40mm Smoke Screen (Deployed)", group: "Deployable" },
+  { name: "SAM Site (No Power/Ammo)", group: "Deployable" },
+  { name: "Auto Turret", group: "Deployable" },
+  { name: "Shotgun Trap", group: "Deployable" },
+  { name: "Flame Turret", group: "Deployable" },
+  { name: "Bear Trap", group: "Deployable" },
+  { name: "Landmine", group: "Deployable" },
+  { name: "Campfire", group: "Deployable" },
+  { name: "Furnace", group: "Deployable" },
+  { name: "Small Stash", group: "Deployable" },
+  { name: "Sleeping Bag", group: "Deployable" },
+  { name: "Tool Cupboard", group: "Deployable" },
+  { name: "Medium Palm Tree", group: "Foliage" },
+  { name: "Short Palm Tree A", group: "Foliage" },
+  { name: "Short Palm Tree B", group: "Foliage" },
+  { name: "Short Palm Tree C", group: "Foliage" },
+  { name: "Small Palm Tree A", group: "Foliage" },
+  { name: "Small Palm Tree B", group: "Foliage" },
+  { name: "Small Palm Tree C", group: "Foliage" },
+  { name: "Tall Palm Tree A", group: "Foliage" },
+  { name: "Tall Palm Tree B", group: "Foliage" },
+  { name: "Tall Palm Tree C", group: "Foliage" },
+  { name: "Medium Bush", group: "Foliage" },
+  { name: "Large Bush", group: "Foliage" },
+  { name: "Stone Node", group: "Ore node" },
+  { name: "Metal Node", group: "Ore node" },
+  { name: "Sulfur Node", group: "Ore node" },
+  { name: "HQM Node", group: "Ore node" },
+  { name: "Wood Box", group: "Loot box" },
+  { name: "Icy Box", group: "Loot box" },
+  { name: "Lockdown Box", group: "Loot box" },
+  { name: "Love Box", group: "Loot box" },
+  { name: "Barrel", group: "Loot box" },
+  { name: "Oil Barrel", group: "Loot box" },
+  { name: "Recycler", group: "Prefab" },
+  { name: "Repair Bench", group: "Prefab" },
+  { name: "Research Table", group: "Prefab" },
+  { name: "Supply Drop", group: "Prefab" },
+  { name: "Bradley APC", group: "Prefab" },
+  { name: "Patrol Helicopter", group: "Prefab" },
+  { name: "Chinook", group: "Prefab" },
+];
+
+export const VEHICLE_CATALOG = [
+  "2 Module Car (Premade)",
+  "3 Module Car (Premade)",
+  "4 Module Car (Premade)",
+  "Bicycle",
+  "Tricycle",
+  "Motorcycle",
+  "Sedan",
+  "Hot Air Balloon",
+  "Minicopter",
+  "Scrap Transport Helicopter",
+  "Attack Helicopter",
+  "Rowboat",
+  "RHIB",
+  "Tugboat",
+  "Kayak",
+  "Submarine Solo",
+  "Submarine Duo",
+  "Snowmobile",
+  "Horse",
+];
+
+export const NODE_TYPES = ["Stone", "Metal", "Sulfur"] as const;
+export const BOX_TYPES = ["Ore Nodes", "Wood Box", "Icy Box", "Lockdown Box", "Love Box"] as const;
+export const SIGN_MATERIALS = ["Stone", "Metal", "Sulfur", "Wood", "Icy Box", "Lockdown Box", "Love Box"] as const;
+export const BUILD_KINDS = ["bridge", "house", "apache", "nodeSign", "colosseum"] as const;
+
+export type EntityToolState = {
+  spawned: { id: string; entity: string; player: string; location: string; at: number; source: string }[];
+  respawnGroups: { id: string; name: string; entity: string; player: string; location: string; intervalMin: number; enabled: boolean; lastRespawn: number; spawns: number }[];
+  locations: { id: string; name: string; entity: string; player: string; grid: string; x: number; y: number; z: number; at: number }[];
+  builds: {
+    id: string;
+    kind: string;
+    player: string;
+    grid: string;
+    x: number;
+    y: number;
+    z: number;
+    entityType: string;
+    nodes: string[];
+    line1?: string;
+    line2?: string;
+    material?: string;
+    camouflage?: boolean;
+    autoRespawn: boolean;
+    intervalMin: number;
+    lastBuilt: number;
+    count: number;
+  }[];
+  fleet: { vehicle: string; minBattlepass: number; vipBypass: boolean; cooldownMin: number; prompt: string };
+};
+
 function pick<T>(arr: readonly T[], i: number): T {
   return arr[i % arr.length];
 }
@@ -201,6 +298,8 @@ export function createSeed() {
         { id: "cg2", name: "Nightly reset", commands: ["server.save", "weather Clear", "time 12"], enabled: false },
       ],
     },
+    entityCatalog: ENTITY_CATALOG,
+    vehicleCatalog: VEHICLE_CATALOG,
     features: {
       economy: true, store: true, battlepass: true, orp: true, srp: false,
       events: true, teleportsHome: true, teleportsTeam: true, dialARide: true,
@@ -281,6 +380,45 @@ export function createSeed() {
         { playerId: "p9", system: "Dial-a-Ride", remaining: 611 },
       ],
     },
+    entities: {
+      spawned: [
+        { id: "en1", entity: "SAM Site (No Power/Ammo)", player: "VexedRaccoon", location: "G9 · Dome", at: now - 3 * HOUR, source: "manual" },
+        { id: "en2", entity: "Medium Palm Tree", player: "hazmatt", location: "I12 · Launch Site", at: now - 9 * HOUR, source: "respawn" },
+        { id: "en3", entity: "40mm Smoke Screen (Deployed)", player: "quietbean", location: "F7 · Outpost", at: now - 26 * HOUR, source: "location" },
+      ],
+      respawnGroups: [
+        { id: "rg1", name: "Dome palm grove", entity: "Medium Palm Tree", player: "hazmatt", location: "G9 · Dome", intervalMin: 60, enabled: true, lastRespawn: now - 42 * 60 * 1000, spawns: 14 },
+        { id: "rg2", name: "Outpost smoke cover", entity: "40mm Smoke Screen (Deployed)", player: "quietbean", location: "F7 · Outpost", intervalMin: 180, enabled: false, lastRespawn: now - 5 * HOUR, spawns: 6 },
+      ],
+      locations: [
+        { id: "el1", name: "Outpost trader pad", entity: "40mm Smoke Screen (Deployed)", player: "quietbean", grid: "F7 · Outpost", x: 0, y: 0, z: 0, at: now - 30 * HOUR },
+        { id: "el2", name: "Dome palm row", entity: "Tall Palm Tree A", player: "hazmatt", grid: "G9 · Dome", x: 0, y: 0, z: 0, at: now - 2 * 24 * HOUR },
+      ],
+      builds: [
+        {
+          id: "bd1", kind: "bridge", player: "Sgt_Pepper88", grid: "F7 · Outpost", x: 0, y: 0, z: 0,
+          entityType: "Ore Nodes", nodes: ["Stone", "Metal", "Sulfur"], autoRespawn: true, intervalMin: 60,
+          lastBuilt: now - 4 * HOUR, count: 3,
+        },
+        {
+          id: "bd2", kind: "house", player: "quietbean", grid: "G9 · Dome", x: 0, y: 0, z: 0,
+          entityType: "Ore Nodes", nodes: ["Stone", "Metal"], autoRespawn: false, intervalMin: 60,
+          lastBuilt: now - 2 * 24 * HOUR, count: 1,
+        },
+        {
+          id: "bd3", kind: "nodeSign", player: "C4_Carol", grid: "I12 · Launch Site", x: 0, y: 0, z: 0,
+          entityType: "", nodes: [], line1: "KOBA GAMES", line2: "wipe day +1", material: "Stone",
+          autoRespawn: false, intervalMin: 60, lastBuilt: now - 26 * HOUR, count: 1,
+        },
+      ],
+      fleet: {
+        vehicle: "2 Module Car (Premade)",
+        minBattlepass: 0,
+        vipBypass: false,
+        cooldownMin: 15,
+        prompt: "<color=#00ff00>{player}</color>, use the emote again within 10 seconds to spawn a {vehicle}.",
+      },
+    } satisfies EntityToolState,
     bounties: [
       { id: "b1", target: "KOS_Kyle", amount: 4000, placedBy: "quietbean", ts: now - 25 * 60 * 1000 },
       { id: "b2", target: "doorcampdave", amount: 1500, placedBy: "Sparrow", ts: now - 2 * HOUR },

@@ -1,8 +1,8 @@
 # KOBA
 
-A Rust Console Edition server-management dashboard plus KOBAbot — modelled on
-the feature set of Ch33ky's RCE Bot. Built for PS5/Xbox servers that can't run mods:
-everything works over RCON, with the dashboard as the control surface.
+A Rust Console Edition server-management dashboard plus KOBAbot, built for
+PS5/Xbox servers that can't run mods: everything works over RCON, with the
+dashboard as the control surface.
 
 The official KOBA GAMES wordmark and red flame mark live in `public/assets/` (`koba-wordmark.png`,
 `koba-mark.png`) with the favicon set at `public/favicon.ico`, `public/favicon.png` and
@@ -27,6 +27,12 @@ Runtime data lives in `data/db.json` and is seeded on first start; delete it to
 start over.
 
 ## Deploy
+
+Build the two downloadable archives (default output `~/Desktop/koba zips`):
+
+```sh
+npm run package:zips
+```
 
 Copy the runtime to a local or remote directory without touching its data,
 secrets or installed dependencies:
