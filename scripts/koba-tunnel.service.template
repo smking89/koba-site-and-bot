@@ -1,0 +1,25 @@
+[Unit]
+Description=KOBA remote access (password proxy + Cloudflare tunnel)
+Documentation=file://@ROOT@/README.md
+After=network-online.target koba-app.service
+Wants=network-online.target koba-app.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+Environment=PATH=@HOME@/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=@ROOT@/scripts/koba-tunnel.sh run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+SyslogIdentifier=koba-tunnel
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

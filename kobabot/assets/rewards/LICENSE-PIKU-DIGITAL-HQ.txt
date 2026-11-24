@@ -1,0 +1,13 @@
+PIKU DIGITAL HQ ASSET LICENSE
+
+You may use and modify these assets in personal and commercial end products, including games, applications, videos and promotional material.
+
+Attribution is not required.
+
+You may not resell, redistribute, share, sublicense or republish the original or modified assets as standalone files, source assets, templates, stock content or another asset pack.
+
+You may not use these assets, or modified versions of them, to train machine-learning or generative-AI models.
+
+This license is non-exclusive. Ownership of the asset pack remains with PIKU DIGITAL HQ.
+
+The assets are provided as-is, without warranty. You are responsible for testing them in your project and complying with applicable laws and platform rules.

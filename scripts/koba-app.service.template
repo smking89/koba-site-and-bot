@@ -1,0 +1,29 @@
+[Unit]
+Description=KOBA dashboard
+Documentation=file://@ROOT@/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=@ROOT@
+EnvironmentFile=-@ROOT@/.env
+Environment=PATH=@HOME@/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=NODE_ENV=production
+Environment=PORT=8787
+Environment=HOST=127.0.0.1
+ExecStart=@NODE@ --experimental-strip-types server.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=true
+SyslogIdentifier=koba-app
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

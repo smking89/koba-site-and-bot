@@ -1,0 +1,17 @@
+[Unit]
+Description=KOBA health watchdog
+Documentation=file://@ROOT@/README.md
+After=koba-app.service koba-tunnel.service
+Wants=koba-app.service koba-tunnel.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+EnvironmentFile=-@ROOT@/.env
+ExecStart=@ROOT@/scripts/health-watchdog.sh
+Nice=10
+IOSchedulingClass=best-effort
+NoNewPrivileges=true
+SyslogIdentifier=koba-watchdog
+StandardOutput=journal
+StandardError=journal

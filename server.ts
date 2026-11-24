@@ -1,0 +1,3078 @@
+// KOBA – single Node process: static dashboard, JSON API and a small
+// server simulator so the dashboard feels alive without a live game server.
+//
+// Replace `simulateTick` with a real Nitrado/GPortal RCON client to go live.
+
+import { createSeed, RUST_ITEMS, type Account, type ConsoleLink, type ConsolePlatform, type DB, type PublicPageContent, type PublicPageRecord } from "./seed.ts";
+import { KIT_CATALOG, KIT_CATEGORIES } from "./catalog.ts";
+import { pageMarkup } from "./public/js/public-page-view.js";
+import { esc } from "./public/js/ui.js";
+import { createServer } from "node:http";
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL(".", import.meta.url));
+// Load the project .env for direct/Plesk launches. Existing process env wins,
+// so systemd EnvironmentFile and test overrides keep working unchanged.
+try {
+  process.loadEnvFile(join(ROOT, ".env"));
+} catch (err: any) {
+  if (err?.code !== "ENOENT") console.warn("Could not load .env:", err?.message ?? err);
+}
+const PUBLIC = join(ROOT, "public");
+const DB_DIR = join(ROOT, "data");
+const DB_FILE = join(DB_DIR, "db.json");
+const UPLOAD_DIR = join(DB_DIR, "uploads");
+const PORT = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 8787;
+const HOST = (process.env.HOST || "127.0.0.1").trim() || "127.0.0.1";
+
+mkdirSync(DB_DIR, { recursive: true });
+mkdirSync(UPLOAD_DIR, { recursive: true });
+
+function loadDB(): DB {
+  const fresh = createSeed();
+  try {
+    if (existsSync(DB_FILE)) {
+      // Merge over fresh defaults so an older db.json never misses a top-level key.
+      const saved = JSON.parse(readFileSync(DB_FILE, "utf8")) as Partial<DB>;
+      const merged = { ...fresh, ...saved } as DB;
+      // Older databases predate the VIP kit flag. Keep the seeded VIP kit
+      // restricted after an upgrade instead of quietly making it public.
+      const vipKit = merged.kits.find((kit) => kit.id === "kit4");
+      if (vipKit && (vipKit as any).vipOnly === undefined) (vipKit as any).vipOnly = true;
+      return merged;
+    }
+  } catch (err) {
+    console.error("Could not read data/db.json, seeding fresh:", err);
+  }
+  save(fresh);
+  return fresh;
+}
+
+function save(data: DB = db) {
+  writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+}
+
+let db: DB = loadDB();
+const startedAt = Date.now();
+
+// Older data/db.json files predate Server Management, so fill in any missing
+// operational fields without resetting the owner's existing settings.
+function normalizeOperations() {
+  const defaults = {
+    time: 12,
+    weather: "Clear",
+    skipNight: false,
+    autoSkipNight: false,
+    modifiers: {
+      pvp: "disabled",
+      pvpBuildings: "disabled",
+      cargoLimit: 3,
+      bradleyRespawn: 30,
+      codeLock: 900,
+      turretRadius: 40,
+      turretLimit: 12,
+      demolishHammer: false,
+      gatherScale: 1,
+      smeltScale: 1,
+      yieldScale: 1,
+      toolScale: 1,
+      otherScale: 1,
+      farmTick: 1,
+      ceilingLight: 1,
+      sprinklerRadius: 1,
+      decayScale: 1,
+      maxSleepingBags: 5,
+      sleepBagReuse: true,
+    },
+    bannedItems: [],
+    broadcasts: [],
+    schedules: [],
+    commandGroups: [],
+  };
+  (db.server as any).time ??= defaults.time;
+  (db.server as any).weather ??= defaults.weather;
+  (db.server as any).skipNight ??= defaults.skipNight;
+  (db.server as any).autoSkipNight ??= defaults.autoSkipNight;
+  if (Number((db.server as any).maxPlayers) === 60) (db.server as any).maxPlayers = 100;
+  (db.server as any).previewOnline ??= Math.min(Number((db.server as any).maxPlayers) || 100, 84);
+  (db.server as any).modifiers = { ...defaults.modifiers, ...((db.server as any).modifiers ?? {}) };
+  (db.server as any).bannedItems = Array.isArray((db.server as any).bannedItems) ? (db.server as any).bannedItems : defaults.bannedItems;
+  (db.server as any).broadcasts = Array.isArray((db.server as any).broadcasts) ? (db.server as any).broadcasts : defaults.broadcasts;
+  (db.server as any).schedules = Array.isArray((db.server as any).schedules) ? (db.server as any).schedules : defaults.schedules;
+  (db.server as any).commandGroups = Array.isArray((db.server as any).commandGroups) ? (db.server as any).commandGroups : defaults.commandGroups;
+  (db as any).tickets = Array.isArray((db as any).tickets) ? (db as any).tickets : [];
+  for (const player of db.players) {
+    (player as any).lastDaily ??= 0;
+    (player as any).kitClaims = (player as any).kitClaims ?? {};
+  }
+}
+
+normalizeOperations();
+
+// ── uploaded avatars/banners ───────────────────────────────────────────────
+const UPLOAD_NAME = /^[a-f0-9]{40}\.(png|jpg|webp|gif)$/;
+const UPLOAD_GRACE_MINUTES = Number(process.env.UPLOAD_GRACE_MINUTES ?? 15);
+const UPLOAD_GRACE_MS = (Number.isFinite(UPLOAD_GRACE_MINUTES) ? Math.max(0, UPLOAD_GRACE_MINUTES) : 15) * 60_000;
+
+function referencedUploads() {
+  const names = new Set<string>();
+  const add = (value: unknown) => {
+    const match = /^\/uploads\/([a-f0-9]{40}\.(?:png|jpg|webp|gif))$/.exec(String(value ?? ""));
+    if (match) names.add(match[1]);
+  };
+  for (const entry of Object.values(db.profileImages ?? {})) {
+    for (const value of Object.values(entry ?? {})) add(value);
+  }
+  for (const page of db.publicPages ?? []) {
+    for (const content of [page.draft, page.published]) {
+      if (!content) continue;
+      add(content.avatar);
+      add(content.banner);
+    }
+  }
+  return names;
+}
+
+/** Deletes uploaded files no profile points at. `graceMs` protects in-flight uploads. */
+function pruneUploads(graceMs = UPLOAD_GRACE_MS) {
+  const keep = referencedUploads();
+  let removed = 0;
+  for (const name of readdirSync(UPLOAD_DIR)) {
+    if (!UPLOAD_NAME.test(name) || keep.has(name)) continue;
+    try {
+      if (Date.now() - statSync(join(UPLOAD_DIR, name)).mtimeMs >= graceMs) {
+        unlinkSync(join(UPLOAD_DIR, name));
+        removed += 1;
+      }
+    } catch {
+      /* already removed by another sweep */
+    }
+  }
+  return removed;
+}
+
+const startupPruned = pruneUploads(0);
+if (startupPruned) console.log(`Pruned ${startupPruned} unreferenced upload${startupPruned === 1 ? "" : "s"}.`);
+
+// Accounts created before KOBAids were generated get one once; it is never editable after this.
+const missingKobaIds = db.accounts.filter((account) => !account.kobaId);
+if (missingKobaIds.length) {
+  for (const account of missingKobaIds) account.kobaId = generateKobaId(account.role);
+  save();
+}
+
+const SNOWFLAKE = /^\d{15,25}$/;
+const CONSOLE_ORDER: ConsolePlatform[] = ["xbox", "playstation"];
+function normalizeAccountConsoles(account: Account) {
+  account.consoles ??= {};
+  if (account.console) account.consoles[account.console.platform] ??= account.console;
+  const primary = CONSOLE_ORDER.map((platform) => account.consoles?.[platform]).find(Boolean);
+  if (primary) account.console = primary;
+  return account;
+}
+for (const account of db.accounts) {
+  normalizeAccountConsoles(account);
+  account.guildIds = [...new Set((account.guildIds ?? []).filter((id) => SNOWFLAKE.test(String(id))))].slice(-20);
+  account.unlinkedGuildIds = [...new Set((account.unlinkedGuildIds ?? []).filter((id) => SNOWFLAKE.test(String(id))))].slice(-50);
+}
+const checkoutOption = (tier: BillingTier, interval: BillingInterval) =>
+  stripeReady ? Boolean(stripePrice(tier, interval)) : interval === "month" && Boolean(legacyCheckoutUrl);
+function consoleLinks(account: Account): ConsoleLink[] {
+  normalizeAccountConsoles(account);
+  return CONSOLE_ORDER.map((platform) => account.consoles?.[platform]).filter((link): link is ConsoleLink => Boolean(link));
+}
+function primaryConsole(account: Account): ConsoleLink | undefined {
+  return consoleLinks(account)[0];
+}
+function setConsoleLink(account: Account, link: ConsoleLink) {
+  normalizeAccountConsoles(account);
+  account.consoles![link.platform] = link;
+  account.console = primaryConsole(account);
+}
+
+// ── sessions, roles and the KOBAbot bridge ─────────────────────────────────
+type Role = "owner" | "player";
+const billingTier = (value: unknown): BillingTier | null => (value === "max" ? "max" : value === "pro" ? "pro" : null);
+type Session = {
+  role: Role;
+  name: string;
+  accountId?: string;
+  email?: string;
+  discordId?: string;
+  xboxId?: string;
+  kobaId?: string;
+  console?: Account["console"];
+  consoles?: Account["consoles"];
+  requestedPlan?: "pro" | "max";
+  region?: PlayRegion;
+  playerId?: string;
+  guildId?: string;
+  timezone?: string;
+  clockFormat?: "12h" | "24h";
+  createdAt: number;
+};
+
+const sessions = new Map<string, Session>();
+const OWNER_EMAILS = (process.env.OWNER_EMAILS || "")
+  .split(",")
+  .map((value) => value.trim().toLowerCase())
+  .filter(Boolean);
+const BRIDGE_URL = (process.env.KOBABOT_BRIDGE_URL || "http://127.0.0.1:8791").replace(/\/+$/, "");
+const BRIDGE_SECRET = process.env.BRIDGE_SECRET || "";
+const DEFAULT_GUILD_ID = process.env.KOBABOT_GUILD_ID || "";
+
+// Stripe Checkout is created server-side so the secret never reaches the browser.
+// Price IDs are recurring; the legacy static URL remains as a monthly fallback.
+type BillingTier = "pro" | "max";
+type BillingInterval = "month" | "year";
+const STRIPE_SECRET_KEY = String(process.env.STRIPE_SECRET_KEY || "").trim();
+const STRIPE_WEBHOOK_SECRET = String(process.env.STRIPE_WEBHOOK_SECRET || "").trim();
+const STRIPE_API_BASE = (process.env.STRIPE_API_BASE || "https://api.stripe.com/v1").replace(/\/+$/, "");
+const STRIPE_PRICES: Record<BillingTier, Record<BillingInterval, string>> = {
+  pro: {
+    month: String(process.env.STRIPE_PRICE_PRO || "").trim(),
+    year: String(process.env.STRIPE_PRICE_PRO_ANNUAL || process.env.STRIPE_PRICE_PRO_YEARLY || "").trim(),
+  },
+  max: {
+    month: String(process.env.STRIPE_PRICE_MAX || "").trim(),
+    year: String(process.env.STRIPE_PRICE_MAX_ANNUAL || process.env.STRIPE_PRICE_MAX_YEARLY || "").trim(),
+  },
+};
+const stripePrice = (tier: BillingTier, interval: BillingInterval) => STRIPE_PRICES[tier][interval];
+const stripeConfigured = Boolean(STRIPE_SECRET_KEY);
+// Taking a card payment without a verified webhook would leave the account
+// unentitled, so checkout stays off until the signing secret is present too.
+const stripeReady = stripeConfigured && Boolean(STRIPE_WEBHOOK_SECRET) && Object.values(STRIPE_PRICES).some((prices) => prices.month || prices.year);
+const legacyCheckoutUrl = String(process.env.KOBA_PLAN_CHECKOUT_URL || "").trim();
+const checkoutReady = stripeReady || Boolean(legacyCheckoutUrl);
+
+// Checkout sessions are expensive and can create duplicate subscriptions. Keep a
+// short per-account window plus an in-flight guard; this is intentionally in memory
+// because the dashboard runs as a single process and sessions are already in memory.
+const BILLING_ATTEMPT_WINDOW_MS = 10 * 60_000;
+const BILLING_MAX_ATTEMPTS = 5;
+const billingAttempts = new Map<string, number[]>();
+const billingLocks = new Set<string>();
+function allowBillingAttempt(key: string) {
+  const now = Date.now();
+  const recent = (billingAttempts.get(key) ?? []).filter((time) => now - time < BILLING_ATTEMPT_WINDOW_MS);
+  if (recent.length >= BILLING_MAX_ATTEMPTS) {
+    billingAttempts.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  billingAttempts.set(key, recent);
+  return true;
+}
+const activeSubscription = (account: Account) =>
+  Boolean(account.stripeSubscriptionId) && ["active", "trialing", "past_due"].includes(String(account.planStatus ?? ""));
+
+const BOT_API_SECRET = process.env.BOT_API_SECRET || "";
+// Same alphabet KOBAbot uses: no 0/1/I/L/O; ids start with P or B.
+const KOBA_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const PLAY_REGION_IDS = ["na", "eu", "oce", "asia-sa"] as const;
+type PlayRegion = (typeof PLAY_REGION_IDS)[number];
+
+class BridgeError extends Error {
+  status: number;
+  constructor(message: string, status = 502) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function botAuthorized(req: any) {
+  if (!BOT_API_SECRET) return false;
+  const given = Buffer.from(String(req.headers.authorization ?? ""));
+  const expected = Buffer.from(`Bearer ${BOT_API_SECRET}`);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function botProfile(account: Account) {
+  return {
+    ok: true,
+    kobaId: account.kobaId,
+    displayName: account.name,
+    username: account.email?.split("@")[0] ?? account.name,
+    discordIds: account.discordId ? [account.discordId] : [],
+    // A console link is verified by KOBAbot's in-game/DM flow, so it is safe to
+    // offer as a one-click identity to the bot. XUID is optional because manual
+    // console links do not expose one.
+    xbox: consoleLinks(account).filter((link) => link.platform === "xbox").map((link) => ({ gamertag: link.gamertag, xuid: null })),
+    playstation: consoleLinks(account).filter((link) => link.platform === "playstation").map((link) => ({ gamertag: link.gamertag })),
+    consoles: consoleLinks(account),
+    requestedPlan: account.requestedPlan ?? null,
+    region: account.region ?? null,
+  };
+}
+
+function parseCookies(header = ""): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of header.split(";")) {
+    const index = part.indexOf("=");
+    if (index < 1) continue;
+    out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+  }
+  return out;
+}
+
+const SESSION_TTL_MS = 7 * 86_400_000;
+
+function sessionOf(req: any): Session | null {
+  const token = parseCookies(req.headers.cookie || "").koba_session;
+  if (!token) return null;
+  const session = sessions.get(token);
+  if (!session) return null;
+  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
+    sessions.delete(token);
+    return null;
+  }
+  return session;
+}
+
+type BridgeOptions = { method?: string; body?: unknown; timeout?: number };
+
+/** Calls KOBAbot's local bridge (kobabot/src/services/bridge-server.js). The secret never reaches the browser. */
+async function callBridge(pathname: string, { method = "GET", body, timeout = 6000 }: BridgeOptions = {}) {
+  if (!BRIDGE_SECRET) {
+    throw new BridgeError("Set BRIDGE_SECRET in the dashboard environment (same value as the bot's) to control KOBAbot from here.", 503);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(`${BRIDGE_URL}${pathname}`, {
+      method,
+      headers: { authorization: `Bearer ${BRIDGE_SECRET}`, "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => ({ ok: false, error: "The bot bridge returned a non-JSON response." }))) as Record<string, any>;
+    if (!res.ok || data?.ok === false) throw new BridgeError(String(data?.error ?? `Bot bridge responded ${res.status}.`), res.status === 401 ? 401 : 400);
+    return data;
+  } catch (err: any) {
+    if (err instanceof BridgeError) throw err;
+    const message = err?.name === "AbortError" ? "KOBAbot bridge timed out." : `KOBAbot bridge unreachable at ${BRIDGE_URL}. Start the bot with BRIDGE_SECRET set.`;
+    throw new BridgeError(message, 502);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let catalogCache: { commands: number; panels: number; components: number; version: string } | null = null;
+
+/** Counts the real bot's handlers so the dashboard can report what it is wired to. */
+function botCatalog() {
+  if (catalogCache) return catalogCache;
+  const count = (dir: string) => {
+    try {
+      return readdirSync(dir, { recursive: true }).filter((entry) => String(entry).endsWith(".js")).length;
+    } catch {
+      return 0;
+    }
+  };
+  let version = "";
+  try {
+    version = JSON.parse(readFileSync(join(ROOT, "kobabot", "package.json"), "utf8")).version ?? "";
+  } catch {
+    version = "";
+  }
+  catalogCache = {
+    commands: count(join(ROOT, "kobabot", "src", "commands")),
+    panels: count(join(ROOT, "kobabot", "src", "panels")),
+    components: count(join(ROOT, "kobabot", "src", "components")),
+    version,
+  };
+  return catalogCache;
+}
+
+function startSession(session: Session) {
+  const token = randomUUID();
+  sessions.set(token, session);
+  return token;
+}
+
+// ── accounts ──────────────────────────────────────────────────────────────
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+function hashPassword(password: string) {
+  const salt = randomBytes(16).toString("hex");
+  return `scrypt:${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+}
+
+function verifyPassword(password: string, stored: string) {
+  const [scheme, salt, hash] = stored.split(":");
+  if (scheme !== "scrypt" || !salt || !hash) return false;
+  const expected = Buffer.from(hash, "hex");
+  const actual = scryptSync(password, salt, 64);
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+function nextRole(email?: string, accountType?: string): Role {
+  if (email && OWNER_EMAILS.includes(email.toLowerCase())) return "owner";
+  return accountType === "business" ? "owner" : "player";
+}
+
+/** KOBAid: P (player) or B (business) plus eight unambiguous characters. */
+function generateKobaId(role: Role = "player") {
+  for (;;) {
+    const bytes = randomBytes(8);
+    let id = role === "owner" ? "B" : "P";
+    for (const byte of bytes) id += KOBA_ID_ALPHABET[byte % KOBA_ID_ALPHABET.length];
+    if (!db.accounts.some((account) => account.kobaId === id)) return id;
+  }
+}
+
+function validTimezone(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value.trim() }).format();
+    return value.trim();
+  } catch {
+    return null;
+  }
+}
+
+const clockFormat = (value: unknown): "12h" | "24h" => (value === "12h" ? "12h" : "24h");
+
+// Simple in-memory login throttle: 8 failures per 15 minutes per address + email.
+const LOGIN_WINDOW_MS = 15 * 60_000;
+const LOGIN_MAX_FAILURES = 8;
+const loginFailures = new Map<string, { count: number; first: number }>();
+const loginKey = (req: any, email: string) => `${req.socket?.remoteAddress ?? "?"}|${email}`;
+
+function loginThrottle(req: any, email: string): string | null {
+  const entry = loginFailures.get(loginKey(req, email));
+  if (!entry) return null;
+  if (Date.now() - entry.first > LOGIN_WINDOW_MS) {
+    loginFailures.delete(loginKey(req, email));
+    return null;
+  }
+  if (entry.count < LOGIN_MAX_FAILURES) return null;
+  return `Too many sign-in attempts. Try again in ${Math.max(1, Math.ceil((LOGIN_WINDOW_MS - (Date.now() - entry.first)) / 60_000))} minutes.`;
+}
+
+function noteLoginFailure(req: any, email: string) {
+  const key = loginKey(req, email);
+  const entry = loginFailures.get(key);
+  if (!entry || Date.now() - entry.first > LOGIN_WINDOW_MS) loginFailures.set(key, { count: 1, first: Date.now() });
+  else entry.count += 1;
+}
+
+function clearLoginFailures(req: any, email: string) {
+  loginFailures.delete(loginKey(req, email));
+}
+
+function sessionFor(account: Account): Session {
+  const kobaId = account.kobaId ?? generateKobaId(account.role);
+  if (!account.kobaId) account.kobaId = kobaId;
+  // Only a verified console link may claim a game-player row. A new player
+  // account must never inherit the first demo player's stats, orders or kills.
+  const linkedTags = consoleLinks(account).map((link) => link.gamertag.toLowerCase());
+  const demo = linkedTags.length ? db.players.find((p) => linkedTags.includes(p.gamertag.toLowerCase())) : undefined;
+  return {
+    role: account.role,
+    name: account.name,
+    accountId: account.id,
+    email: account.email,
+    discordId: account.discordId,
+    xboxId: account.xboxId,
+    kobaId,
+    console: primaryConsole(account),
+    consoles: account.consoles,
+    requestedPlan: account.requestedPlan,
+    region: account.region,
+    playerId: demo?.id,
+    guildId: DEFAULT_GUILD_ID || undefined,
+    timezone: account.timezone,
+    clockFormat: account.clockFormat ?? "24h",
+    createdAt: Date.now(),
+  };
+}
+
+function accountForSession(session: Session | null) {
+  return session?.accountId ? db.accounts.find((a) => a.id === session.accountId) : undefined;
+}
+
+// ── OAuth providers (Discord, Xbox via Microsoft identity) ────────────────
+const OAUTH = {
+  discord: {
+    clientId: process.env.DISCORD_CLIENT_ID || "",
+    clientSecret: process.env.DISCORD_CLIENT_SECRET || "",
+    authorize: process.env.DISCORD_OAUTH_AUTHORIZE_URL || "https://discord.com/oauth2/authorize",
+    token: process.env.DISCORD_OAUTH_TOKEN_URL || "https://discord.com/api/oauth2/token",
+    scope: "identify email",
+    async profile(accessToken: string) {
+      const res = await fetch(process.env.DISCORD_OAUTH_PROFILE_URL || "https://discord.com/api/users/@me", { headers: { authorization: `Bearer ${accessToken}` } });
+      if (!res.ok) throw new Error("Discord did not return your profile.");
+      const user = (await res.json()) as any;
+      return { id: String(user.id ?? ""), name: user.global_name || user.username || "Discord user", email: user.email };
+    },
+  },
+  xbox: {
+    clientId: process.env.XBOX_CLIENT_ID || "",
+    clientSecret: process.env.XBOX_CLIENT_SECRET || "",
+    authorize: process.env.XBOX_OAUTH_AUTHORIZE_URL || "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    token: process.env.XBOX_OAUTH_TOKEN_URL || "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    scope: "openid profile email",
+    async profile(accessToken: string) {
+      const res = await fetch(process.env.XBOX_OAUTH_PROFILE_URL || "https://graph.microsoft.com/oidc/userinfo", { headers: { authorization: `Bearer ${accessToken}` } });
+      if (!res.ok) throw new Error("Microsoft did not return your profile.");
+      const user = (await res.json()) as any;
+      return { id: String(user.sub ?? ""), name: user.name || user.preferred_username || "Xbox player", email: user.email || user.preferred_username };
+    },
+  },
+} as const;
+
+type Provider = keyof typeof OAUTH;
+type OAuthMode = "login" | "link";
+const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max" }>();
+const providerReady = (provider: Provider) => Boolean(OAUTH[provider].clientId && OAUTH[provider].clientSecret);
+
+const OAUTH_STATE_COOKIE = "koba_oauth_state";
+function oauthStateCookie(req: any, value: string, maxAge = 600) {
+  const secure = requestOrigin(req).startsWith("https://") ? "; Secure" : "";
+  return `${OAUTH_STATE_COOKIE}=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function linkOAuthAccount(account: Account, provider: Provider, profile: { id: string }): Account {
+  const field = provider === "discord" ? "discordId" : "xboxId";
+  if (!profile.id) throw new Error("The provider did not return an account id.");
+  const heldBy = db.accounts.find((entry) => entry.id !== account.id && entry[field] === profile.id);
+  if (heldBy) throw new Error(`That ${provider === "discord" ? "Discord" : "Xbox"} account is already linked to another KOBA profile.`);
+  if (account[field] && account[field] !== profile.id) {
+    throw new Error(`This KOBA profile already has a different ${provider === "discord" ? "Discord" : "Xbox"} account linked.`);
+  }
+  account[field] = profile.id;
+  save();
+  return account;
+}
+
+function upsertOAuthAccount(provider: Provider, profile: { id: string; name: string; email?: string }, accountType?: string, requestedPlan?: "pro" | "max"): Account {
+  const field = provider === "discord" ? "discordId" : "xboxId";
+  if (!profile.id) throw new Error("The provider did not return an account id.");
+  const email = profile.email ? String(profile.email).toLowerCase() : undefined;
+  let account = db.accounts.find((a) => a[field] === profile.id);
+  if (account) {
+    account[field] = profile.id;
+    if (email && !account.email) account.email = email;
+    if (requestedPlan && !account.requestedPlan) account.requestedPlan = requestedPlan;
+    save();
+    return account;
+  }
+  // Never attach a provider to an existing profile just because an email
+  // matches: the local account has not proven ownership of that address.
+  // Signed-in users link from the Link console instead.
+  const byEmail = email ? db.accounts.find((a) => a.email?.toLowerCase() === email) : undefined;
+  if (byEmail) throw new Error("An account with that email already exists. Sign in with email, then link this provider from Link console.");
+  account = {
+    id: `a-${randomUUID().slice(0, 8)}`,
+    name: String(profile.name || "KOBA player").slice(0, 60),
+    email,
+    [field]: profile.id,
+    kobaId: generateKobaId(nextRole(email, accountType)),
+    role: nextRole(email, accountType),
+    requestedPlan,
+    clockFormat: "24h",
+    createdAt: Date.now(),
+  } as Account;
+  db.accounts.push(account);
+  save();
+  return account;
+}
+
+function sessionCookie(req: any, token: string, maxAge = 604800) {
+  const secure = requestOrigin(req).startsWith("https://") ? "; Secure" : "";
+  return `koba_session=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function requestOrigin(req: any) {
+  if (process.env.APP_ORIGIN) return String(process.env.APP_ORIGIN).replace(/\/+$/, "");
+  const proto = String(req.headers["x-forwarded-proto"] || "http").split(",")[0].trim();
+  return `${proto}://${req.headers.host || `localhost:${PORT}`}`;
+}
+
+const profileKey = (session: Session) =>
+  session.accountId ? `account:${session.accountId}` : session.role === "player" && session.kobaId ? `player:${session.kobaId}` : "owner";
+const profileFor = (session: Session) => db.profileImages?.[profileKey(session)] ?? {};
+
+/** Writes an uploaded data URL to data/uploads and returns its public path. */
+function saveImageDataUrl(dataUrl: unknown) {
+  const match = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl ?? ""));
+  if (!match) throw new Error("Upload a PNG, JPEG, WebP or GIF image.");
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length) throw new Error("That image is empty.");
+  if (bytes.length > 2_000_000) throw new Error("That image is larger than 2 MB after resizing.");
+  const ext = match[1] === "jpeg" ? "jpg" : match[1];
+  const name = `${createHash("sha1").update(bytes).digest("hex")}.${ext}`;
+  writeFileSync(join(UPLOAD_DIR, name), bytes);
+  return `/uploads/${name}`;
+}
+
+// ── public server pages ────────────────────────────────────────────────────
+const PUBLIC_PAGE_SLUG = /^[a-z0-9][a-z0-9-]{0,30}[a-z0-9]$/;
+const PUBLIC_PAGE_SOCIALS = [
+  { key: "x", label: "X" },
+  { key: "kick", label: "Kick" },
+  { key: "twitch", label: "Twitch" },
+  { key: "tiktok", label: "TikTok" },
+  { key: "youtube", label: "YouTube" },
+  { key: "instagram", label: "Instagram" },
+  { key: "snapchat", label: "Snapchat" },
+  { key: "facebook", label: "Facebook" },
+  { key: "discord", label: "Discord" },
+  { key: "website", label: "Website" },
+] as const;
+const PUBLIC_PAGE_SOCIAL_KEYS = new Set<string>(PUBLIC_PAGE_SOCIALS.map((social) => social.key));
+const PUBLIC_PAGE_SOCIAL_BASE: Record<string, string> = {
+  x: "https://x.com/",
+  kick: "https://kick.com/",
+  twitch: "https://twitch.tv/",
+  tiktok: "https://tiktok.com/@",
+  youtube: "https://youtube.com/@",
+  instagram: "https://instagram.com/",
+  snapchat: "https://snapchat.com/add/",
+  facebook: "https://facebook.com/",
+  discord: "https://discord.gg/",
+  website: "",
+};
+const RESERVED_PAGE_SLUGS = new Set([
+  "api",
+  "app",
+  "assets",
+  "coc",
+  "colour-picker",
+  "css",
+  "favicon",
+  "img",
+  "js",
+  "kit-builder",
+  "kit-management",
+  "landing",
+  "parser-generator",
+  "public",
+  "rce-random-seed-generator",
+  "rce-rgb-text",
+  "rce-terrain-editor",
+  "server-reference",
+  "s",
+  "skins",
+  "uploads",
+]);
+
+class PublicPageError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function normalizePageSlug(value: unknown) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/g, "");
+}
+
+function pageSlugTaken(slug: string, ownerId: string) {
+  return (db.publicPages ?? []).some((record) => {
+    if (record.ownerId === ownerId) return false;
+    return [record.draft.slug, record.published?.slug].some((value) => String(value ?? "").toLowerCase() === slug);
+  });
+}
+
+function availablePageSlug(value: unknown, ownerId: string) {
+  let base = normalizePageSlug(value);
+  if (base.length < 2) base = `server-${ownerId.slice(-4)}`;
+  if (!PUBLIC_PAGE_SLUG.test(base)) base = `server-${ownerId.slice(-4)}`;
+  if (!RESERVED_PAGE_SLUGS.has(base) && !pageSlugTaken(base, ownerId)) return base;
+  for (let i = 2; i < 100; i += 1) {
+    const candidate = `${base.slice(0, 29)}-${i}`;
+    if (!RESERVED_PAGE_SLUGS.has(candidate) && !pageSlugTaken(candidate, ownerId)) return candidate;
+  }
+  return `server-${ownerId.slice(-6)}`;
+}
+
+function defaultPublicPage(account: Account, session: Session): PublicPageContent {
+  const profile = profileFor(session);
+  return {
+    slug: availablePageSlug(account.name || "server", account.id),
+    name: String(account.name || "My server").slice(0, 60),
+    about: "",
+    avatar: profile.avatar ?? "",
+    banner: profile.banner ?? "",
+    socials: {},
+    show: { shop: true, marketplace: true, clans: true },
+  };
+}
+
+function ownerPublicPage(accountId: string) {
+  return (db.publicPages ?? []).find((page) => page.ownerId === accountId);
+}
+
+function normalizePublicImage(value: unknown, field: string, fallback?: string) {
+  if (value === undefined) return fallback ?? "";
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (/^\/uploads\/[a-f0-9]{40}\.(?:png|jpg|webp|gif)$/.test(raw)) return raw;
+  if (raw.startsWith("data:image/")) {
+    try {
+      return saveImageDataUrl(raw);
+    } catch (err) {
+      throw new PublicPageError(err instanceof Error ? err.message : `Could not save the ${field}.`);
+    }
+  }
+  throw new PublicPageError(`The ${field} must be an uploaded image.`);
+}
+
+function publicPageContent(body: Record<string, any>, accountId: string, existing?: PublicPageRecord | null): PublicPageContent {
+  const slug = normalizePageSlug(body.slug);
+  if (slug.length < 2 || !PUBLIC_PAGE_SLUG.test(slug)) {
+    throw new PublicPageError("Page addresses need 2–32 lowercase letters, numbers or hyphens.");
+  }
+  if (RESERVED_PAGE_SLUGS.has(slug)) throw new PublicPageError("That page address is reserved. Choose another one.");
+  if (pageSlugTaken(slug, accountId)) throw new PublicPageError("That page address is already taken. Choose another one.", 409);
+
+  const name = String(body.name ?? "").trim().slice(0, 60);
+  if (!name) throw new PublicPageError("Give your page a name.");
+  const about = String(body.about ?? "").trim().slice(0, 600);
+
+  const socials: Record<string, string> = {};
+  for (const social of PUBLIC_PAGE_SOCIALS) {
+    let raw = String(body.socials?.[social.key] ?? "").trim();
+    if (!raw) continue;
+    if (/^@[A-Za-z0-9_.-]{1,60}$/.test(raw)) {
+      const base = PUBLIC_PAGE_SOCIAL_BASE[social.key];
+      if (!base) throw new PublicPageError(`Enter a valid ${social.label} URL.`);
+      raw = `${base}${raw.slice(1)}`;
+    }
+    if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      throw new PublicPageError(`Enter a valid ${social.label} URL.`);
+    }
+    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) throw new PublicPageError(`Enter a valid ${social.label} URL.`);
+    if (url.href.length > 300) throw new PublicPageError(`${social.label} links must be 300 characters or less.`);
+    socials[social.key] = url.href;
+  }
+
+  const show = {
+    shop: Boolean(body.show?.shop),
+    marketplace: Boolean(body.show?.marketplace),
+    clans: Boolean(body.show?.clans),
+  };
+  const draft = existing?.draft;
+  return {
+    slug,
+    name,
+    about,
+    avatar: normalizePublicImage(body.avatar, "avatar", draft?.avatar),
+    banner: normalizePublicImage(body.banner, "banner", draft?.banner),
+    socials,
+    show,
+  };
+}
+
+function publicPageResponse(record: PublicPageRecord, origin: string) {
+  const published = Boolean(record.published);
+  return {
+    ok: true,
+    page: record.draft,
+    published,
+    publishedAt: record.publishedAt,
+    publishedPage: record.published,
+    publicUrl: record.published ? `${origin}/${encodeURIComponent(record.published.slug)}` : "",
+    draftUrl: `${origin}/${encodeURIComponent(record.draft.slug)}`,
+  };
+}
+
+function publicPagePreview(account: Account, session: Session, origin: string) {
+  const page = defaultPublicPage(account, session);
+  return {
+    ok: true,
+    page,
+    published: false,
+    publishedAt: null,
+    publishedPage: null,
+    publicUrl: "",
+    draftUrl: `${origin}/${encodeURIComponent(page.slug)}`,
+  };
+}
+
+function publicPagePayload(record: PublicPageRecord) {
+  const page = record.published;
+  if (!page) throw new PublicPageError("That public page is not published.", 404);
+  const marketplaceItems = page.show.marketplace
+    ? db.store.items
+        .filter((item) => item.active)
+        .sort((a, b) => Number(b.featured) - Number(a.featured) || b.purchases - a.purchases)
+        .slice(0, 6)
+        .map((item) => ({ id: item.id, name: item.name, type: item.type, coins: item.coins, real: item.real, featured: item.featured }))
+    : [];
+  const clans = new Map<string, { name: string; members: number; online: number; kills: number }>();
+  for (const player of db.players) {
+    const name = String(player.team ?? "Solo");
+    const clan = clans.get(name) ?? { name, members: 0, online: 0, kills: 0 };
+    clan.members += 1;
+    if (player.online && !player.banned) clan.online += 1;
+    clan.kills += Number(player.kills) || 0;
+    clans.set(name, clan);
+  }
+  return {
+    ok: true,
+    page,
+    server: {
+      name: db.server.name,
+      platform: db.server.platform,
+      map: db.server.map,
+      maxPlayers: db.server.maxPlayers,
+      status: db.server.status,
+    },
+    live: {
+      online: db.players.filter((player) => player.online && !player.banned).length,
+      tracked: db.players.length,
+    },
+    marketplace: { open: db.store.open, items: marketplaceItems },
+    clans: page.show.clans ? [...clans.values()].sort((a, b) => b.members - a.members || b.kills - a.kills).slice(0, 6) : [],
+  };
+}
+
+// ── helpers ────────────────────────────────────────────────────────────────
+const LINES = [
+  ["info", "Player connected: {p} ({platform})"],
+  ["info", "Player disconnected: {p}"],
+  ["warn", "{p} triggered the anti-team-farming guard"],
+  ["info", "ORP zone refreshed for {team}"],
+  ["warn", "Low upkeep on {team}'s base – 14h remaining"],
+  ["info", "Vending machine restocked at {monument}"],
+  ["info", "{p} redeemed the {kit} kit"],
+  ["info", "Battle Pass tier claimed by {p}"],
+  ["warn", "Intruder detected in {p}'s tool cupboard zone"],
+  ["info", "Server saved ({n} tracked players)"],
+  ["error", "RCON latency spike: 412ms (retrying)"],
+  ["info", "Event scheduler: next round in 4 minutes"],
+];
+const MONUMENTS = ["Dome", "Launch Site", "Outpost", "Bandit Camp", "Airfield", "Train Yard", "Water Treatment"];
+
+function rid(prefix: string) {
+  return prefix + Math.random().toString(36).slice(2, 8);
+}
+
+function log(level: string, text: string, quiet = false) {
+  db.console.push({ id: rid("c"), ts: Date.now(), level, text });
+  if (db.console.length > 220) db.console.splice(0, db.console.length - 220);
+  if (!quiet) console.log(`[rcon] ${text}`);
+}
+
+function audit(actor: string, action: string, detail: string) {
+  db.audit.unshift({ ts: Date.now(), actor, action, detail });
+  if (db.audit.length > 80) db.audit.length = 80;
+}
+
+function onlinePlayers() {
+  return db.players.filter((p) => p.online && !p.banned);
+}
+
+function findPlayer(id: string) {
+  return db.players.find((p) => p.id === id);
+}
+
+function fmtCoins(n: number) {
+  return n.toLocaleString("en-US");
+}
+
+function award(playerId: string, coins: number, xp = 0) {
+  const p = findPlayer(playerId);
+  if (!p) return;
+  p.coins = Math.max(0, p.coins + coins);
+  p.xp = Math.max(0, p.xp + xp);
+}
+
+function publicState(session?: Session | null) {
+  // Never hand account records (password hashes) to the browser, and only
+  // expose a player their own row, orders, kills and bounties.
+  const { accounts: _accounts, publicPages: _publicPages, tickets: _tickets, ...data } = db;
+  const base: any = {
+    ...data,
+    tickets: db.tickets,
+    leaderboard: db.players.map((player) => ({
+      id: player.id,
+      gamertag: player.gamertag,
+      platform: player.platform,
+      team: player.team,
+      auth: player.auth,
+      online: player.online,
+      kills: player.kills,
+      deaths: player.deaths,
+      scientistKills: player.scientistKills,
+      playtime: player.playtime,
+      coins: player.coins,
+      bank: player.bank,
+      xp: player.xp,
+      vip: player.vip,
+      lastSeen: player.lastSeen,
+    })),
+    derived: {
+      online: db.players.filter((p) => p.online).length,
+      tracked: db.players.length,
+      banned: db.players.filter((p) => p.banned).length,
+      coinsInPlay: db.players.reduce((s, p) => s + p.coins + p.bank, 0),
+      banked: db.players.reduce((s, p) => s + p.bank, 0),
+      botOnline: db.bot.lastSeen > 0 && Date.now() - db.bot.lastSeen < 70_000,
+      uptimeMin: Math.round((Date.now() - startedAt) / 60000) + 12 * 24 * 60,
+    },
+  };
+  if (!session || session.role === "owner") return base;
+  const me = session.playerId ? db.players.find((p) => p.id === session.playerId) : undefined;
+  const key = profileKey(session);
+  return {
+    ...base,
+    players: me ? [me] : [],
+    orders: me ? base.orders.filter((o: any) => o.player === me.gamertag) : [],
+    profileImages: base.profileImages?.[key] ? { [key]: base.profileImages[key] } : {},
+    kills: me ? base.kills.filter((k: any) => k.killer === me.gamertag || k.victim === me.gamertag) : [],
+    bounties: base.bounties,
+    tickets: me ? db.tickets.filter((ticket) => ticket.playerId === me.id) : [],
+    audit: [],
+    console: [],
+  };
+}
+
+// ── simulator ──────────────────────────────────────────────────────────────
+function simulateTick() {
+  if (db.server.status !== "online") return;
+  const online = onlinePlayers();
+  for (const p of online) {
+    p.playtime += 1; // minutes
+    p.coins += Math.max(1, Math.round((db.economy.passivePerHour / 60) * db.economy.boost * (p.vip ? db.economy.vipMultiplier : 1)));
+    p.xp += Math.round(db.economy.xpPerHour / 60);
+    p.lastSeen = Date.now();
+  }
+
+  // A kill every ~20 seconds on average.
+  if (online.length >= 2 && Math.random() < 0.25) {
+    const killer = online[Math.floor(Math.random() * online.length)];
+    let victim = online[Math.floor(Math.random() * online.length)];
+    if (victim.id === killer.id) victim = online[(online.indexOf(killer) + 1) % online.length];
+    const weapon = ["Assault Rifle", "Custom SMG", "Bolt Action Rifle", "LR-300", "Python", "Pump Shotgun", "M39 Rifle"][Math.floor(Math.random() * 7)];
+    const headshot = Math.random() < 0.4;
+    const distance = Math.round(Math.random() * 240);
+
+    killer.kills += 1;
+    victim.deaths += 1;
+    const reward = Math.round(db.economy.killReward * (killer.vip ? db.economy.vipMultiplier : 1));
+    killer.coins += reward;
+    killer.xp += db.economy.xpPerKill;
+    victim.coins = Math.max(0, victim.coins - Math.round(db.economy.deathPenalty));
+
+    db.kills.unshift({ id: rid("k"), ts: Date.now(), killer: killer.gamertag, victim: victim.gamertag, weapon, distance, headshot });
+    if (db.kills.length > 60) db.kills.length = 60;
+
+    const bounty = db.bounties.find((b) => b.target === victim.gamertag);
+    if (bounty) {
+      killer.coins += bounty.amount;
+      db.bounties = db.bounties.filter((b) => b.id !== bounty.id);
+      log("info", `Bounty claimed: ${killer.gamertag} killed ${victim.gamertag} for ${bounty.amount.toLocaleString()} coins`);
+    }
+  }
+
+  if (Math.random() < 0.18) {
+    const [level, template] = LINES[Math.floor(Math.random() * LINES.length)];
+    const p = online.length ? online[Math.floor(Math.random() * online.length)] : null;
+    log(
+      level,
+      template
+        .replace("{p}", p?.gamertag ?? "Player")
+        .replace("{platform}", p?.platform ?? "PS5")
+        .replace("{team}", p?.team ?? "Solo")
+        .replace("{monument}", MONUMENTS[Math.floor(Math.random() * MONUMENTS.length)])
+        .replace("{kit}", db.kits[Math.floor(Math.random() * db.kits.length)]?.name ?? "Starter")
+        .replace("{n}", String(db.players.length)),
+      true,
+    );
+  }
+
+  db.activity[db.activity.length - 1] = Math.max(1, online.length + Math.round(Math.random() * 3 - 1));
+  db.server.tick = 57 + Math.round(Math.random() * 6);
+
+  const now = Date.now();
+  for (const task of (db.server as any).schedules ?? []) {
+    if (!task.enabled) continue;
+    const everyMs = Math.max(5, Number(task.every) || 60) * 60_000;
+    if (task.lastRun && now - task.lastRun < everyMs) continue;
+    task.lastRun = now;
+    log("cmd", task.command);
+    log("info", `[scheduled] ${task.name}`);
+  }
+
+  for (const ev of db.events) {
+    if (ev.state !== "live") continue;
+    if (Math.random() < 0.08) {
+      ev.round += 1;
+      if (ev.round > ev.rounds) {
+        ev.state = "idle";
+        ev.players = 0;
+        log("info", `${ev.name} finished · ${ev.prize.toLocaleString()} coins paid out`);
+      } else {
+        log("info", `${ev.name} · round ${ev.round}/${ev.rounds} started (${ev.players} players)`);
+      }
+    }
+  }
+}
+
+// ── actions ────────────────────────────────────────────────────────────────
+type Action = Record<string, any> & { type: string };
+
+const MODIFIER_NUMBERS: Record<string, [number, number]> = {
+  cargoLimit: [0, 20],
+  bradleyRespawn: [0, 240],
+  codeLock: [0, 3600],
+  turretRadius: [0, 120],
+  turretLimit: [0, 60],
+  gatherScale: [0.1, 10],
+  smeltScale: [0.1, 10],
+  yieldScale: [0.1, 10],
+  toolScale: [0.1, 10],
+  otherScale: [0.1, 10],
+  farmTick: [0.1, 10],
+  ceilingLight: [0.1, 10],
+  sprinklerRadius: [0.1, 10],
+  decayScale: [0, 10],
+  maxSleepingBags: [0, 50],
+};
+const MODIFIER_BOOLEANS = new Set(["demolishHammer", "sleepBagReuse", "skipNight", "autoSkipNight"]);
+const MODIFIER_ENUMS: Record<string, string[]> = {
+  pvp: ["disabled", "pve", "pvp"],
+  pvpBuildings: ["disabled", "noBaseDmg", "fullBaseDmg"],
+  weather: ["Clear", "Fog", "Rain", "Storm"],
+};
+
+const QUICK_ACTIONS: Record<string, { label: string; command: string; detail: string }> = {
+  call_heli: { label: "Call Patrol Helicopter", command: "callheli", detail: "Patrol helicopter dispatched" },
+  call_chinook: { label: "Call in Chinook", command: "callCH47", detail: "Chinook inbound" },
+  call_airdrop: { label: "Call in Airdrop", command: "supply.drop", detail: "Airdrop called" },
+  call_cargoship: { label: "Call in Cargoship", command: "cargoship", detail: "Cargoship spawned" },
+  delete_crates: { label: "Delete Code Locked Crates", command: "delcode", detail: "Code-locked crates removed" },
+  reset_monuments: { label: "Reset Monuments & Scientists", command: "resetmonuments", detail: "Monuments and scientists reset" },
+  puzzle_reset: { label: "Puzzle Reset", command: "puzzlereset", detail: "Monument puzzles reset" },
+  kill_scientists: { label: "Kill All Scientists", command: "killall scientist", detail: "Scientists cleared" },
+  kill_animals: { label: "Kill All Animals", command: "killall animal", detail: "Animals cleared" },
+  delete_cars: { label: "Delete All Cars", command: "killall car", detail: "Cars removed" },
+  delete_motorbikes: { label: "Delete All Motorbikes", command: "killall motorbike", detail: "Motorbikes removed" },
+  delete_pedalcars: { label: "Delete All Pedal Cars", command: "killall pedalbike", detail: "Pedal cars removed" },
+  kill_junkpiles: { label: "Kill All Junkpiles", command: "killall junkpile", detail: "Junkpiles cleared" },
+  purge_entities: { label: "Purge Placed Entities", command: "server.purge", detail: "All placed entities purged" },
+};
+
+function handleAction(a: Action, session?: Session | null): { ok: boolean; message: string; state?: any } {
+  const p = a.playerId ? findPlayer(a.playerId) : undefined;
+  const need = () => {
+    if (!p) throw new Error("Player not found");
+    return p;
+  };
+
+  try {
+    switch (a.type) {
+      case "kick": {
+        const t = need();
+        t.online = false;
+        log("cmd", `kick "${t.gamertag}"`);
+        audit("Admin", "Player kicked", t.gamertag);
+        return { ok: true, message: `${t.gamertag} was kicked from the server.` };
+      }
+      case "ban": {
+        const t = need();
+        t.banned = true;
+        t.online = false;
+        log("cmd", `ban "${t.gamertag}" "${a.reason ?? "no reason given"}"`);
+        audit("Admin", "Player banned", `${t.gamertag} · ${a.reason ?? "no reason given"}`);
+        return { ok: true, message: `${t.gamertag} was banned.` };
+      }
+      case "unban": {
+        const t = need();
+        t.banned = false;
+        log("cmd", `unban "${t.gamertag}"`);
+        audit("Admin", "Player unbanned", t.gamertag);
+        return { ok: true, message: `${t.gamertag} was unbanned.` };
+      }
+      case "mute": {
+        const t = need();
+        t.muted = !t.muted;
+        log("cmd", `mute "${t.gamertag}" ${t.muted ? 1 : 0}`);
+        audit("Admin", t.muted ? "Player muted" : "Player unmuted", t.gamertag);
+        return { ok: true, message: `${t.gamertag} is now ${t.muted ? "muted" : "unmuted"}.` };
+      }
+      case "auth": {
+        const t = need();
+        t.auth = Math.max(0, Math.min(2, Number(a.level) || 0));
+        log("cmd", `ownerid "${t.gamertag}" ${t.auth}`);
+        audit("Admin", "Auth level changed", `${t.gamertag} → ${["player", "moderator", "owner"][t.auth]}`);
+        return { ok: true, message: `${t.gamertag} set to auth level ${t.auth}.` };
+      }
+      case "giveCoins": {
+        const t = need();
+        const amount = Math.trunc(Number(a.amount) || 0);
+        award(t.id, amount);
+        log("info", `${amount >= 0 ? "Awarded" : "Removed"} ${Math.abs(amount).toLocaleString()} coins ${amount >= 0 ? "to" : "from"} ${t.gamertag}`);
+        audit("Admin", "Coins adjusted", `${t.gamertag} ${amount >= 0 ? "+" : ""}${amount.toLocaleString()}`);
+        return { ok: true, message: `${amount >= 0 ? "+" : ""}${amount.toLocaleString()} coins applied to ${t.gamertag}.` };
+      }
+      case "giveXp": {
+        const t = need();
+        const amount = Math.trunc(Number(a.amount) || 0);
+        award(t.id, 0, amount);
+        log("info", `${Math.abs(amount).toLocaleString()} XP ${amount >= 0 ? "awarded to" : "removed from"} ${t.gamertag}`);
+        return { ok: true, message: `${amount >= 0 ? "+" : ""}${amount.toLocaleString()} XP applied to ${t.gamertag}.` };
+      }
+      case "giveKit": {
+        const t = need();
+        const kit = db.kits.find((k) => k.id === a.kitId);
+        if (!kit) throw new Error("Kit not found");
+        kit.grants += 1;
+        for (const item of kit.items) log("cmd", `inventory.giveto "${t.gamertag}" "${item.name}" ${item.qty}`, true);
+        log("info", `Kit "${kit.name}" granted to ${t.gamertag}`);
+        audit("Admin", "Kit granted", `${kit.name} → ${t.gamertag}`);
+        return { ok: true, message: `${kit.name} granted to ${t.gamertag} (${kit.items.length} item stacks).` };
+      }
+      case "imprison": {
+        const t = need();
+        const minutes = Math.max(1, Math.trunc(Number(a.minutes) || 30));
+        t.prisonUntil = Date.now() + minutes * 60_000;
+        t.online = false;
+        log("cmd", `teleport "${t.gamertag}" prison`);
+        audit("Admin", "Player imprisoned", `${t.gamertag} · ${minutes} min`);
+        return { ok: true, message: `${t.gamertag} sent to prison for ${minutes} minutes.` };
+      }
+      case "release": {
+        const t = need();
+        t.prisonUntil = 0;
+        log("cmd", `teleport "${t.gamertag}" release`);
+        audit("Admin", "Player released", t.gamertag);
+        return { ok: true, message: `${t.gamertag} released from prison.` };
+      }
+      case "awardAll": {
+        const amount = Math.trunc(Number(a.amount) || 0);
+        for (const t of db.players) award(t.id, a.kind === "xp" ? 0 : amount, a.kind === "xp" ? amount : 0);
+        log("info", `Server-wide ${a.kind === "xp" ? "XP" : "coin"} award: ${amount.toLocaleString()} each`);
+        audit("Admin", "Server-wide award", `${amount.toLocaleString()} ${a.kind ?? "coins"} to ${db.players.length} players`);
+        return { ok: true, message: `${amount.toLocaleString()} ${a.kind ?? "coins"} awarded to every tracked player.` };
+      }
+      case "setEarnRate": {
+        const key = String(a.key);
+        if (!(key in db.economy)) throw new Error("Unknown earn rate");
+        (db.economy as any)[key] = Math.max(0, Number(a.value) || 0);
+        audit("Admin", "Economy tuned", `${key} → ${a.value}`);
+        return { ok: true, message: `Economy updated: ${key} = ${a.value}.` };
+      }
+      case "economySave": {
+        const patch = a.patch ?? {};
+        for (const [key, value] of Object.entries(patch)) {
+          if (key in db.economy) (db.economy as any)[key] = Math.max(0, Number(value) || 0);
+        }
+        audit("Admin", "Economy saved", Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(", "));
+        return { ok: true, message: "Economy rates saved." };
+      }
+      case "createKit": {
+        const name = String(a.name ?? "").trim();
+        if (!name) throw new Error("Kit needs a name");
+        const kit = {
+          id: rid("kit"),
+          name,
+          cooldownHours: Math.max(1, Math.trunc(Number(a.cooldownHours) || 24)),
+          icon: String(a.icon ?? "📦"),
+          grants: 0,
+          items: (a.items ?? []).filter((i: any) => i?.name && i.qty > 0).map((i: any) => ({ name: String(i.name), qty: Math.trunc(i.qty) })),
+        };
+        db.kits.push(kit);
+        audit("Admin", "Kit created", `${kit.name} · ${kit.items.length} items`);
+        return { ok: true, message: `Kit "${kit.name}" created.` };
+      }
+      case "deleteKit": {
+        const kit = db.kits.find((k) => k.id === a.kitId);
+        if (!kit) throw new Error("Kit not found");
+        db.kits = db.kits.filter((k) => k.id !== a.kitId);
+        audit("Admin", "Kit deleted", kit.name);
+        return { ok: true, message: `Kit "${kit.name}" deleted.` };
+      }
+      case "storeToggle": {
+        db.store.open = !db.store.open;
+        audit("Admin", db.store.open ? "Store opened" : "Store closed", db.store.notice);
+        return { ok: true, message: `Store is now ${db.store.open ? "open" : "closed"}.` };
+      }
+      case "storeItemToggle": {
+        const item = db.store.items.find((i) => i.id === a.itemId);
+        if (!item) throw new Error("Store item not found");
+        item.active = !item.active;
+        return { ok: true, message: `${item.name} ${item.active ? "enabled" : "disabled"}.` };
+      }
+      case "storeItemFeature": {
+        const item = db.store.items.find((i) => i.id === a.itemId);
+        if (!item) throw new Error("Store item not found");
+        item.featured = !item.featured;
+        return { ok: true, message: `${item.name} ${item.featured ? "featured" : "unfeatured"}.` };
+      }
+      case "createStoreItem": {
+        const name = String(a.name ?? "").trim();
+        if (!name) throw new Error("Item needs a name");
+        db.store.items.push({
+          id: rid("s"),
+          name,
+          type: String(a.itemType ?? "Kit"),
+          coins: Math.max(0, Math.trunc(Number(a.coins) || 0)),
+          real: Math.max(0, Number(a.real) || 0),
+          limit: Math.max(1, Math.trunc(Number(a.limit) || 1)),
+          featured: false,
+          active: true,
+          purchases: 0,
+        });
+        audit("Admin", "Store item added", name);
+        return { ok: true, message: `${name} added to the store.` };
+      }
+      case "deleteStoreItem": {
+        const item = db.store.items.find((i) => i.id === a.itemId);
+        if (!item) throw new Error("Store item not found");
+        db.store.items = db.store.items.filter((i) => i.id !== a.itemId);
+        return { ok: true, message: `${item.name} removed from the store.` };
+      }
+      case "checkout": {
+        if (!db.store.open) throw new Error("The store is closed right now");
+        const buyer = findPlayer(String(a.playerId));
+        if (!buyer) throw new Error("Choose a player to buy for");
+        const lines = (a.items ?? [])
+          .map((line: any) => {
+            const item = db.store.items.find((i) => i.id === line.itemId);
+            const qty = Math.max(1, Math.trunc(Number(line.qty) || 1));
+            return item ? { item, qty } : null;
+          })
+          .filter(Boolean) as { item: (typeof db.store.items)[number]; qty: number }[];
+        if (!lines.length) throw new Error("Your cart is empty");
+        const unavailable = lines.filter((l) => !l.item.active);
+        if (unavailable.length) throw new Error(`${unavailable.map((l) => l.item.name).join(", ")} is not available right now`);
+        // A coin checkout cannot pay for a real-money-only product. Reject the
+        // cart instead of silently adding a zero-coin line to the order.
+        const realOnly = lines.filter((l) => !(Number(l.item.coins) > 0));
+        if (realOnly.length) throw new Error(`${realOnly.map((l) => l.item.name).join(", ")} can only be bought with real money — Stripe is not connected`);
+        const coinLines = lines.filter((l) => l.item.coins > 0);
+        const total = coinLines.reduce((n, l) => n + l.item.coins * l.qty, 0);
+        if (total <= 0) throw new Error("Those items are real-money only — Stripe is not connected in this build");
+        if (buyer.coins < total) throw new Error(`${buyer.gamertag} needs ${(total - buyer.coins).toLocaleString()} more coins`);
+        buyer.coins -= total;
+        for (const l of coinLines) l.item.purchases += l.qty;
+        const order = {
+          id: `KG-${10422 + db.orders.length}`,
+          player: buyer.gamertag,
+          playerId: buyer.id,
+          items: lines.map((l) => ({ name: l.item.name, qty: l.qty, price: l.item.coins })),
+          total,
+          status: "queued",
+          at: Date.now(),
+        };
+        db.orders.unshift(order);
+        log("info", `Order ${order.id} placed by ${buyer.gamertag} · ${total.toLocaleString()} coins`);
+        audit("Store", "Order placed", `${order.id} · ${buyer.gamertag}`);
+        return { ok: true, message: `Order ${order.id} placed for ${buyer.gamertag}.` };
+      }
+      case "deliverOrder": {
+        const order = db.orders.find((o) => o.id === a.orderId);
+        if (!order) throw new Error("Order not found");
+        if (order.status === "delivered") return { ok: true, message: `${order.id} was already delivered.` };
+        order.status = "delivered";
+        const target = db.players.find((p) => p.id === order.playerId);
+        order.items.forEach((item) => log("cmd", `inventory.giveto "${order.player}" "${item.name}" ${item.qty}`, true));
+        if (target) target.online = true;
+        log("info", `Order ${order.id} delivered to ${order.player}`);
+        audit("Store", "Order delivered", `${order.id} · ${order.player}`);
+        return { ok: true, message: `${order.id} delivered to ${order.player}.` };
+      }
+      case "refundOrder": {
+        const order = db.orders.find((o) => o.id === a.orderId);
+        if (!order) throw new Error("Order not found");
+        if (order.status === "refunded") return { ok: true, message: `${order.id} was already refunded.` };
+        const target = db.players.find((p) => p.id === order.playerId);
+        if (target) target.coins += order.total;
+        order.status = "refunded";
+        audit("Store", "Order refunded", `${order.id} · ${order.player}`);
+        return { ok: true, message: `${order.id} refunded — ${fmtCoins(order.total)} coins returned.` };
+      }
+      case "eventCreate": {
+        const name = String(a.name ?? "").trim();
+        if (!name) throw new Error("Event needs a name");
+        db.events.push({
+          id: rid("e"),
+          name,
+          mode: String(a.mode ?? "CTZ"),
+          state: "scheduled",
+          players: 0,
+          maxPlayers: Math.max(2, Math.trunc(Number(a.maxPlayers) || 20)),
+          round: 0,
+          rounds: Math.max(1, Math.trunc(Number(a.rounds) || 3)),
+          prize: Math.max(0, Math.trunc(Number(a.prize) || 2500)),
+          startsAt: Date.now() + Math.max(1, Number(a.inMinutes) || 60) * 60_000,
+          durationMin: 45,
+        });
+        audit("Admin", "Event scheduled", name);
+        return { ok: true, message: `${name} scheduled.` };
+      }
+      case "eventStart": {
+        const ev = db.events.find((e) => e.id === a.eventId);
+        if (!ev) throw new Error("Event not found");
+        ev.state = "live";
+        ev.round = 1;
+        ev.players = Math.min(ev.maxPlayers, 6 + Math.floor(Math.random() * 10));
+        ev.startsAt = Date.now();
+        log("info", `${ev.name} is live · ${ev.players}/${ev.maxPlayers} joined · ${ev.prize.toLocaleString()} coin prize`);
+        audit("Admin", "Event started", ev.name);
+        return { ok: true, message: `${ev.name} started with ${ev.players} players.` };
+      }
+      case "eventStop": {
+        const ev = db.events.find((e) => e.id === a.eventId);
+        if (!ev) throw new Error("Event not found");
+        ev.state = "idle";
+        ev.players = 0;
+        log("info", `${ev.name} stopped by admin`);
+        audit("Admin", "Event stopped", ev.name);
+        return { ok: true, message: `${ev.name} stopped.` };
+      }
+      case "eventDelete": {
+        const ev = db.events.find((e) => e.id === a.eventId);
+        if (!ev) throw new Error("Event not found");
+        db.events = db.events.filter((e) => e.id !== a.eventId);
+        return { ok: true, message: `${ev.name} deleted.` };
+      }
+      case "toggle": {
+        const key = String(a.key);
+        if (!(key in db.features)) throw new Error("Unknown feature");
+        (db.features as any)[key] = Boolean(a.value);
+        audit("Admin", "Feature toggled", `${key} → ${a.value ? "on" : "off"}`);
+        return { ok: true, message: `${key} is now ${a.value ? "enabled" : "disabled"}.` };
+      }
+      case "orpZone": {
+        db.orp.zoneSize = Math.max(1, Math.min(20, Math.trunc(Number(a.size) || 6)));
+        return { ok: true, message: `ORP zone size set to ${db.orp.zoneSize}.` };
+      }
+      case "srpCell": {
+        const day = Math.trunc(Number(a.day));
+        const hour = Math.trunc(Number(a.hour));
+        if (day < 0 || day > 6 || hour < 0 || hour > 23) throw new Error("Invalid SRP slot");
+        db.srp.timetable[day][hour] = !db.srp.timetable[day][hour];
+        return { ok: true, message: `SRP schedule updated (${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][day]} ${hour}:00).` };
+      }
+      case "srpClear": {
+        db.srp.timetable = db.srp.timetable.map(() => Array(24).fill(false));
+        return { ok: true, message: "SRP timetable cleared." };
+      }
+      case "teleportConfig": {
+        const system = String(a.system);
+        const cfg = (db.teleports as any)[system];
+        if (!cfg) throw new Error("Unknown teleport system");
+        if ("cooldown" in cfg) cfg.cooldown = Math.max(30, Math.trunc(Number(a.cooldown) || cfg.cooldown));
+        if (a.enabled != null && "enabled" in cfg) cfg.enabled = Boolean(a.enabled);
+        audit("Admin", "Teleport tuned", `${system} · cooldown ${cfg.cooldown}s`);
+        return { ok: true, message: `${system} cooldown set to ${Math.round(cfg.cooldown / 60)} min.` };
+      }
+      case "portalToggle": {
+        const portal = db.teleports.portals.find((x) => x.id === a.portalId);
+        if (!portal) throw new Error("Portal not found");
+        portal.active = !portal.active;
+        return { ok: true, message: `${portal.name} ${portal.active ? "online" : "offline"}.` };
+      }
+      case "resetCooldown": {
+        const before = db.teleports.cooldowns.length;
+        db.teleports.cooldowns = db.teleports.cooldowns.filter((c) => c.playerId !== a.playerId || (a.system && c.system !== a.system));
+        return { ok: true, message: `${before - db.teleports.cooldowns.length} cooldown(s) cleared.` };
+      }
+      case "bounty": {
+        const t = need();
+        const amount = Math.max(100, Math.trunc(Number(a.amount) || 1000));
+        const existing = db.bounties.find((b) => b.target === t.gamertag);
+        if (existing) existing.amount += amount;
+        else db.bounties.unshift({ id: rid("b"), target: t.gamertag, amount, placedBy: String(a.placedBy ?? "Admin"), ts: Date.now() });
+        log("info", `Bounty placed on ${t.gamertag}: ${amount.toLocaleString()} coins`);
+        return { ok: true, message: `${amount.toLocaleString()} coin bounty placed on ${t.gamertag}.` };
+      }
+      case "clearBounty": {
+        const b = db.bounties.find((x) => x.id === a.bountyId);
+        if (!b) throw new Error("Bounty not found");
+        db.bounties = db.bounties.filter((x) => x.id !== a.bountyId);
+        audit("Admin", "Bounty cleared", b.target);
+        return { ok: true, message: `Bounty on ${b.target} cleared.` };
+      }
+      case "console": {
+        const out = runConsole(String(a.command ?? ""));
+        return { ok: true, message: out };
+      }
+      case "killfeedTest": {
+        const online = onlinePlayers();
+        const killer = online[Math.floor(Math.random() * Math.max(1, online.length))] ?? db.players[0];
+        const victim = db.players[(db.players.indexOf(killer) + 1) % db.players.length];
+        db.kills.unshift({
+          id: rid("k"),
+          ts: Date.now(),
+          killer: killer.gamertag,
+          victim: victim.gamertag,
+          weapon: "Assault Rifle",
+          distance: 12 + Math.floor(Math.random() * 80),
+          headshot: true,
+        });
+        return { ok: true, message: "Test kill pushed to the feed." };
+      }
+      case "discordConfig": {
+        const patch = a.patch ?? {};
+        db.discord = {
+          ...db.discord,
+          ...patch,
+          channels: { ...db.discord.channels, ...(patch.channels ?? {}) },
+          toggles: { ...db.discord.toggles, ...(patch.toggles ?? {}) },
+        };
+        audit("Admin", "Discord config saved", Object.keys(patch.channels ?? patch.toggles ?? {}).join(", ") || "settings");
+        return { ok: true, message: "Discord configuration saved." };
+      }
+      case "serverControl": {
+        const action = String(a.action ?? "save");
+        if (!["save", "restart", "start", "stop"].includes(action)) throw new Error("Unknown server control");
+        if (action === "stop") {
+          db.server.status = "offline";
+          for (const player of db.players) player.online = false;
+          log("warn", "Server stopped from the dashboard");
+        } else {
+          db.server.status = "online";
+          if (action === "restart" || action === "start") db.server.uptimeStart = Date.now();
+          log("cmd", action === "save" ? "server.save" : action === "restart" ? "restart 300" : "server.start");
+          log("info", action === "save" ? "Server saved" : action === "restart" ? "Restart scheduled in 300 seconds" : "Server is online");
+        }
+        audit("Admin", `Server ${action}`, `Requested from Server Management`);
+        return { ok: true, message: action === "save" ? "Server saved." : action === "stop" ? "Server stopped." : action === "restart" ? "Restart scheduled in 5 minutes." : "Server started." };
+      }
+      case "serverModifier": {
+        const key = String(a.key ?? "");
+        const modifiers = db.server.modifiers as Record<string, any>;
+        if (MODIFIER_ENUMS[key]) {
+          const value = String(a.value ?? "");
+          if (!MODIFIER_ENUMS[key].includes(value)) throw new Error(`Invalid value for ${key}`);
+          modifiers[key] = value;
+          if (key === "weather") db.server.weather = value;
+        } else if (MODIFIER_BOOLEANS.has(key)) {
+          modifiers[key] = Boolean(a.value);
+        } else if (MODIFIER_NUMBERS[key]) {
+          const [min, max] = MODIFIER_NUMBERS[key];
+          const value = Number(a.value);
+          if (!Number.isFinite(value)) throw new Error(`Enter a number for ${key}`);
+          modifiers[key] = Math.max(min, Math.min(max, Math.round(value * 100) / 100));
+        } else {
+          throw new Error(`Unknown server modifier: ${key}`);
+        }
+        if (key === "skipNight" || key === "autoSkipNight") (db.server as any)[key] = Boolean(a.value);
+        log("cmd", `${key} ${modifiers[key]}`);
+        audit("Admin", "Server modifier changed", `${key} → ${modifiers[key]}`);
+        return { ok: true, message: `${key} updated to ${modifiers[key]}.` };
+      }
+      case "serverTime": {
+        const time = Math.max(0, Math.min(23, Math.round(Number(a.time) || 0)));
+        (db.server as any).time = time;
+        log("cmd", `time ${time}`);
+        log("info", `World time set to ${String(time).padStart(2, "0")}:00`);
+        audit("Admin", "World time changed", `${String(time).padStart(2, "0")}:00`);
+        return { ok: true, message: `World time set to ${String(time).padStart(2, "0")}:00.` };
+      }
+      case "serverQuickAction": {
+        const action = QUICK_ACTIONS[String(a.action ?? "")];
+        if (!action) throw new Error("Unknown quick action");
+        log("cmd", action.command);
+        log("info", action.detail);
+        audit("Admin", "Server quick action", action.label);
+        return { ok: true, message: `${action.detail}.` };
+      }
+      case "itemBan": {
+        const item = String(a.item ?? "").trim().slice(0, 80);
+        if (!item) throw new Error("Enter an item shortname or name");
+        const banned: string[] = (db.server as any).bannedItems ?? [];
+        const exists = banned.some((entry) => entry.toLowerCase() === item.toLowerCase());
+        const shouldBan = a.banned === undefined ? !exists : Boolean(a.banned);
+        if (shouldBan && !exists) banned.push(item);
+        if (!shouldBan) (db.server as any).bannedItems = banned.filter((entry) => entry.toLowerCase() !== item.toLowerCase());
+        log("cmd", shouldBan ? `banitem ${item}` : `unbanitem ${item}`);
+        audit("Admin", shouldBan ? "Item banned" : "Item unbanned", item);
+        return { ok: true, message: shouldBan ? `${item} banned.` : `${item} unbanned.` };
+      }
+      case "broadcast": {
+        const message = String(a.message ?? "").trim().slice(0, 240);
+        if (!message) throw new Error("Write a broadcast message first");
+        const audience = ["game", "discord", "both"].includes(String(a.audience)) ? String(a.audience) : "game";
+        const actor = session?.role === "owner" ? "Admin" : session?.name ?? "Admin";
+        (db.server as any).broadcasts.unshift({ id: rid("bc"), ts: Date.now(), message, audience, actor });
+        if (audience === "game" || audience === "both") log("cmd", `say "${message}"`);
+        if (audience === "discord" || audience === "both") log("info", `[discord] ${message}`);
+        audit("Admin", "Broadcast sent", `${audience} · ${message.slice(0, 80)}`);
+        return { ok: true, message: `Broadcast sent to ${audience === "both" ? "game and Discord" : audience}.` };
+      }
+      case "schedule": {
+        const schedules = (db.server as any).schedules as any[];
+        const op = String(a.op ?? "add");
+        if (op === "add") {
+          const name = String(a.name ?? "").trim().slice(0, 50);
+          const command = String(a.command ?? "").trim().slice(0, 200);
+          if (!name || !command) throw new Error("Schedule needs a name and a command");
+          const every = Math.max(5, Math.min(10080, Math.round(Number(a.every) || 60)));
+          schedules.unshift({ id: rid("sc"), name, command, every, enabled: true, lastRun: Date.now() });
+          audit("Admin", "Schedule created", `${name} · every ${every}m`);
+          return { ok: true, message: `${name} scheduled every ${every} minutes.` };
+        }
+        const task = schedules.find((entry) => entry.id === String(a.scheduleId));
+        if (!task) throw new Error("Schedule not found");
+        if (op === "remove") {
+          (db.server as any).schedules = schedules.filter((entry) => entry.id !== task.id);
+          return { ok: true, message: `${task.name} removed.` };
+        }
+        if (op === "toggle") {
+          task.enabled = !task.enabled;
+          return { ok: true, message: `${task.name} ${task.enabled ? "enabled" : "paused"}.` };
+        }
+        if (op === "run") {
+          task.lastRun = Date.now();
+          log("cmd", task.command);
+          log("info", `Scheduled task ran: ${task.name}`);
+          audit("Admin", "Schedule ran", task.name);
+          return { ok: true, message: `${task.name} ran.` };
+        }
+        throw new Error("Unknown schedule action");
+      }
+      case "commandGroup": {
+        const groups = (db.server as any).commandGroups as any[];
+        const op = String(a.op ?? "add");
+        if (op === "add") {
+          const name = String(a.name ?? "").trim().slice(0, 50);
+          const commands = (Array.isArray(a.commands) ? a.commands : String(a.commands ?? "").split("\n"))
+            .map((command: any) => String(command).trim())
+            .filter(Boolean)
+            .slice(0, 20);
+          if (!name || !commands.length) throw new Error("Command group needs a name and at least one command");
+          groups.unshift({ id: rid("cg"), name, commands, enabled: true });
+          audit("Admin", "Command group created", `${name} · ${commands.length} commands`);
+          return { ok: true, message: `${name} created with ${commands.length} commands.` };
+        }
+        const group = groups.find((entry) => entry.id === String(a.groupId));
+        if (!group) throw new Error("Command group not found");
+        if (op === "remove") {
+          (db.server as any).commandGroups = groups.filter((entry) => entry.id !== group.id);
+          return { ok: true, message: `${group.name} removed.` };
+        }
+        if (op === "run") {
+          for (const command of group.commands) log("cmd", command);
+          audit("Admin", "Command group ran", `${group.name} · ${group.commands.length} commands`);
+          return { ok: true, message: `${group.name} ran (${group.commands.length} commands).` };
+        }
+        throw new Error("Unknown command group action");
+      }
+      case "playerTransfer": {
+        const payer = session?.playerId ? findPlayer(session.playerId) : null;
+        if (!payer) throw new Error("Sign in with a linked player to transfer coins");
+        const target = findPlayer(String(a.targetId ?? ""));
+        if (!target) throw new Error("Choose a player to send coins to");
+        if (target.id === payer.id) throw new Error("You cannot send coins to yourself");
+        const amount = Math.max(1, Math.trunc(Number(a.amount) || 0));
+        if (amount > payer.coins) throw new Error("Not enough coins in your wallet");
+        payer.coins -= amount;
+        target.coins += amount;
+        log("info", `${payer.gamertag} transferred ${amount.toLocaleString()} coins to ${target.gamertag}`);
+        audit(payer.gamertag, "Coins transferred", `${amount.toLocaleString()} → ${target.gamertag}`);
+        return { ok: true, message: `Sent ${amount.toLocaleString()} coins to ${target.gamertag}.` };
+      }
+      case "playerBank": {
+        const player = session?.playerId ? findPlayer(session.playerId) : null;
+        if (!player) throw new Error("Sign in with a linked player to use the bank");
+        const amount = Math.max(1, Math.trunc(Number(a.amount) || 0));
+        const operation = String(a.op ?? "deposit");
+        if (operation === "deposit") {
+          if (amount > player.coins) throw new Error("Not enough coins in your wallet");
+          player.coins -= amount;
+          player.bank += amount;
+        } else if (operation === "withdraw") {
+          if (amount > player.bank) throw new Error("Not enough coins in your bank");
+          player.bank -= amount;
+          player.coins += amount;
+        } else {
+          throw new Error("Unknown bank operation");
+        }
+        audit(player.gamertag, operation === "deposit" ? "Bank deposit" : "Bank withdrawal", `${amount.toLocaleString()} coins`);
+        return { ok: true, message: `${operation === "deposit" ? "Deposited" : "Withdrew" } ${amount.toLocaleString()} coins.` };
+      }
+      case "playerBounty": {
+        const placer = session?.playerId ? findPlayer(session.playerId) : null;
+        if (!placer) throw new Error("Sign in with a linked player to place a bounty");
+        const target = findPlayer(String(a.targetId ?? a.playerId ?? ""));
+        if (!target) throw new Error("Choose a player to place a bounty on");
+        if (target.id === placer.id) throw new Error("You cannot place a bounty on yourself");
+        const amount = Math.max(100, Math.trunc(Number(a.amount) || 0));
+        if (amount > placer.coins) throw new Error("Not enough coins in your wallet");
+        placer.coins -= amount;
+        const existing = db.bounties.find((b) => b.target === target.gamertag);
+        if (existing) existing.amount += amount;
+        else db.bounties.unshift({ id: rid("b"), target: target.gamertag, amount, placedBy: placer.gamertag, ts: Date.now() });
+        log("info", `${placer.gamertag} placed a ${amount.toLocaleString()} coin bounty on ${target.gamertag}`);
+        audit(placer.gamertag, "Bounty placed", `${target.gamertag} · ${amount.toLocaleString()} coins`);
+        return { ok: true, message: `${amount.toLocaleString()} coin bounty placed on ${target.gamertag}.` };
+      }
+      case "claimDaily": {
+        const player = session?.playerId ? findPlayer(session.playerId) : null;
+        if (!player) throw new Error("Sign in with a linked player to claim the daily reward");
+        if (player.banned) throw new Error("Banned players cannot claim rewards");
+        const last = Number((player as any).lastDaily || 0);
+        if (Date.now() - last < 24 * 60 * 60 * 1000) {
+          const hours = Math.ceil((24 * 60 * 60 * 1000 - (Date.now() - last)) / 3_600_000);
+          throw new Error(`Daily reward already claimed — next claim in ${hours}h`);
+        }
+        const reward = 500 + Math.min(7, Number(player.streak) || 0) * 100;
+        player.coins += reward;
+        player.xp += 250;
+        (player as any).lastDaily = Date.now();
+        player.streak = Math.min(30, (Number(player.streak) || 0) + 1);
+        log("info", `${player.gamertag} claimed the daily reward (${reward.toLocaleString()} coins)`);
+        return { ok: true, message: `Daily reward claimed: ${reward.toLocaleString()} coins + 250 XP.` };
+      }
+      case "claimKit": {
+        const player = session?.playerId ? findPlayer(session.playerId) : null;
+        if (!player) throw new Error("Sign in with a linked player to claim a kit");
+        if (player.banned) throw new Error("Banned players cannot claim kits");
+        const kit = db.kits.find((entry) => entry.id === String(a.kitId));
+        if (!kit) throw new Error("Kit not found");
+        if (!Array.isArray(kit.items) || kit.items.length === 0) throw new Error(`${kit.name} has no items to deliver`);
+        if ((kit as any).vipOnly && !player.vip) throw new Error(`${kit.name} is for VIP players only`);
+        const rawClaims = (player as any).kitClaims;
+        const claims = rawClaims && typeof rawClaims === "object" && !Array.isArray(rawClaims) ? rawClaims : {};
+        (player as any).kitClaims = claims;
+        const last = Number(claims[kit.id] || 0);
+        const cooldownHours = Math.max(1, Math.trunc(Number(kit.cooldownHours) || 24));
+        const cooldown = cooldownHours * 60 * 60 * 1000;
+        if (Number.isFinite(last) && last > 0 && Date.now() - last < cooldown) {
+          const hours = Math.ceil((cooldown - (Date.now() - last)) / 3_600_000);
+          throw new Error(`${kit.name} is on cooldown for ${hours}h`);
+        }
+        claims[kit.id] = Date.now();
+        kit.grants = (Number(kit.grants) || 0) + 1;
+        for (const item of kit.items) log("cmd", `inventory.giveto "${player.gamertag}" "${item.name}" ${item.qty}`, true);
+        log("info", `${player.gamertag} claimed kit "${kit.name}"`);
+        audit(player.gamertag, "Kit claimed", kit.name);
+        return { ok: true, message: `${kit.name} delivered — next claim in ${cooldownHours}h.` };
+      }
+      case "ticketCreate": {
+        const player = session?.playerId ? findPlayer(session.playerId) : null;
+        if (!player) throw new Error("Sign in with a linked player to open a support ticket");
+        const subject = String(a.subject ?? "").trim().slice(0, 100);
+        const body = String(a.body ?? "").trim().slice(0, 1200);
+        if (subject.length < 4 || body.length < 4) throw new Error("Add a subject and a message");
+        const ticket = {
+          id: rid("t"),
+          playerId: player.id,
+          gamertag: player.gamertag,
+          subject,
+          category: String(a.category ?? "Other").slice(0, 40),
+          status: "open",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          messages: [{ ts: Date.now(), author: player.gamertag, body }],
+        };
+        (db as any).tickets.unshift(ticket);
+        audit(player.gamertag, "Ticket opened", subject);
+        return { ok: true, message: `Ticket opened: ${subject}.` };
+      }
+      case "ticketReply": {
+        const ticket = (db as any).tickets.find((entry: any) => entry.id === String(a.ticketId));
+        if (!ticket) throw new Error("Ticket not found");
+        const player = session?.playerId ? findPlayer(session.playerId) : null;
+        const isOwner = session?.role === "owner";
+        if (!isOwner && (!player || ticket.playerId !== player.id)) throw new Error("You can only reply to your own ticket");
+        const body = String(a.body ?? "").trim().slice(0, 1200);
+        if (!body) throw new Error("Write a reply first");
+        ticket.messages.push({ ts: Date.now(), author: isOwner ? "Admin" : player!.gamertag, body });
+        ticket.updatedAt = Date.now();
+        ticket.status = "open";
+        audit(isOwner ? "Admin" : player!.gamertag, "Ticket reply", ticket.subject);
+        return { ok: true, message: "Reply added to the ticket." };
+      }
+      case "ticketClose": {
+        const ticket = (db as any).tickets.find((entry: any) => entry.id === String(a.ticketId));
+        if (!ticket) throw new Error("Ticket not found");
+        const player = session?.playerId ? findPlayer(session.playerId) : null;
+        if (session?.role !== "owner" && (!player || ticket.playerId !== player.id)) throw new Error("You can only close your own ticket");
+        ticket.status = "closed";
+        ticket.updatedAt = Date.now();
+        audit(session?.role === "owner" ? "Admin" : player!.gamertag, "Ticket closed", ticket.subject);
+        return { ok: true, message: "Ticket closed." };
+      }
+      case "settings": {
+        db.server.name = String(a.name ?? db.server.name).slice(0, 80);
+        db.server.host = String(a.host ?? db.server.host).slice(0, 120);
+        db.server.rconPort = Math.max(1, Math.trunc(Number(a.rconPort) || db.server.rconPort));
+        db.server.platform = String(a.platform ?? db.server.platform);
+        audit("Admin", "Server settings saved", db.server.host);
+        return { ok: true, message: "Server connection settings saved." };
+      }
+      case "wipe": {
+        const scope = String(a.scope ?? "stats");
+        if (scope === "stats" || scope === "all") {
+          for (const t of db.players) Object.assign(t, { kills: 0, deaths: 0, scientistKills: 0, playtime: 0 });
+          db.kills = [];
+        }
+        if (scope === "economy" || scope === "all") for (const t of db.players) Object.assign(t, { coins: 0, xp: 0, bank: 0 });
+        if (scope === "battlepass" || scope === "all") for (const l of db.battlepass.levels) Object.assign(l, { claimedFree: 0, claimedVip: 0 });
+        if (scope === "all") db.bounties = [];
+        db.server.wipedAt = Date.now();
+        db.server.wipeAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+        log("cmd", `wipe ${scope}`);
+        audit("Admin", "Server wiped", `${scope} reset`);
+        return { ok: true, message: `Wipe complete (${scope}).` };
+      }
+      case "resetDemo": {
+        db = createSeed();
+        save();
+        return { ok: true, message: "Demo data reset." };
+      }
+      default:
+        return { ok: false, message: `Unknown action: ${a.type}` };
+    }
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : "Action failed" };
+  } finally {
+    save();
+  }
+}
+
+function runConsole(command: string) {
+  const raw = command.trim();
+  if (!raw) return "Empty command";
+  const [cmd, ...parts] = raw.split(/\s+/);
+  const rest = raw.slice(cmd.length).trim();
+  const unquote = (s: string) => s.replace(/^"|"$/g, "");
+
+  switch (cmd.toLowerCase()) {
+    case "say": {
+      log("cmd", `say "${rest}"`);
+      log("info", `[chat] ${rest}`);
+      return "Message broadcast to the server.";
+    }
+    case "playerlist":
+    case "players": {
+      const online = onlinePlayers();
+      log("cmd", "playerlist");
+      log("info", `${online.length} players: ${online.map((p) => p.gamertag).join(", ") || "none"}`);
+      return `${online.length} players online.`;
+    }
+    case "server.save": {
+      log("cmd", "server.save");
+      log("info", `Save complete (${db.players.length} tracked players)`);
+      save();
+      return "Server saved.";
+    }
+    case "server.info": {
+      log("cmd", "server.info");
+      log("info", `${db.server.name} · ${db.server.map} · ${onlinePlayers().length}/${db.server.maxPlayers} · tick ${db.server.tick}`);
+      return "Server info printed to the console.";
+    }
+    case "kick": {
+      const t = db.players.find((p) => p.gamertag.toLowerCase() === unquote(rest).toLowerCase());
+      if (!t) return "Player not found.";
+      t.online = false;
+      log("cmd", `kick "${t.gamertag}"`);
+      audit("Console", "Player kicked", t.gamertag);
+      return `${t.gamertag} kicked.`;
+    }
+    case "ban": {
+      const name = unquote(rest.split(" ")[0] ?? "");
+      const t = db.players.find((p) => p.gamertag.toLowerCase() === name.toLowerCase());
+      if (!t) return "Player not found.";
+      t.banned = true;
+      t.online = false;
+      log("cmd", `ban "${t.gamertag}"`);
+      return `${t.gamertag} banned.`;
+    }
+    case "give": {
+      const [name, item, qty] = rest.split(/\s+/);
+      const t = db.players.find((p) => p.gamertag.toLowerCase() === unquote(name ?? "").toLowerCase());
+      if (!t || !item) return "Usage: give <gamertag> <item> [qty]";
+      const amount = Math.max(1, Math.trunc(Number(qty) || 1));
+      log("cmd", `inventory.giveto "${t.gamertag}" "${item}" ${amount}`);
+      return `Gave ${amount}x ${item} to ${t.gamertag}.`;
+    }
+    case "time": {
+      if (parts[0] && /^\d{1,2}$/.test(parts[0])) {
+        const time = Math.max(0, Math.min(23, Number(parts[0])));
+        (db.server as any).time = time;
+        log("cmd", `time ${time}`);
+        return `World time set to ${String(time).padStart(2, "0")}:00.`;
+      }
+      log("info", `Server time ${new Date().toLocaleTimeString("en-GB")} · day ${Math.max(1, Math.round((Date.now() - db.server.wipedAt) / 86400000))}`);
+      return "Time printed.";
+    }
+    case "weather": {
+      const weather = rest || "Clear";
+      (db.server as any).weather = weather;
+      (db.server.modifiers as any).weather = weather;
+      log("cmd", `weather ${weather}`);
+      return `Weather set to ${weather}.`;
+    }
+    case "restart": {
+      db.server.status = "online";
+      db.server.uptimeStart = Date.now();
+      log("cmd", `restart ${rest || "300"}`);
+      audit("Console", "Server restart", rest || "300 second countdown");
+      return "Restart scheduled.";
+    }
+    case "stop": {
+      db.server.status = "offline";
+      for (const player of db.players) player.online = false;
+      log("warn", "Server stopped from console");
+      return "Server stopped.";
+    }
+    case "start": {
+      db.server.status = "online";
+      db.server.uptimeStart = Date.now();
+      log("info", "Server started from console");
+      return "Server started.";
+    }
+    case "server.purge": {
+      log("cmd", "server.purge");
+      log("warn", "Placed entities purged from the server");
+      audit("Console", "Server purge", "All placed entities");
+      return "Server purge queued.";
+    }
+    case "banitem": {
+      const item = rest.split(/\s+/)[0];
+      if (!item) return "Usage: banitem <shortname>";
+      const banned: string[] = (db.server as any).bannedItems ?? [];
+      if (!banned.some((entry) => entry.toLowerCase() === item.toLowerCase())) banned.push(item);
+      log("cmd", `banitem ${item}`);
+      return `${item} banned.`;
+    }
+    case "unbanitem": {
+      const item = rest.split(/\s+/)[0];
+      if (!item) return "Usage: unbanitem <shortname>";
+      (db.server as any).bannedItems = ((db.server as any).bannedItems ?? []).filter((entry: string) => entry.toLowerCase() !== item.toLowerCase());
+      log("cmd", `unbanitem ${item}`);
+      return `${item} unbanned.`;
+    }
+    case "help": {
+      return "Commands: say, playerlist, server.save, server.info, kick, ban, give, time, weather, restart, stop, start, server.purge, banitem, unbanitem, help";
+    }
+    default: {
+      log("warn", `Unknown command: ${cmd}`);
+      return `Unknown command "${cmd}". Try help.`;
+    }
+  }
+}
+
+// ── HTTP ───────────────────────────────────────────────────────────────────
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".mp4": "video/mp4",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+function json(res: any, status: number, body: unknown) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  res.end(JSON.stringify(body));
+}
+
+function readBody(req: any): Promise<any> {
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk: Buffer) => {
+      raw += chunk;
+      if (raw.length > 8_000_000) req.destroy();
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(raw || "{}"));
+      } catch {
+        resolve({});
+      }
+    });
+    req.on("error", () => resolve({}));
+  });
+}
+
+/** Raw body for Stripe signatures: the exact bytes must be hashed, not re-serialised JSON. */
+function readRawBody(req: any, limit = 1_000_000): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        req.destroy();
+        reject(new Error("Body too large."));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function stripeSignatureValid(raw: Buffer, header: unknown, secret: string) {
+  const pairs = String(header || "")
+    .split(",")
+    .map((part) => part.trim().split("="))
+    .filter((pair) => pair.length === 2);
+  const timestamp = pairs.find(([key]) => key === "t")?.[1] ?? "";
+  const signatures = pairs.filter(([key]) => key === "v1").map(([, value]) => value);
+  if (!/^\d+$/.test(timestamp) || !signatures.length) return false;
+  if (Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
+  const expected = createHmac("sha256", secret).update(Buffer.concat([Buffer.from(`${timestamp}.`), raw])).digest("hex");
+  return signatures.some((signature) => {
+    const given = Buffer.from(signature);
+    const wanted = Buffer.from(expected);
+    return given.length === wanted.length && timingSafeEqual(given, wanted);
+  });
+}
+
+function appendStripeParam(params: URLSearchParams, key: string, value: unknown) {
+  if (value === undefined || value === null) return;
+  if (Array.isArray(value)) {
+    value.forEach((entry, index) => appendStripeParam(params, `${key}[${index}]`, entry));
+    return;
+  }
+  if (typeof value === "object") {
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      appendStripeParam(params, `${key}[${childKey}]`, childValue);
+    }
+    return;
+  }
+  params.append(key, String(value));
+}
+
+async function stripeRequest<T = any>(pathname: string, { method = "POST", body, idempotencyKey }: { method?: string; body?: Record<string, unknown>; idempotencyKey?: string } = {}): Promise<T> {
+  if (!STRIPE_SECRET_KEY) throw new Error("Stripe is not configured.");
+  const params = body ? new URLSearchParams() : null;
+  if (params && body) for (const [key, value] of Object.entries(body)) appendStripeParam(params, key, value);
+  const headers: Record<string, string> = { authorization: `Bearer ${STRIPE_SECRET_KEY}`, accept: "application/json" };
+  if (params) headers["content-type"] = "application/x-www-form-urlencoded";
+  if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
+  const res = await fetch(`${STRIPE_API_BASE}/${pathname.replace(/^\/+/, "")}`, {
+    method,
+    headers,
+    body: params,
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data = (await res.json().catch(() => ({}))) as any;
+  if (!res.ok) throw new Error(data?.error?.message || `Stripe responded ${res.status}.`);
+  return data as T;
+}
+
+async function ensureStripeCustomer(account: Account) {
+  if (account.stripeCustomerId) return account.stripeCustomerId;
+  const customer = await stripeRequest<any>("customers", {
+    body: {
+      email: account.email || undefined,
+      name: account.name,
+      metadata: { accountId: account.id, kobaId: account.kobaId || "" },
+    },
+    idempotencyKey: `koba-customer-${account.id}`,
+  });
+  if (!customer?.id) throw new Error("Stripe did not return a customer.");
+  account.stripeCustomerId = String(customer.id);
+  save();
+  return account.stripeCustomerId;
+}
+
+function stripeTierForPrice(priceId: unknown): BillingTier | null {
+  const id = String(priceId || "");
+  if (!id) return null;
+  for (const [tier, prices] of Object.entries(STRIPE_PRICES) as [BillingTier, Record<BillingInterval, string>][]) {
+    if (Object.values(prices).includes(id)) return tier;
+  }
+  return null;
+}
+
+/** Mirrors Stripe's subscription state onto the account; KOBAbot polls it through the guild-plan endpoint. */
+function applyStripeSubscription(account: Account, subscription: any, fallbackTier: BillingTier | null = null) {
+  const status = String(subscription?.status || "").toLowerCase();
+  const tier = billingTier(subscription?.metadata?.tier) ?? stripeTierForPrice(subscription?.items?.data?.[0]?.price?.id) ?? fallbackTier ?? account.plan ?? "pro";
+  const periodEnd = Number(subscription?.current_period_end) || Number(subscription?.items?.data?.[0]?.current_period_end) || 0;
+  // An incomplete subscription is not paid yet, and paused/unpaid/canceled
+  // subscriptions are not entitled either. past_due keeps access during Stripe's
+  // dunning window, matching the existing account status model.
+  const entitled = ["active", "trialing", "past_due"].includes(status);
+  if (subscription?.id) account.stripeSubscriptionId = String(subscription.id);
+  if (subscription?.customer) account.stripeCustomerId = String(subscription.customer);
+  account.planStatus = status as Account["planStatus"];
+  account.planExpiresAt = entitled && periodEnd ? periodEnd * 1000 : null;
+  account.plan = entitled ? tier : "basic";
+  account.planTrial = status === "trialing";
+  save();
+}
+
+async function handleStripeEvent(event: any) {
+  const object = event?.data?.object;
+  if (!object) return;
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    const account =
+      db.accounts.find((entry) => entry.id === String(object.client_reference_id || object.metadata?.accountId || "")) ??
+      db.accounts.find((entry) => entry.stripeCustomerId && entry.stripeCustomerId === String(object.customer || ""));
+    if (!account) return;
+    const tier = billingTier(object.metadata?.tier);
+    if (object.customer) account.stripeCustomerId = String(object.customer);
+    if (object.subscription) account.stripeSubscriptionId = String(object.subscription);
+    if (object.subscription) {
+      try {
+        const subscription = await stripeRequest<any>(`subscriptions/${encodeURIComponent(String(object.subscription))}`, { method: "GET" });
+        applyStripeSubscription(account, subscription, tier);
+        return;
+      } catch {
+        // The checkout is already paid. Keep the plan and let subscription.updated reconcile it later.
+      }
+    }
+    if (tier) {
+      account.plan = tier;
+      account.planStatus = "active";
+      account.planTrial = false;
+      save();
+    }
+    return;
+  }
+  if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed"].includes(event.type)) {
+    const subscription = object;
+    const account =
+      db.accounts.find((entry) => entry.stripeSubscriptionId && entry.stripeSubscriptionId === String(subscription.id || "")) ??
+      db.accounts.find((entry) => entry.id === String(subscription.metadata?.accountId || "")) ??
+      db.accounts.find((entry) => entry.stripeCustomerId && entry.stripeCustomerId === String(subscription.customer || ""));
+    if (account) applyStripeSubscription(account, subscription);
+  }
+}
+
+function serveFile(res: any, filePath: string, cache = "no-cache", head = false, status = 200, rangeHeader?: string) {
+  try {
+    const data = readFileSync(filePath);
+    const ext = extname(filePath);
+    const total = data.length;
+    // App shell files must never pin an older UI after an update.
+    const cacheControl = [".html", ".js", ".css"].includes(ext) ? "no-store" : cache;
+    const headers: Record<string, string | number> = {
+      "Content-Type": MIME[ext] ?? "application/octet-stream",
+      "Cache-Control": cacheControl,
+      "X-Content-Type-Options": "nosniff",
+      "Accept-Ranges": "bytes",
+    };
+    let start = 0;
+    let end = total - 1;
+    let responseStatus = status;
+    const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader ?? "");
+    if (match) {
+      const from = match[1] === "" ? null : Number(match[1]);
+      const to = match[2] === "" ? null : Number(match[2]);
+      if (from === null) {
+        const suffix = Math.min(to ?? 0, total);
+        start = Math.max(0, total - suffix);
+      } else {
+        start = from;
+        end = to === null ? total - 1 : Math.min(to, total - 1);
+      }
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total || end < start) {
+        res.writeHead(416, { "Content-Range": `bytes */${total}`, "Accept-Ranges": "bytes" });
+        return res.end();
+      }
+      responseStatus = 206;
+      headers["Content-Range"] = `bytes ${start}-${end}/${total}`;
+    }
+    headers["Content-Length"] = String(end - start + 1);
+    res.writeHead(responseStatus, headers);
+    res.end(head ? undefined : data.subarray(start, end + 1));
+  } catch {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not found");
+  }
+}
+
+const HTML_ALIASES: Record<string, string> = {
+  "/landing.html": "/",
+  "/index.html": "/app",
+  "/kit-builder.html": "/kit-builder",
+  "/coc.html": "/coc",
+  "/skins.html": "/skins",
+  "/parser-generator.html": "/parser-generator",
+  "/rce-rgb-text.html": "/rce-rgb-text",
+  "/rce-random-seed-generator.html": "/rce-random-seed-generator",
+  "/rce-terrain-editor.html": "/rce-terrain-editor",
+  "/colour-picker.html": "/colour-picker",
+  "/kit-management.html": "/kit-management",
+  "/server-reference.html": "/server-reference",
+};
+
+/** Serve the public-page shell with metadata and server-rendered content. */
+function servePublicPage(req: any, res: any, record?: PublicPageRecord | null) {
+  if (!record?.published) {
+    return serveFile(res, join(PUBLIC, "server.html"), "no-store", req.method === "HEAD", 404);
+  }
+
+  const page = record.published;
+  const origin = requestOrigin(req);
+  const canonical = `${origin}/${encodeURIComponent(page.slug)}`;
+  const title = `${page.name} · KOBA`;
+  const description = (page.about || `Live players, marketplace, clans and shop for ${page.name} on Rust Console.`)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+  const image = page.banner || page.avatar || "";
+  const imageUrl = image ? `${origin}${image}` : "";
+  const tags = [
+    `<link rel="canonical" href="${esc(canonical)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="KOBA" />`,
+    `<meta property="og:title" content="${esc(title)}" />`,
+    `<meta property="og:description" content="${esc(description)}" />`,
+    `<meta property="og:url" content="${esc(canonical)}" />`,
+    imageUrl ? `<meta property="og:image" content="${esc(imageUrl)}" />` : "",
+    imageUrl ? `<meta property="og:image:alt" content="${esc(page.name)}" />` : "",
+    `<meta name="twitter:card" content="${imageUrl ? "summary_large_image" : "summary"}" />`,
+    `<meta name="twitter:title" content="${esc(title)}" />`,
+    `<meta name="twitter:description" content="${esc(description)}" />`,
+    imageUrl ? `<meta name="twitter:image" content="${esc(imageUrl)}" />` : "",
+  ]
+    .filter(Boolean)
+    .join("\n    ");
+
+  const html = readFileSync(join(PUBLIC, "server.html"), "utf8")
+    .replace("<title>Server page · KOBA</title>", () => `<title>${esc(title)}</title>`)
+    .replace(
+      '<meta name="description" content="A Rust Console server page powered by KOBA." />',
+      () => `<meta name="description" content="${esc(description)}" />\n    ${tags}`,
+    )
+    .replace(/<!-- PUBLIC_PAGE_CONTENT_START -->[\s\S]*?<!-- PUBLIC_PAGE_CONTENT_END -->/, () => pageMarkup(publicPagePayload(record)));
+
+  res.writeHead(200, {
+    "Content-Type": MIME[".html"],
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(req.method === "HEAD" ? undefined : html);
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  const path = url.pathname;
+
+  // Reject cross-site browser writes. Requests without an Origin header (the
+  // bot heartbeat, curl, server-to-server) are unaffected.
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "") && path.startsWith("/api/") && req.headers.origin) {
+    try {
+      const requestUrl = new URL(requestOrigin(req));
+      const originUrl = new URL(String(req.headers.origin));
+      // Compare the full origin (scheme, host and port), not just the host: an
+      // http origin must not be accepted for an https dashboard.
+      if (originUrl.origin !== requestUrl.origin) return json(res, 403, { ok: false, error: "Cross-origin request blocked." });
+    } catch {
+      return json(res, 403, { ok: false, error: "Cross-origin request blocked." });
+    }
+  }
+
+  if (HTML_ALIASES[path]) {
+    res.writeHead(301, { Location: HTML_ALIASES[path] });
+    return res.end();
+  }
+  if (path === "/server.html") {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("Not found");
+  }
+
+  if (path === "/api/stripe/webhook" && req.method === "POST") {
+    if (!STRIPE_WEBHOOK_SECRET) return json(res, 503, { ok: false, error: "STRIPE_WEBHOOK_SECRET is not configured on the dashboard." });
+    let raw: Buffer;
+    try {
+      raw = await readRawBody(req);
+    } catch (err: any) {
+      return json(res, err?.message === "Body too large." ? 413 : 400, { ok: false, error: "Could not read the Stripe webhook body." });
+    }
+    if (!stripeSignatureValid(raw, req.headers["stripe-signature"], STRIPE_WEBHOOK_SECRET)) {
+      return json(res, 400, { ok: false, error: "Invalid Stripe signature." });
+    }
+    let event: any;
+    try {
+      event = JSON.parse(raw.toString("utf8"));
+    } catch {
+      return json(res, 400, { ok: false, error: "Invalid Stripe event JSON." });
+    }
+    try {
+      await handleStripeEvent(event);
+      return json(res, 200, { ok: true, received: true });
+    } catch (err) {
+      console.error("Stripe webhook failed:", err instanceof Error ? err.message : err);
+      return json(res, 500, { ok: false, error: "Stripe event could not be applied." });
+    }
+  }
+
+  if (path === "/api/health") {
+    return json(res, 200, { ok: true, uptime: Date.now() - startedAt, players: db.players.length });
+  }
+
+  if (path === "/api/items" && req.method === "GET") {
+    return json(res, 200, { items: RUST_ITEMS });
+  }
+
+  if (path === "/api/kit-catalog" && req.method === "GET") {
+    return json(res, 200, { ok: true, items: KIT_CATALOG, categories: KIT_CATEGORIES });
+  }
+
+  const publicPageApi = /^\/api\/public-pages\/([a-z0-9-]{2,32})\/?$/.exec(path);
+  if (publicPageApi && req.method === "GET") {
+    const slug = publicPageApi[1].toLowerCase();
+    const record = (db.publicPages ?? []).find((page) => page.published?.slug === slug);
+    if (!record) return json(res, 404, { ok: false, error: "That public page is not published." });
+    return json(res, 200, publicPagePayload(record));
+  }
+
+  if (path === "/api/auth/session" && req.method === "GET") {
+    const current = sessionOf(req);
+    return json(res, 200, {
+      ok: true,
+      session: current ? { ...current, profile: profileFor(current) } : null,
+      providers: { discord: providerReady("discord"), xbox: providerReady("xbox") },
+    });
+  }
+
+  // KOBAbot's /link flow calls these with BOT_API_SECRET: it needs the KOBAid
+  // attached to a site profile and the Discord ids that own it.
+  const botDiscordProfile = /^\/api\/profile\/bot\/discord\/(\d{15,25})$/.exec(path);
+  if (botDiscordProfile && req.method === "GET") {
+    if (!BOT_API_SECRET) return json(res, 503, { ok: false, error: "BOT_API_SECRET is not set on the dashboard." });
+    if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
+    const account = db.accounts.find((a) => a.discordId === botDiscordProfile[1]);
+    if (!account) return json(res, 404, { ok: false, error: "No KOBA profile for that Discord account." });
+    return json(res, 200, botProfile(account));
+  }
+
+  const botKobaId = /^\/api\/profile\/koba-id\/([A-Za-z0-9]{5,10})\/verify$/.exec(path);
+  if (botKobaId && req.method === "GET") {
+    if (!BOT_API_SECRET) return json(res, 503, { ok: false, error: "BOT_API_SECRET is not set on the dashboard." });
+    if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
+    const id = botKobaId[1].toUpperCase();
+    if (id.startsWith("B")) return json(res, 422, { ok: false, error: "That is a business KOBAid." });
+    const account = db.accounts.find((a) => String(a.kobaId ?? "").toUpperCase() === id);
+    if (!account) return json(res, 404, { ok: false, error: "KOBAid not found." });
+    return json(res, 200, botProfile(account));
+  }
+
+  if (path === "/api/auth/register" && req.method === "POST") {
+    const body = await readBody(req);
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+    if (!EMAIL.test(email)) return json(res, 400, { ok: false, error: "Enter a valid email address." });
+    if (password.length < 8) return json(res, 400, { ok: false, error: "Use a password with at least 8 characters." });
+    if (db.accounts.some((a) => a.email?.toLowerCase() === email)) return json(res, 409, { ok: false, error: "An account with that email already exists. Sign in instead." });
+    const accountType = body.accountType === "business" ? "business" : "player";
+    const requestedPlan = body.plan === "pro" || body.plan === "max" ? body.plan : undefined;
+    const role = nextRole(email, requestedPlan ? "business" : accountType);
+    const account: Account = {
+      id: `a-${randomUUID().slice(0, 8)}`,
+      name: email.split("@")[0].slice(0, 40),
+      email,
+      passwordHash: hashPassword(password),
+      kobaId: generateKobaId(role),
+      role,
+      requestedPlan,
+      timezone: validTimezone(body.timezone) ?? "UTC",
+      clockFormat: clockFormat(body.clockFormat),
+      createdAt: Date.now(),
+    };
+    db.accounts.push(account);
+    save();
+    const session = sessionFor(account);
+    const token = startSession(session);
+    res.setHeader("Set-Cookie", sessionCookie(req, token));
+    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
+  }
+
+  if (path === "/api/auth/login" && req.method === "POST") {
+    const body = await readBody(req);
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const password = String(body.password ?? "");
+    const throttle = loginThrottle(req, email);
+    if (throttle) return json(res, 429, { ok: false, error: throttle });
+    const account = db.accounts.find((a) => a.email?.toLowerCase() === email);
+    if (!account?.passwordHash || !verifyPassword(password, account.passwordHash)) {
+      noteLoginFailure(req, email);
+      return json(res, 401, { ok: false, error: "Email or password is incorrect." });
+    }
+    clearLoginFailures(req, email);
+    const timezone = validTimezone(body.timezone);
+    if (timezone && !account.timezone) account.timezone = timezone;
+    if (body.clockFormat && !account.clockFormat) account.clockFormat = clockFormat(body.clockFormat);
+    if (timezone || body.clockFormat) save();
+    const session = sessionFor(account);
+    const token = startSession(session);
+    res.setHeader("Set-Cookie", sessionCookie(req, token));
+    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
+  }
+
+  const oauthStart = /^\/api\/auth\/oauth\/(discord|xbox)\/start$/.exec(path);
+  if (oauthStart && req.method === "GET") {
+    const provider = oauthStart[1] as Provider;
+    const linkMode = url.searchParams.get("link") === "1";
+    const requestedPlan = url.searchParams.get("plan") === "pro" || url.searchParams.get("plan") === "max" ? (url.searchParams.get("plan") as "pro" | "max") : undefined;
+    const accountType = url.searchParams.get("role") === "business" || requestedPlan ? "business" : "player";
+    const active = linkMode ? sessionOf(req) : null;
+    const account = active ? accountForSession(active) : undefined;
+    if (linkMode && !account) {
+      res.writeHead(302, { Location: "/app/?auth_error=Sign%20in%20before%20linking%20an%20account.#/link" });
+      return res.end();
+    }
+    if (!providerReady(provider)) {
+      const names = provider === "discord" ? "DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET" : "XBOX_CLIENT_ID and XBOX_CLIENT_SECRET";
+      const error = `${provider === "discord" ? "Discord" : "Xbox"} sign-in is not configured. Set ${names} and restart the dashboard.`;
+      if (linkMode) {
+        res.writeHead(302, { Location: `/app/?link_error=${encodeURIComponent(error)}#/link` });
+        return res.end();
+      }
+      return json(res, 503, { ok: false, error });
+    }
+    for (const [key, entry] of oauthStates) if (Date.now() - entry.at > 10 * 60_000) oauthStates.delete(key);
+    const state = randomUUID();
+    oauthStates.set(state, { provider, at: Date.now(), mode: linkMode ? "link" : "login", accountId: account?.id, accountType, requestedPlan });
+    const redirect = `${requestOrigin(req)}/api/auth/oauth/${provider}/callback`;
+    const target = new URL(OAUTH[provider].authorize);
+    target.searchParams.set("client_id", OAUTH[provider].clientId);
+    target.searchParams.set("redirect_uri", redirect);
+    target.searchParams.set("response_type", "code");
+    target.searchParams.set("scope", OAUTH[provider].scope);
+    target.searchParams.set("state", state);
+    if (provider === "xbox") target.searchParams.set("response_mode", "query");
+    res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, state), Location: target.toString() });
+    return res.end();
+  }
+
+  const oauthCallback = /^\/api\/auth\/oauth\/(discord|xbox)\/callback$/.exec(path);
+  if (oauthCallback && req.method === "GET") {
+    const provider = oauthCallback[1] as Provider;
+    const state = url.searchParams.get("state") ?? "";
+    const pending = oauthStates.get(state);
+    const fail = (message: string) => {
+      const linkMode = Boolean(pending?.mode === "link" || sessionOf(req));
+      const location = linkMode ? `/app/?link_error=${encodeURIComponent(message)}#/link` : `/app/?auth_error=${encodeURIComponent(message)}`;
+      res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: location });
+      return res.end();
+    };
+    if (!pending || pending.provider !== provider || Date.now() - pending.at > 10 * 60_000) {
+      oauthStates.delete(state);
+      return fail("That sign-in link expired. Try again.");
+    }
+    // A random state is not enough on its own: bind it to this browser so a
+    // different browser cannot complete a login or account link we started.
+    // Do not consume the pending state until this check passes; otherwise a
+    // cookie-less probe could invalidate the real browser's callback.
+    if (parseCookies(req.headers.cookie || "")[OAUTH_STATE_COOKIE] !== state) return fail("That sign-in link expired. Try again.");
+    oauthStates.delete(state);
+    const code = url.searchParams.get("code");
+    if (!code) return fail("Sign-in was cancelled.");
+    try {
+      const redirect = `${requestOrigin(req)}/api/auth/oauth/${provider}/callback`;
+      const tokenRes = await fetch(OAUTH[provider].token, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        body: new URLSearchParams({
+          client_id: OAUTH[provider].clientId,
+          client_secret: OAUTH[provider].clientSecret,
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirect,
+        }),
+      });
+      const tokens = (await tokenRes.json()) as any;
+      if (!tokens.access_token) throw new Error(tokens.error_description || "The provider did not return an access token.");
+      const profile = await OAUTH[provider].profile(String(tokens.access_token));
+      if (pending.mode === "link") {
+        const active = sessionOf(req);
+        const account = active?.accountId ? db.accounts.find((a) => a.id === active.accountId) : undefined;
+        if (!active || !account || account.id !== pending.accountId) throw new Error("Your KOBA session changed. Sign in again and retry the link.");
+        linkOAuthAccount(account, provider, profile);
+        Object.assign(active, sessionFor(account));
+        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: `/app/?linked=${provider}#/link` });
+        return res.end();
+      }
+      const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
+      const token = startSession(sessionFor(account));
+      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: "/app/" });
+      return res.end();
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : "Sign-in failed.");
+    }
+  }
+
+  if (path === "/api/auth/logout" && req.method === "POST") {
+    const token = parseCookies(req.headers.cookie || "").koba_session;
+    if (token) sessions.delete(token);
+    res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
+    return json(res, 200, { ok: true });
+  }
+
+  if (path === "/api/auth/preferences" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const body = await readBody(req);
+    const timezone = validTimezone(body.timezone);
+    if (!timezone) return json(res, 400, { ok: false, error: "Choose a valid timezone." });
+    account.timezone = timezone;
+    account.clockFormat = clockFormat(body.clockFormat);
+    session.timezone = timezone;
+    session.clockFormat = account.clockFormat;
+    save();
+    return json(res, 200, { ok: true, timezone, clockFormat: account.clockFormat });
+  }
+
+  if (path === "/api/auth/business" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (account.role === "owner") return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
+    account.role = "owner";
+    account.kobaId = generateKobaId("owner");
+    save();
+    Object.assign(session, sessionFor(account));
+    session.role = "owner";
+    session.guildId = DEFAULT_GUILD_ID || session.guildId;
+    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
+  }
+
+  if (path === "/api/auth/guild" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = await readBody(req);
+    const guildId = String(body.guildId ?? "").trim();
+    if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "A Discord server ID is 15–25 digits." });
+    session.guildId = guildId;
+    account.guildIds = [...new Set([...(account.guildIds ?? []), guildId])].slice(-20);
+    // A manual connect is an explicit override of an earlier disconnect, so
+    // KOBAbot's owner auto-link may manage this server again.
+    account.unlinkedGuildIds = (account.unlinkedGuildIds ?? []).filter((id) => id !== guildId);
+    save();
+    return json(res, 200, { ok: true, guildId });
+  }
+
+  if (path === "/api/auth/guild" && req.method === "DELETE") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = await readBody(req);
+    const guildId = String(body.guildId ?? session.guildId ?? "").trim();
+    if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "A Discord server ID is 15–25 digits." });
+    account.guildIds = (account.guildIds ?? []).filter((id) => id !== guildId);
+    // Remember intentional removals so KOBAbot's owner auto-link cannot add the
+    // stale server straight back on its next plan poll.
+    account.unlinkedGuildIds = [...new Set([...(account.unlinkedGuildIds ?? []), guildId])].slice(-50);
+    if (session.guildId === guildId) session.guildId = "";
+    save();
+    return json(res, 200, { ok: true, guildId, guildIds: account.guildIds });
+  }
+
+  if (path === "/api/plan" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const requested = String(url.searchParams.get("guild") ?? "").trim();
+    const guildId = requested || session.guildId || "";
+    if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "Connect a Discord server first." });
+    try {
+      const result = await callBridge(`/v1/guilds/${guildId}/plan`);
+      const account = accountForSession(session);
+      const checkoutOptions = {
+        pro: { month: checkoutOption("pro", "month"), year: checkoutOption("pro", "year") },
+        max: { month: checkoutOption("max", "month"), year: checkoutOption("max", "year") },
+      };
+      return json(res, 200, {
+        ...result,
+        checkoutAvailable: checkoutReady,
+        checkoutProvider: stripeReady ? "stripe" : legacyCheckoutUrl ? "external" : null,
+        checkoutOptions,
+        portalAvailable: Boolean(stripeConfigured && account?.stripeCustomerId),
+        subscriptionActive: Boolean(account && activeSubscription(account)),
+        accountPlan: account?.plan ?? "basic",
+      });
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not load the plan." });
+    }
+  }
+
+  if (path === "/api/plan/trial" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!account.discordId) return json(res, 400, { ok: false, code: "discord_required", error: "Link Discord first so KOBAbot can verify who owns this server." });
+    if (!session.guildId) return json(res, 400, { ok: false, error: "Connect the Discord server first." });
+    const body = await readBody(req);
+    const tier = body.tier === "max" ? "max" : body.tier === "pro" ? "pro" : null;
+    if (!tier) return json(res, 400, { ok: false, error: "Choose Pro or Max for the trial." });
+    try {
+      const result = await callBridge(`/v1/guilds/${session.guildId}/plan/trial`, {
+        method: "POST",
+        body: { tier, actorId: account.discordId },
+      });
+      account.requestedPlan = undefined;
+      account.plan = result.plan?.id === "max" ? "max" : result.plan?.id === "pro" ? "pro" : account.plan ?? "basic";
+      account.planTrial = Boolean(result.plan?.trial);
+      account.planStatus = result.plan?.trial ? "trialing" : account.planStatus;
+      account.planExpiresAt = Number(result.plan?.expiresAt) || null;
+      session.requestedPlan = undefined;
+      save();
+      return json(res, 200, result);
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not start the trial." });
+    }
+  }
+
+  if (path === "/api/plan/checkout" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = await readBody(req);
+    const tier = billingTier(body.tier) ?? "pro";
+    const interval: BillingInterval = body.interval === "year" ? "year" : "month";
+    if (activeSubscription(account)) {
+      return json(res, 409, {
+        ok: false,
+        code: "subscription_active",
+        error: "This account already has a subscription. Use Manage billing to change or cancel it.",
+      });
+    }
+    const lockKey = `checkout:${account.id}`;
+    if (billingLocks.has(lockKey)) {
+      return json(res, 409, { ok: false, code: "checkout_in_progress", error: "A checkout is already being created. Please wait a moment." });
+    }
+    if (!allowBillingAttempt(lockKey)) {
+      return json(res, 429, {
+        ok: false,
+        code: "rate_limited",
+        error: "Too many checkout attempts. Please wait a few minutes before trying again.",
+        retryAfter: Math.ceil(BILLING_ATTEMPT_WINDOW_MS / 1000),
+      });
+    }
+    billingLocks.add(lockKey);
+    try {
+      if (stripeReady) {
+        const price = stripePrice(tier, interval);
+        if (!price) {
+          return json(res, 501, {
+            ok: false,
+            code: "interval_unavailable",
+            error: interval === "year" ? "Annual card checkout is not connected yet. Choose monthly or start the trial." : "Card checkout is not connected for this plan yet. Start the trial or contact business@koba.games.",
+          });
+        }
+        try {
+          const customer = await ensureStripeCustomer(account);
+          const origin = requestOrigin(req);
+          const checkout = await stripeRequest<any>("checkout/sessions", {
+            body: {
+              mode: "subscription",
+              customer,
+              client_reference_id: account.id,
+              line_items: [{ price, quantity: 1 }],
+              success_url: `${origin}/app/?checkout=success#/owner`,
+              cancel_url: `${origin}/app/?checkout=cancelled#/owner`,
+              allow_promotion_codes: true,
+              billing_address_collection: "auto",
+              metadata: { accountId: account.id, tier, interval, ...(session.guildId ? { guildId: session.guildId } : {}) },
+              subscription_data: { metadata: { accountId: account.id, tier, interval } },
+            },
+            // Reuse the same session for rapid retries, but not across different
+            // plans or long enough for a deliberate second purchase.
+            idempotencyKey: `koba-checkout-${account.id}-${tier}-${interval}-${Math.floor(Date.now() / 300_000)}`,
+          });
+          if (!checkout?.url) throw new Error("Stripe did not return a checkout URL.");
+          return json(res, 200, { ok: true, url: checkout.url, tier, interval, provider: "stripe" });
+        } catch (err) {
+          console.error("Stripe checkout failed:", err instanceof Error ? err.message : err);
+          return json(res, 502, { ok: false, error: "Card checkout is temporarily unavailable. Please try again or start the trial." });
+        }
+      }
+      if (legacyCheckoutUrl && interval === "month") {
+        const target = new URL(legacyCheckoutUrl);
+        target.searchParams.set("plan", tier);
+        if (session.guildId) target.searchParams.set("guild", session.guildId);
+        return json(res, 200, { ok: true, url: target.toString(), tier, interval, provider: "external" });
+      }
+      return json(res, 501, {
+        ok: false,
+        code: interval === "year" ? "interval_unavailable" : "checkout_unavailable",
+        error: interval === "year" ? "Annual card checkout is not connected yet. Choose monthly or start the trial." : "Card checkout is not connected on this site yet. Start the 30-day trial or contact business@koba.games.",
+      });
+    } finally {
+      billingLocks.delete(lockKey);
+    }
+  }
+
+  if (path === "/api/plan/portal" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!stripeConfigured) return json(res, 501, { ok: false, error: "Billing management is not connected on this site yet." });
+    if (!account.stripeCustomerId) return json(res, 400, { ok: false, code: "no_billing_account", error: "There is no billing account yet. Choose a plan first." });
+    const lockKey = `portal:${account.id}`;
+    if (billingLocks.has(lockKey)) {
+      return json(res, 409, { ok: false, code: "portal_in_progress", error: "Billing management is already opening. Please wait a moment." });
+    }
+    if (!allowBillingAttempt(lockKey)) {
+      return json(res, 429, {
+        ok: false,
+        code: "rate_limited",
+        error: "Too many billing requests. Please wait a few minutes before trying again.",
+        retryAfter: Math.ceil(BILLING_ATTEMPT_WINDOW_MS / 1000),
+      });
+    }
+    billingLocks.add(lockKey);
+    try {
+      const origin = requestOrigin(req);
+      const portal = await stripeRequest<any>("billing_portal/sessions", {
+        body: {
+          customer: account.stripeCustomerId,
+          return_url: `${origin}/app/#/owner`,
+        },
+      });
+      if (!portal?.url) throw new Error("Stripe did not return a billing portal URL.");
+      return json(res, 200, { ok: true, url: portal.url, provider: "stripe" });
+    } catch (err) {
+      console.error("Stripe billing portal failed:", err instanceof Error ? err.message : err);
+      return json(res, 502, { ok: false, error: "Billing management is temporarily unavailable. Please try again later." });
+    } finally {
+      billingLocks.delete(lockKey);
+    }
+  }
+
+  // KOBAbot polls this with BOT_API_SECRET. It is the source of truth for the
+  // account plan shown on the bot's /checkout panel and its seat/entitlement checks.
+  const internalGuildPlan = /^\/api\/internal\/guild-plan\/(\d{15,25})$/.exec(path);
+  if (internalGuildPlan && req.method === "GET") {
+    if (!BOT_API_SECRET) return json(res, 503, { ok: false, error: "BOT_API_SECRET is not set on the dashboard." });
+    if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
+    const guildId = internalGuildPlan[1];
+    const owner = String(url.searchParams.get("owner") ?? "").trim();
+    const account =
+      db.accounts.find((entry) => entry.guildIds?.includes(guildId)) ??
+      db.accounts.find((entry) => owner && entry.role === "owner" && entry.discordId === owner) ??
+      db.accounts.find((entry) => entry.unlinkedGuildIds?.includes(guildId));
+    if (!account) return json(res, 200, { ok: true, linked: false });
+    const alreadyLinked = Boolean(account.guildIds?.includes(guildId));
+    const ownedByCaller = Boolean(owner && account.discordId === owner);
+    if (!alreadyLinked && account.unlinkedGuildIds?.includes(guildId)) {
+      // The owner disconnected this server from the dashboard. Do not let the
+      // convenience auto-link silently re-add it; a manual connect clears this.
+      return json(res, 200, { ok: true, linked: false, disconnected: true });
+    }
+    const auto = !alreadyLinked && ownedByCaller;
+    if (auto) {
+      account.guildIds = [...new Set([...(account.guildIds ?? []), guildId])].slice(-20);
+      account.unlinkedGuildIds = (account.unlinkedGuildIds ?? []).filter((id) => id !== guildId);
+      save();
+    }
+    // A missed renewal webhook must not leave a paid account active forever.
+    const planExpired = Boolean(account.planExpiresAt && account.planExpiresAt <= Date.now());
+    const plan = planExpired ? "basic" : account.plan ?? "basic";
+    return json(res, 200, {
+      ok: true,
+      linked: true,
+      auto,
+      plan,
+      trial: !planExpired && Boolean(account.planTrial),
+      planStatus: planExpired ? "expired" : account.planStatus ?? null,
+      planExpiresAt: planExpired ? null : account.planExpiresAt ?? null,
+      extraServers: plan === "basic" ? 0 : Math.max(0, Number(account.extraServers) || 0),
+    });
+  }
+
+  if (path === "/api/auth/region" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const body = await readBody(req);
+    const region = String(body.region ?? "") as PlayRegion;
+    if (!PLAY_REGION_IDS.includes(region)) return json(res, 400, { ok: false, error: "Choose a valid play region." });
+    account.region = region;
+    session.region = region;
+    save();
+    return json(res, 200, { ok: true, region });
+  }
+
+  if (path === "/api/public-page" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const record = ownerPublicPage(account.id);
+    return json(res, 200, record ? publicPageResponse(record, requestOrigin(req)) : publicPagePreview(account, session, requestOrigin(req)));
+  }
+
+  if (path === "/api/public-page" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = await readBody(req);
+    const mode = String(body.mode ?? "draft");
+    if (!["draft", "publish", "unpublish"].includes(mode)) return json(res, 400, { ok: false, error: "Unknown page action." });
+    let record = ownerPublicPage(account.id);
+    if (mode === "unpublish") {
+      if (!record) return json(res, 404, { ok: false, error: "There is no public page to unpublish." });
+      record.published = null;
+      record.publishedAt = null;
+      record.updatedAt = Date.now();
+      save();
+      return json(res, 200, publicPageResponse(record, requestOrigin(req)));
+    }
+    try {
+      const content = publicPageContent(body, account.id, record);
+      if (!record) {
+        record = {
+          id: `pg-${randomUUID().slice(0, 8)}`,
+          ownerId: account.id,
+          guildId: session.guildId || "",
+          draft: content,
+          published: null,
+          publishedAt: null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        db.publicPages.push(record);
+      } else {
+        record.draft = content;
+        record.guildId = session.guildId || record.guildId || "";
+        record.updatedAt = Date.now();
+      }
+      if (mode === "publish") {
+        record.published = { ...content };
+        record.publishedAt = Date.now();
+      }
+      save();
+      return json(res, 200, publicPageResponse(record, requestOrigin(req)));
+    } catch (err) {
+      if (err instanceof PublicPageError) return json(res, err.status, { ok: false, error: err.message });
+      return json(res, 400, { ok: false, error: err instanceof Error ? err.message : "Could not save the page." });
+    }
+  }
+
+  // Console linking: the dashboard starts the same attempt KOBAbot's /link uses.
+  // Both platforms verify with the in-game quick chat before the KOBAid DM.
+  if (path === "/api/link/start" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!account.discordId) return json(res, 400, { ok: false, code: "discord_required", error: "Link Discord first — KOBAbot sends your KOBAid check as a Discord DM." });
+    if (!session.guildId) return json(res, 400, { ok: false, error: "Connect a Discord server first." });
+    const body = await readBody(req);
+    const platform = body.platform === "playstation" ? "playstation" : body.platform === "xbox" ? "xbox" : null;
+    const gamertag = String(body.gamertag ?? "").trim();
+    if (!platform) return json(res, 400, { ok: false, error: "Choose Xbox or PlayStation." });
+    if (!/^[\w .\-\[\]]{2,32}$/.test(gamertag)) return json(res, 400, { ok: false, error: "Enter the exact Xbox gamertag or PSN online ID." });
+    try {
+      const attempt = await callBridge(`/v1/guilds/${session.guildId}/links`, {
+        method: "POST",
+        body: { userId: account.discordId, platform, gamertag },
+      });
+      return json(res, 200, attempt);
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not start console verification." });
+    }
+  }
+
+  if (path === "/api/link/status" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!account.discordId || !session.guildId) return json(res, 200, { ok: true, attempt: null, link: primaryConsole(account) ?? null, links: consoleLinks(account) });
+    try {
+      const status = await callBridge(`/v1/guilds/${session.guildId}/links/${account.discordId}`);
+      const links = Array.isArray(status.links) ? status.links : status.link ? [status.link] : [];
+      const verified = links.filter((link: any) => link?.gamertag);
+      if (verified.length) {
+        for (const link of verified) {
+          const platform = link.platform === "playstation" ? "playstation" : "xbox";
+          setConsoleLink(account, { platform, gamertag: String(link.gamertag), linkedAt: Number(link.verifiedAt) || Date.now() });
+        }
+        session.console = primaryConsole(account);
+        session.consoles = account.consoles;
+        const linkedTags = consoleLinks(account).map((entry) => entry.gamertag.toLowerCase());
+        const demo = db.players.find((p) => linkedTags.includes(p.gamertag.toLowerCase()));
+        if (demo) session.playerId = demo.id;
+        save();
+      }
+      return json(res, 200, { ...status, link: primaryConsole(account) ?? null, links: consoleLinks(account) });
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not check console verification." });
+    }
+  }
+
+  if (path === "/api/link/cancel" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!account.discordId || !session.guildId) return json(res, 400, { ok: false, error: "Nothing to cancel." });
+    try {
+      return json(res, 200, await callBridge(`/v1/guilds/${session.guildId}/links/${account.discordId}`, { method: "DELETE" }));
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not cancel." });
+    }
+  }
+
+  if (path === "/me" || path === "/me/") {
+    res.writeHead(302, { Location: "/app/#/player" });
+    return res.end();
+  }
+  if (path === "/store" || path === "/store/") {
+    res.writeHead(302, { Location: "/app/#/store" });
+    return res.end();
+  }
+  if (path === "/servers" || path === "/servers/") {
+    res.writeHead(302, { Location: "/app/#/server" });
+    return res.end();
+  }
+
+  if (path === "/me/settings" && req.method === "GET") {
+    res.writeHead(302, { Location: "/app/#/link" });
+    return res.end();
+  }
+
+  if (path === "/api/profile" && (req.method === "GET" || req.method === "POST")) {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (req.method === "GET") return json(res, 200, { ok: true, profile: profileFor(session) });
+    const body = await readBody(req);
+    const key = profileKey(session);
+    const entry: { avatar?: string; banner?: string } = { ...(db.profileImages[key] ?? {}) };
+    try {
+      if ("avatar" in body) entry.avatar = body.avatar ? saveImageDataUrl(body.avatar) : undefined;
+      if ("banner" in body) entry.banner = body.banner ? saveImageDataUrl(body.banner) : undefined;
+    } catch (err) {
+      return json(res, 400, { ok: false, error: err instanceof Error ? err.message : "Could not save that image." });
+    }
+    if (!entry.avatar) delete entry.avatar;
+    if (!entry.banner) delete entry.banner;
+    db.profileImages[key] = entry;
+    save();
+    pruneUploads();
+    return json(res, 200, { ok: true, profile: entry });
+  }
+
+  if (path === "/api/bot/status" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const guild = url.searchParams.get("guild") || session.guildId || DEFAULT_GUILD_ID;
+    const status: Record<string, any> = {
+      bridgeUrl: BRIDGE_URL,
+      secretConfigured: Boolean(BRIDGE_SECRET),
+      online: false,
+      error: null,
+      guild: null,
+      catalog: botCatalog(),
+    };
+    if (!BRIDGE_SECRET) {
+      status.error = "BRIDGE_SECRET is not set in the dashboard environment.";
+    } else {
+      try {
+        if (guild && SNOWFLAKE.test(guild)) status.guild = await callBridge(`/v1/guilds/${guild}`, { timeout: 4000 });
+        else await callBridge("/v1/players/koba", { timeout: 4000 });
+        status.online = true;
+      } catch (err: any) {
+        status.error = err?.message ?? "Bridge error";
+        status.code = err?.status ?? 502;
+      }
+    }
+    return json(res, 200, { ok: true, ...status });
+  }
+
+  if (path === "/api/bot/overview" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const guild = url.searchParams.get("guild") || session.guildId || DEFAULT_GUILD_ID;
+    if (!guild || !SNOWFLAKE.test(guild)) return json(res, 400, { ok: false, error: "Add your Discord server ID to load bot data." });
+    const safe = async (promise: Promise<any>) =>
+      promise.then((data) => ({ data })).catch((err: any) => ({ error: err?.message ?? "Request failed" }));
+    const [guildInfo, servers, health, config, setup] = await Promise.all([
+      safe(callBridge(`/v1/guilds/${guild}`)),
+      safe(callBridge(`/v1/guilds/${guild}/servers`)),
+      safe(callBridge(`/v1/guilds/${guild}/health`)),
+      safe(callBridge(`/v1/guilds/${guild}/config`)),
+      safe(callBridge(`/v1/guilds/${guild}/setup`)),
+    ]);
+    return json(res, 200, { ok: true, guildId: guild, guildInfo, servers, health, config, setup, catalog: botCatalog() });
+  }
+
+  // Authenticated passthrough to the bot bridge: every control the bot exposes to its site lives at /v1/*.
+  if (path.startsWith("/api/bot/") && ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "")) {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in to use the KOBAbot bridge." });
+    const rest = path.slice("/api/bot/".length);
+    if (rest.includes("..") || rest.includes("\\")) return json(res, 400, { ok: false, error: "Invalid bridge path." });
+    const parts = rest.split("/").filter(Boolean).map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return "";
+      }
+    });
+    const isRead = req.method === "GET";
+    const isOwnPlayer =
+      session.role === "player" &&
+      Boolean(session.kobaId) &&
+      parts[0] === "players" &&
+      String(parts[1]).toLowerCase() === String(session.kobaId).toLowerCase();
+    const isDailyClaim = req.method === "POST" && isOwnPlayer && parts[2] === "daily";
+    const isPassClaim = req.method === "POST" && isOwnPlayer && parts[2] === "pass" && parts[4] === "claim";
+    if (session.role !== "owner" && !isOwnPlayer) return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!isRead && session.role !== "owner" && !isDailyClaim && !isPassClaim) return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = isRead ? undefined : await readBody(req);
+    try {
+      return json(res, 200, await callBridge(`/v1/${rest}`, { method: req.method, body, timeout: isPassClaim ? 20000 : 6000 }));
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Bot bridge error" });
+    }
+  }
+
+  if (path === "/api/state" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    return json(res, 200, publicState(session));
+  }
+
+  if (path === "/api/bot/heartbeat" && req.method === "POST") {
+    const body = await readBody(req);
+    const heartbeatSecret = process.env.BOT_HEARTBEAT_SECRET || "";
+    if (!heartbeatSecret) return json(res, 503, { ok: false, error: "BOT_HEARTBEAT_SECRET is not configured on the dashboard." });
+    const given = Buffer.from(String(body.secret ?? ""));
+    const expected = Buffer.from(heartbeatSecret);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return json(res, 401, { ok: false, error: "Bad heartbeat secret." });
+    db.bot = { lastSeen: Date.now(), tag: String(body.tag ?? "bot") };
+    return json(res, 200, { ok: true, online: db.players.filter((p) => p.online).length, tracked: db.players.length });
+  }
+
+  if (path === "/api/action" && req.method === "POST") {
+    const body = (await readBody(req)) as Action;
+    if (!body?.type) return json(res, 400, { ok: false, message: "Missing action type" });
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, message: "Sign in to make changes." });
+    if (session.role !== "owner") {
+      const ownCheckout = body.type === "checkout" && Boolean(session.playerId) && String(body.playerId ?? body.buyerId ?? "") === session.playerId;
+      const playerAction = ["playerTransfer", "playerBank", "playerBounty", "claimDaily", "claimKit", "ticketCreate", "ticketReply", "ticketClose"].includes(body.type);
+      if (!ownCheckout && !playerAction) return json(res, 403, { ok: false, message: "Server controls are owner-only. Your dashboard can shop, claim rewards and view your own profile." });
+    }
+    const result = handleAction(body, session);
+    return json(res, 200, { ...result, state: result.ok ? publicState(session) : undefined });
+  }
+
+  if (path.startsWith("/uploads/") && (req.method === "GET" || req.method === "HEAD")) {
+    const name = path.slice("/uploads/".length);
+    if (!UPLOAD_NAME.test(name)) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      return res.end("Not found");
+    }
+    return serveFile(res, join(UPLOAD_DIR, name), "public, max-age=31536000, immutable", req.method === "HEAD", 200, req.headers.range);
+  }
+
+  if (path.startsWith("/api/")) return json(res, 404, { ok: false, error: "Unknown API route." });
+
+  // Public site at the root, authenticated dashboard at /app. Keeping the app
+  // on its own path lets the landing page stay the front door without a
+  // signed-out flash of the dashboard shell.
+  if (path === "/" || path === "") {
+    return serveFile(res, join(PUBLIC, "landing.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/landing" || path === "/landing/") {
+    res.writeHead(301, { Location: "/" });
+    return res.end();
+  }
+  if (path === "/app" || path === "/app/") {
+    return serveFile(res, join(PUBLIC, "index.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/kit-builder" || path === "/kit-builder/") {
+    return serveFile(res, join(PUBLIC, "kit-builder.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/coc" || path === "/coc/") {
+    return serveFile(res, join(PUBLIC, "coc.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/skins" || path === "/skins/") {
+    return serveFile(res, join(PUBLIC, "skins.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/parser-generator" || path === "/parser-generator/") {
+    return serveFile(res, join(PUBLIC, "parser-generator.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/rce-rgb-text" || path === "/rce-rgb-text/") {
+    return serveFile(res, join(PUBLIC, "rce-rgb-text.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/rce-random-seed-generator" || path === "/rce-random-seed-generator/") {
+    return serveFile(res, join(PUBLIC, "rce-random-seed-generator.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/rce-terrain-editor" || path === "/rce-terrain-editor/") {
+    return serveFile(res, join(PUBLIC, "rce-terrain-editor.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/colour-picker" || path === "/colour-picker/") {
+    return serveFile(res, join(PUBLIC, "colour-picker.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/kit-management" || path === "/kit-management/") {
+    return serveFile(res, join(PUBLIC, "kit-management.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/server-reference" || path === "/server-reference/") {
+    return serveFile(res, join(PUBLIC, "server-reference.html"), "no-store", req.method === "HEAD");
+  }
+  const publicPageRoute = /^\/s\/([a-z0-9-]{2,32})\/?$/.exec(path);
+  if (publicPageRoute && (req.method === "GET" || req.method === "HEAD")) {
+    const slug = publicPageRoute[1];
+    const record = (db.publicPages ?? []).find((page) => page.published?.slug === slug);
+    return servePublicPage(req, res, record);
+  }
+  // Public pages live at the root, matching their share URL. Keep /s/<slug>
+  // as an alias for older links and for pages created before this route.
+  const rootPageRoute = /^\/([a-z0-9-]{2,32})\/?$/.exec(path);
+  if (rootPageRoute && (req.method === "GET" || req.method === "HEAD")) {
+    const slug = rootPageRoute[1];
+    const record = (db.publicPages ?? []).find((page) => page.draft.slug === slug || page.published?.slug === slug);
+    return servePublicPage(req, res, record?.published?.slug === slug ? record : null);
+  }
+
+  let rel: string;
+  try {
+    rel = decodeURIComponent(path).replace(/^\/+/, "");
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain" });
+    return res.end("Bad request");
+  }
+  if (rel.includes("..")) {
+    res.writeHead(403, { "Content-Type": "text/plain" });
+    return res.end("Forbidden");
+  }
+  const file = join(PUBLIC, rel);
+  if (existsSync(file) && statSync(file).isFile()) {
+    // Item icons are stable filenames used by the public builder; cache them so
+    // filtering the 1,203-item gallery does not re-download 1,100 images.
+    const cache = rel.startsWith("assets/items/") ? "public, max-age=86400" : "no-cache";
+    return serveFile(res, file, cache, req.method === "HEAD", 200, req.headers.range);
+  }
+  return serveFile(res, join(PUBLIC, "index.html"));
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`KOBA dashboard → http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}`);
+  console.log(`API → http://localhost:${PORT}/api/state`);
+});
+
+setInterval(simulateTick, 5000);
+let ticks = 0;
+setInterval(() => {
+  ticks += 1;
+  if (ticks % 12 === 0) save();
+}, 5000);
+setInterval(() => pruneUploads(), 15 * 60_000);
+

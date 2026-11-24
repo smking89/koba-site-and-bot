@@ -1,0 +1,506 @@
+import { esc, fmt, icon, toast } from "../ui.js";
+import { botStatus, botOverview, bridgeSend, checkoutPlan, getPlan, openBillingPortal, saveGuild, startTrial, unlinkGuild } from "../api.js";
+import { profileHero, mountProfile } from "../profile.js";
+import { regionCode, regionLabel } from "../regions.js";
+
+export const title = "Business dashboard";
+export function subtitle() {
+  return "KOBAbot link, game servers, health checks and every bot setting";
+}
+
+export function render(state, ctx) {
+  const hero = profileHero({
+    session: ctx?.session,
+    displayName: ctx?.session?.name ?? "Business account",
+    compact: true,
+    tags: `<span class="tag tag--green">Business account</span>${ctx?.session?.region ? `<span class="tag" title="${esc(regionLabel(ctx.session.region))}">${esc(regionCode(ctx.session.region))}</span>` : ""}${ctx?.session?.email ? `<span class="tag tag--mono">${esc(ctx.session.email)}</span>` : ""}`,
+    subtitle: "Your owner profile · the avatar and banner also appear in the sidebar",
+  });
+  return `
+  ${hero}
+  <section class="card card--accent" data-bot-status>
+    <div class="row" style="gap:10px"><span class="sk" style="width:16px;height:16px;border-radius:50%"></span><span class="hint">Checking the KOBAbot bridge…</span></div>
+  </section>
+  <section class="card" data-plan-card>
+    <div class="card-head">
+      <div><h3>Plan &amp; trial</h3><p>Start your 30-day Pro or Max trial from here — no card required.</p></div>
+      <span class="tag" data-plan-badge>checking</span>
+    </div>
+    <div data-plan-body><p class="hint">Loading plan status…</p></div>
+  </section>
+  <div data-bot-body></div>`;
+}
+
+const tagFor = (status) => (status === "ok" ? "tag--green" : status === "warn" ? "tag--amber" : "tag--red");
+
+function control(field) {
+  const attrs = `data-path="${esc(field.path)}" data-type="${esc(field.type)}" data-multiple="${field.multiple ? "1" : "0"}"`;
+  const help = field.help ? `<span class="hint">${esc(field.help)}</span>` : "";
+  if (field.type === "boolean") {
+    return `<div class="toggle-row">
+      <div class="toggle-row__text"><strong>${esc(field.label)}</strong>${field.help ? `<span>${esc(field.help)}</span>` : ""}</div>
+      <label class="switch"><input type="checkbox" ${attrs} ${field.value ? "checked" : ""} aria-label="${esc(field.label)}"><span></span></label>
+    </div>`;
+  }
+  if (field.type === "select") {
+    const options = (field.options ?? []).map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(field.value) ? "selected" : ""}>${esc(o.label ?? o.value)}</option>`).join("");
+    return `<div class="field"><label>${esc(field.label)}</label><select ${attrs}>${options}</select>${help}</div>`;
+  }
+  if (field.type === "json") {
+    const raw = typeof field.value === "object" ? JSON.stringify(field.value) : field.value ?? "";
+    return `<div class="field"><label>${esc(field.label)}</label><textarea rows="3" spellcheck="false" ${attrs}>${esc(raw)}</textarea>${help}</div>`;
+  }
+  const value = field.multiple && Array.isArray(field.value) ? field.value.join(", ") : typeof field.value === "object" ? JSON.stringify(field.value) : field.value ?? "";
+  return `<div class="field"><label>${esc(field.label)}</label>
+    <input type="${field.type === "number" ? "number" : "text"}" ${attrs} value="${esc(value)}" ${field.min !== null && field.min !== undefined ? `min="${field.min}"` : ""} ${field.max !== null && field.max !== undefined ? `max="${field.max}"` : ""}>
+    ${help}</div>`;
+}
+
+function configSection(section) {
+  const changed = section.fields.filter((f) => f.type !== "boolean").length;
+  return `<details class="card config-section" ${changed < 8 ? "open" : ""}>
+    <summary>
+      <div><strong>${esc(section.label)}</strong><p class="hint">${esc(section.description ?? "")}</p></div>
+      <span class="tag">${section.fields.length} setting${section.fields.length === 1 ? "" : "s"}</span>
+    </summary>
+    <form data-section="${esc(section.id)}" class="config-grid">
+      ${section.fields.map(control).join("")}
+      <div class="row" style="grid-column:1/-1;justify-content:flex-end">
+        <button class="btn btn--sm btn--primary" type="submit">Save ${esc(section.label)}</button>
+      </div>
+    </form>
+  </details>`;
+}
+
+export function mount(root, ctx) {
+  mountProfile(root, ctx);
+  const statusEl = root.querySelector("[data-bot-status]");
+  const bodyEl = root.querySelector("[data-bot-body]");
+  const planEl = root.querySelector("[data-plan-card]");
+  const planBody = planEl?.querySelector("[data-plan-body]");
+  const planBadge = planEl?.querySelector("[data-plan-badge]");
+  let guild = ctx.session?.guildId || "";
+  const checkoutParams = new URLSearchParams(location.search);
+  const checkoutState = checkoutParams.get("checkout");
+  if (checkoutState === "success") {
+    toast("Payment received. Your plan updates as soon as Stripe confirms it.", "ok");
+  } else if (checkoutState === "cancelled") {
+    toast("Checkout cancelled. No payment was taken.", "info");
+  }
+  if (checkoutState) {
+    checkoutParams.delete("checkout");
+    checkoutParams.delete("session_id");
+    const query = checkoutParams.toString();
+    history.replaceState({}, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
+  }
+
+  const guildForm = `<form data-guild-form class="row row--wrap" style="margin-top:12px">
+      <div class="field" style="flex:1 1 240px"><label>Discord server ID</label><input name="guildId" inputmode="numeric" value="${esc(guild)}"></div>
+      <div class="field" style="justify-content:flex-end"><label>&nbsp;</label><button class="btn btn--sm btn--primary" type="submit">Connect server</button></div>
+    </form>`;
+
+  const statusCard = (status) => `
+    <div class="row row--between row--wrap" style="gap:10px">
+      <div class="row row--wrap" style="gap:8px">
+        ${icon("discord")}
+        <h3 style="margin:0;font-size:14px">KOBAbot bridge</h3>
+        <span class="tag ${status.online ? "tag--green" : "tag--red"}">${status.online ? "CONNECTED" : "OFFLINE"}</span>
+        <span class="hint">${esc(status.bridgeUrl ?? "")}</span>
+      </div>
+      <div class="row row--wrap">
+        <span class="tag tag--mono">secret ${status.secretConfigured ? "set" : "missing"}</span>
+        <button class="btn btn--sm btn--ghost" data-refresh type="button">Refresh</button>
+      </div>
+    </div>
+    <div class="row row--wrap" style="margin-top:10px;gap:6px">
+      ${status.guild ? `<span class="tag">${esc(status.guild.name)}</span><span class="tag">${fmt(status.guild.members)} members</span><span class="tag">plan ${esc(status.guild.plan ?? "basic")}</span>` : ""}
+      <span class="tag">bot v${esc(status.catalog?.version || "?")}</span>
+      <span class="tag">${fmt(status.catalog?.commands)} command files</span>
+      <span class="tag">${fmt(status.catalog?.panels)} panels</span>
+    </div>
+    ${
+      status.error
+        ? `<div class="note note--warn" style="margin-top:12px"><span>${icon("bolt")}</span><div><strong>Bridge not available</strong><p class="hint" style="margin-top:4px">${esc(status.error)}</p>
+            <p class="hint" style="margin-top:6px">Start KOBAbot with <span class="mono">BRIDGE_SECRET</span> set (24+ chars), then set the same value on this dashboard and restart it.</p></div></div>`
+        : ""
+    }
+    ${!guild ? guildForm : ""}`;
+
+  const loadStatus = async () => {
+    statusEl.innerHTML = `<div class="row" style="gap:10px"><span class="hint">Checking the KOBAbot bridge…</span></div>`;
+    const status = await botStatus(guild);
+    statusEl.innerHTML = statusCard(status);
+    statusEl.querySelector("[data-refresh]")?.addEventListener("click", () => loadStatus());
+    statusEl.querySelector("[data-guild-form]")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const value = new FormData(e.target).get("guildId");
+      const res = await saveGuild(String(value ?? "").trim());
+      if (!res.ok) return toast(res.error || "Could not save that server ID.", "error");
+      guild = res.guildId;
+      ctx.session.guildId = guild;
+      toast("Server connected.", "ok");
+      await loadStatus();
+      await loadPlan();
+      await loadOverview();
+    });
+    return status;
+  };
+
+  const loadPlan = async () => {
+    if (!planBody || !planBadge) return;
+    const disconnectButton = guild
+      ? `<button class="btn btn--sm btn--ghost" type="button" data-disconnect-guild>Disconnect server</button>`
+      : "";
+    if (!guild) {
+      planBadge.textContent = "waiting for server";
+      planBody.innerHTML = `<div class="note"><span>${icon("discord")}</span><div><strong>Connect your Discord server to start a trial</strong><p class="hint" style="margin-top:4px">KOBAbot must be in the server, and you must be its owner or have Manage Server. The trial gives you Pro or Max access for 30 days on one Discord server and one game server.</p></div></div>`;
+      return;
+    }
+    if (!ctx.session?.discordId) {
+      planBadge.textContent = "Discord needed";
+      planBody.innerHTML = `<div class="note note--warn"><span>${icon("discord")}</span><div><strong>Link Discord first</strong><p class="hint" style="margin-top:4px">The trial is tied to the Discord account that manages this server. Link Discord, then start the trial here.</p><div class="row row--wrap" style="margin-top:10px;gap:8px"><a class="btn btn--sm btn--primary" href="#/link">${icon("discord")} Link Discord</a>${disconnectButton}</div></div></div>`;
+      return;
+    }
+    planBadge.textContent = "checking";
+    const result = await getPlan(guild);
+    if (!result.ok) {
+      planBadge.textContent = "unavailable";
+      planBody.innerHTML = `<div class="note note--warn"><span>${icon("bolt")}</span><div><strong>Could not load the plan</strong><p class="hint" style="margin-top:4px">${esc(result.error || "KOBAbot did not answer.")}</p><div class="row" style="margin-top:10px;gap:8px">${disconnectButton}</div></div></div>`;
+      return;
+    }
+    const plan = result.plan ?? { id: "basic", label: "Basic" };
+    const limits = plan.limits ?? {};
+    const requested = String(ctx.session?.requestedPlan || "").toLowerCase();
+    planBadge.textContent = plan.trial ? "trial active" : plan.id === "basic" ? "free plan" : "active";
+    planBadge.className = `tag ${plan.trial ? "tag--green" : plan.id === "basic" ? "" : "tag--green"}`;
+    const trialEnds = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString() : "";
+    const summary = `<div class="row row--wrap" style="gap:8px"><span class="tag tag--mono">${esc(plan.label || plan.id || "Basic")}</span>
+      ${plan.trial ? `<span class="tag tag--green">30-day trial${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : plan.id !== "basic" ? `<span class="tag tag--green">${esc(plan.source || "active")}${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : `<span class="tag">no card required</span>`}
+      <span class="hint">${fmt(limits.discordServers ?? 1)} Discord · ${fmt(limits.rconServers ?? 1)} game server${Number(limits.rconServers) === 1 ? "" : "s"}</span></div>`;
+    const portalButton = result.portalAvailable
+      ? `<button class="btn btn--sm btn--ghost" type="button" data-billing-portal>Manage billing</button>`
+      : "";
+    const options = result.checkoutOptions ?? {
+      pro: { month: Boolean(result.checkoutAvailable), year: false },
+      max: { month: Boolean(result.checkoutAvailable), year: false },
+    };
+    const buyButtons = ["pro", "max"].flatMap((tier) =>
+      [["month", "monthly"], ["year", "yearly"]]
+        .filter(([interval]) => options[tier]?.[interval])
+        .map(([interval, label]) => `<button class="btn btn--sm btn--ghost" type="button" data-buy-plan="${tier}" data-buy-interval="${interval}">Buy ${tier === "max" ? "Max" : "Pro"} ${label}</button>`),
+    ).join("");
+    const hasMonthly = ["pro", "max"].some((tier) => options[tier]?.month);
+    const hasYearly = ["pro", "max"].some((tier) => options[tier]?.year);
+    const intervalCopy = hasMonthly && hasYearly ? "monthly or yearly" : hasYearly ? "yearly" : "monthly";
+    const buyChoices = buyButtons
+      ? `<span class="hint" style="width:100%">Already decided? Card checkout is available ${intervalCopy}.</span>${buyButtons}`
+      : "";
+    if (plan.id !== "basic") {
+      const canBuy = !result.subscriptionActive && Boolean(buyButtons);
+      const copy = canBuy
+        ? `Choose a card plan whenever you're ready to keep ${plan.trial ? "the trial" : "the plan"}.`
+        : portalButton
+          ? "Use Manage billing to update payment details, switch plans or cancel."
+          : "Manage seats, billing and server limits from KOBAbot's <span class=\"mono\">/checkout</span> panel.";
+      planBody.innerHTML = `${summary}<p class="hint" style="margin-top:10px">Your ${esc(plan.trial ? "trial" : "plan")} is active. ${copy}</p>
+        <div class="row row--wrap" style="margin-top:10px;gap:8px">${canBuy ? buyChoices : ""}${portalButton}${disconnectButton}</div>`;
+      return;
+    }
+    const choices = ["pro", "max"].map((tier) => {
+      const label = tier === "max" ? "Max" : "Pro";
+      const preferred = requested === tier;
+      return `<button class="btn btn--sm ${preferred ? "btn--primary" : "btn--ghost"}" type="button" data-start-trial="${tier}">Start ${label} trial${preferred ? " · selected" : ""}</button>`;
+    }).join("");
+    planBody.innerHTML = `${summary}
+      <p class="hint" style="margin-top:10px">${requested ? `You chose <strong>${esc(requested === "max" ? "Max" : "Pro")}</strong> at sign-up. ` : ""}The trial starts immediately for this server and is once per Discord owner. It covers 1 Discord server and 1 game server.</p>
+      <div class="row row--wrap" style="margin-top:10px;gap:8px">${choices}${buyChoices}${portalButton}${disconnectButton}</div>`;
+    planBody.querySelectorAll("[data-buy-plan]").forEach((button) =>
+      button.addEventListener("click", async () => {
+        const tier = button.dataset.buyPlan;
+        const interval = button.dataset.buyInterval === "year" ? "year" : "month";
+        button.disabled = true;
+        const checkout = await checkoutPlan(tier, interval);
+        button.disabled = false;
+        if (!checkout.ok || !checkout.url) return toast(checkout.error || "Checkout is not configured yet.", "error");
+        location.href = checkout.url;
+      }),
+    );
+    planBody.querySelectorAll("[data-start-trial]").forEach((button) =>
+      button.addEventListener("click", async () => {
+        const tier = button.dataset.startTrial;
+        planBody.querySelectorAll("[data-start-trial]").forEach((entry) => { entry.disabled = true; });
+        const started = await startTrial(tier);
+        if (!started.ok) {
+          planBody.querySelectorAll("[data-start-trial]").forEach((entry) => { entry.disabled = false; });
+          toast(started.error || "Could not start the trial.", "error");
+          return;
+        }
+        toast(`${tier === "max" ? "Max" : "Pro"} trial started.`, "ok");
+        ctx.session.requestedPlan = undefined;
+        await loadPlan();
+        await loadStatus();
+      }),
+    );
+  };
+
+  planBody?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const portal = target.closest("[data-billing-portal]");
+    if (portal && !portal.disabled) {
+      portal.disabled = true;
+      const result = await openBillingPortal();
+      if (!result.ok || !result.url) {
+        portal.disabled = false;
+        toast(result.error || "Billing management is not available yet.", "error");
+        return;
+      }
+      location.href = result.url;
+      return;
+    }
+    const disconnect = target.closest("[data-disconnect-guild]");
+    if (disconnect && !disconnect.disabled && guild) {
+      disconnect.disabled = true;
+      const result = await unlinkGuild(guild);
+      if (!result.ok) {
+        disconnect.disabled = false;
+        toast(result.error || "Could not disconnect that server.", "error");
+        return;
+      }
+      guild = "";
+      ctx.session.guildId = "";
+      bodyEl.innerHTML = `<div class="empty">Connect a Discord server above to load its KOBAbot controls.</div>`;
+      toast("Server disconnected.", "ok");
+      await loadStatus();
+      await loadPlan();
+    }
+  });
+
+  const loadOverview = async () => {
+    if (!guild) {
+      bodyEl.innerHTML = `<div class="empty">Connect a Discord server above to load its KOBAbot controls.</div>`;
+      return;
+    }
+    bodyEl.innerHTML = `<div class="card sk" style="height:140px"></div>`;
+    const overview = await botOverview(guild);
+    if (!overview.ok) {
+      bodyEl.innerHTML = `<div class="card"><p class="hint">${esc(overview.error || "Could not load bot data.")}</p></div>`;
+      return;
+    }
+    const guildInfo = overview.guildInfo?.data;
+    const servers = overview.servers?.data?.servers ?? [];
+    const checks = overview.health?.data?.report?.checks ?? [];
+    const sections = overview.config?.data?.sections ?? [];
+    const setup = overview.setup?.data ?? null;
+    const setupReady = Boolean(setup?.layouts?.length && setup?.styles?.length);
+    const setupError = overview.setup?.error ?? null;
+
+    bodyEl.innerHTML = `
+      <section class="card">
+        <div class="card-head">
+          <div><h3>${esc(guildInfo?.name ?? "Discord server")}</h3><p>Linked through <span class="mono">/site-link</span> · live bot data</p></div>
+          <div class="card-head__actions">
+            <span class="tag tag--mono">${esc(guild)}</span>
+            <button class="btn btn--sm btn--ghost" type="button" data-reload>Reload</button>
+          </div>
+        </div>
+        <div class="grid cols-3">
+          <div class="stat"><div class="stat__label">Game servers</div><div class="stat__value">${servers.length}</div><div class="stat__foot">${servers.filter((s) => s.connected).length} connected</div></div>
+          <div class="stat"><div class="stat__label">Players online</div><div class="stat__value">${servers.reduce((n, s) => n + (Number(s.players) || 0), 0)}</div><div class="stat__foot">across ${servers.length} server${servers.length === 1 ? "" : "s"}</div></div>
+          <div class="stat"><div class="stat__label">Health</div><div class="stat__value">${checks.filter((c) => c.status === "ok").length}<small>/ ${checks.length}</small></div><div class="stat__foot">${checks.filter((c) => c.status !== "ok").length} need attention</div></div>
+        </div>
+      </section>
+
+      <div class="grid cols-2">
+        <section class="card card--flush">
+          <div class="card-head" style="padding:16px 16px 0"><div><h3>Game servers</h3><p>RCON connections and wipe schedules</p></div></div>
+          <div class="table-wrap" style="margin-top:10px">
+            <table><thead><tr><th>Server</th><th class="num">Players</th><th>Wipes</th><th>Status</th></tr></thead>
+              <tbody>${
+                servers.length
+                  ? servers
+                      .map(
+                        (s) => `<tr><td><strong>${esc(s.label)}</strong></td><td class="num">${s.players ?? "—"}${s.maxPlayers ? `/${s.maxPlayers}` : ""}</td><td class="dim">${s.wipes?.length ?? 0}</td><td><span class="tag ${s.connected ? "tag--green" : "tag--red"}">${s.connected ? "connected" : "offline"}</span></td></tr>`,
+                      )
+                      .join("")
+                  : `<tr><td colspan="4"><div class="empty">No game servers yet — add one with <span class="mono">/setup</span>.</div></td></tr>`
+              }</tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><div><h3>Health checks</h3><p>The same checks as <span class="mono">/doctor</span></p></div><button class="btn btn--sm btn--ghost" type="button" data-reload>Re-run</button></div>
+          ${
+            checks.length
+              ? checks
+                  .map(
+                    (c) => `<div class="check-row">
+                      <span class="dot ${c.status === "ok" ? "dot--green" : c.status === "warn" ? "dot--amber" : "dot--red"}"></span>
+                      <div style="min-width:0;flex:1"><strong style="font-size:12.5px">${esc(c.label)}</strong><p class="hint">${esc(c.detail ?? "")}</p></div>
+                      ${c.fix ? `<button class="btn btn--xs" data-fix="${esc(c.fix.id)}">${esc(c.fix.label ?? "Fix")}</button>` : `<span class="tag ${tagFor(c.status)}">${esc(c.status)}</span>`}
+                    </div>`,
+                  )
+                  .join("")
+              : '<div class="empty">No health checks returned.</div>'
+          }
+        </section>
+      </div>
+
+      <section class="card" data-setup-card>
+        <div class="card-head"><div><h3>Server setup presets</h3><p>Start from a channel layout and a play style. Preview first; applying only adds missing structure.</p></div><span class="tag">${setupReady ? `${setup.layouts.length} layouts · ${setup.styles.length} styles` : "unavailable"}</span></div>
+        ${
+          setupReady
+            ? `<div class="grid cols-2">
+                <div class="field">
+                  <label for="setup-layout">Channel layout</label>
+                  <select id="setup-layout" data-setup-layout>${setup.layouts.map((entry) => `<option value="${esc(entry.id)}">${esc(entry.label)}</option>`).join("")}</select>
+                  <span class="hint">${esc(setup.layouts[0]?.description ?? "Choose what channels to add.")}</span>
+                </div>
+                <div class="field">
+                  <label for="setup-style">Play style</label>
+                  <select id="setup-style" data-setup-style>${setup.styles.map((entry) => `<option value="${esc(entry.id)}">${esc(entry.label)}</option>`).join("")}</select>
+                  <span class="hint">${esc(setup.styles[0]?.description ?? "Choose the economy and game settings.")}</span>
+                </div>
+              </div>
+              <div class="row row--wrap" style="margin-top:12px;gap:8px">
+                <button class="btn btn--sm btn--primary" type="button" data-setup-preview>Preview changes</button>
+                <button class="btn btn--sm btn--ghost" type="button" data-setup-apply disabled>Apply preset</button>
+                <span class="hint">Applying from the site never grants staff access.</span>
+              </div>
+              <div class="stack" style="margin-top:12px" data-setup-result><p class="hint">Choose a preset, then preview exactly what it would add.</p></div>`
+            : `<div class="note note--warn">${icon("bolt")}<div><strong>Setup presets unavailable</strong><p class="hint" style="margin-top:4px">${esc(setupError || "KOBAbot did not return its setup presets.")}</p></div></div>`
+        }
+      </section>
+
+      <section class="card">
+        <div class="card-head"><div><h3>KOBAbot settings</h3><p>Every section and field KOBAbot exposes to its dashboard — saved straight into KOBAbot</p></div><span class="tag">${sections.length} sections</span></div>
+        <div class="stack" data-config>${sections.map(configSection).join("") || '<div class="empty">No settings sections returned.</div>'}</div>
+      </section>`;
+
+    bodyEl.querySelectorAll("[data-reload]").forEach((b) => b.addEventListener("click", () => loadOverview()));
+
+    const setupCard = bodyEl.querySelector("[data-setup-card]");
+    if (setupCard && setupReady) {
+      const layout = setupCard.querySelector("[data-setup-layout]");
+      const style = setupCard.querySelector("[data-setup-style]");
+      const previewButton = setupCard.querySelector("[data-setup-preview]");
+      const applyButton = setupCard.querySelector("[data-setup-apply]");
+      const result = setupCard.querySelector("[data-setup-result]");
+      let preview = null;
+      const markDirty = () => { setupCard.dataset.dirty = "1"; };
+      const choice = () => ({ layout: layout.value, style: style.value });
+      const resetPreview = () => {
+        preview = null;
+        applyButton.disabled = true;
+        result.innerHTML = '<p class="hint">Choose a preset, then preview exactly what it would add.</p>';
+      };
+      const showJob = (job) => {
+        if (!job) return;
+        const problems = Array.isArray(job.problems) ? job.problems : [];
+        const done = Array.isArray(job.done) ? job.done : [];
+        result.innerHTML = `<div class="note ${problems.length ? "note--warn" : ""}"><span>${icon(problems.length ? "bolt" : "check")}</span><div><strong>${job.status === "done" ? "Preset applied" : job.status === "failed" ? "Preset stopped" : "Applying preset…"}</strong>
+          ${done.length ? `<ul class="hint" style="margin:5px 0 0;padding-left:16px">${done.map((entry) => `<li>${esc(entry)}</li>`).join("")}</ul>` : ""}
+          ${problems.length ? `<ul class="hint" style="margin:5px 0 0;padding-left:16px">${problems.map((entry) => `<li>${esc(entry)}</li>`).join("")}</ul>` : ""}
+        </div></div>`;
+      };
+      const pollJob = async () => {
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          const state = await bridgeGet(`guilds/${guild}/setup`);
+          if (!state.ok) {
+            result.innerHTML = `<p class="hint">${esc(state.error || "Could not read the setup job.")}</p>`;
+            return;
+          }
+          const job = state.job;
+          if (!job || job.status !== "running") {
+            showJob(job ?? { status: "done", done: ["Setup finished."], problems: [] });
+            previewButton.disabled = false;
+            if (job?.status === "done") toast("Server preset applied.", "ok");
+            return;
+          }
+          showJob(job);
+        }
+        result.innerHTML = '<p class="hint">Setup is still running. Refresh this page in a minute to see its result.</p>';
+        previewButton.disabled = false;
+      };
+
+      layout.addEventListener("change", () => { markDirty(); resetPreview(); });
+      style.addEventListener("change", () => { markDirty(); resetPreview(); });
+      previewButton.addEventListener("click", async () => {
+        markDirty();
+        previewButton.disabled = true;
+        const res = await bridgeSend(`guilds/${guild}/setup/preview`, "POST", choice());
+        previewButton.disabled = false;
+        if (!res.ok) {
+          result.innerHTML = `<p class="hint">${esc(res.error || "Could not preview that preset.")}</p>`;
+          applyButton.disabled = true;
+          return;
+        }
+        preview = res.preview ?? null;
+        if (!preview) {
+          result.innerHTML = '<p class="hint">No preview returned.</p>';
+          return;
+        }
+        const adds = preview.adds ?? {};
+        const changes = preview.changes ?? [];
+        applyButton.disabled = false;
+        result.innerHTML = `<div class="note"><span>${icon("check")}</span><div><strong>${adds.roles ?? 0} roles · ${adds.categories ?? 0} categories · ${adds.channels ?? 0} channels</strong><p class="hint" style="margin-top:4px">${esc(preview.layout)} with ${esc(preview.style)} settings. Existing structure is reused.</p></div></div>
+          <ul class="hint" style="margin:8px 0 0;padding-left:16px">${changes.length ? changes.map((entry) => `<li>${esc(entry.text ?? `${entry.label}: ${entry.from} to ${entry.to}`)}</li>`).join("") : "<li>No economy or game settings would change.</li>"}</ul>`;
+      });
+      applyButton.addEventListener("click", async () => {
+        if (!preview) return;
+        markDirty();
+        applyButton.disabled = true;
+        previewButton.disabled = true;
+        const res = await bridgeSend(`guilds/${guild}/setup/apply`, "POST", choice());
+        if (!res.ok) {
+          showJob({ status: "failed", done: [], problems: [res.error || "Could not apply that preset."] });
+          previewButton.disabled = false;
+          return;
+        }
+        showJob(res.job ?? { status: "running", done: [], problems: [] });
+        await pollJob();
+      });
+      if (setup.job?.status === "running") {
+        showJob(setup.job);
+        pollJob();
+      }
+    }
+
+    bodyEl.querySelectorAll("[data-fix]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        const res = await bridgeSend(`guilds/${guild}/health/fix`, "POST", { fix: btn.dataset.fix, actor: ctx.session.name });
+        toast(res.ok ? res.message || "Fix applied." : res.error || "Fix failed.", res.ok ? "ok" : "error");
+        await loadOverview();
+      }),
+    );
+
+    bodyEl.querySelectorAll("form[data-section]").forEach((form) =>
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const values = {};
+        form.querySelectorAll("[data-path]").forEach((input) => {
+          const path = input.dataset.path;
+          const type = input.dataset.type;
+          if (type === "boolean") values[path] = input.checked;
+          else if (type === "number") values[path] = Number(input.value);
+          else if (input.dataset.multiple === "1") values[path] = input.value.split(",").map((v) => v.trim()).filter(Boolean);
+          else values[path] = input.value;
+        });
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        const res = await bridgeSend(`guilds/${guild}/config/${form.dataset.section}`, "PUT", { values, actor: ctx.session.name });
+        button.disabled = false;
+        toast(res.ok ? `Saved ${res.saved ?? Object.keys(values).length} setting${Object.keys(values).length === 1 ? "" : "s"}.` : res.error || "Save failed.", res.ok ? "ok" : "error");
+      }),
+    );
+  };
+
+  (async () => {
+    const [status] = await Promise.all([loadStatus(), loadPlan()]);
+    if (guild) await loadOverview();
+    else if (status.online) bodyEl.innerHTML = `<div class="empty">Add your Discord server ID to load its controls.</div>`;
+  })();
+}

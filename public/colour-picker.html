@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>KOBA Colour Picker — KOBA</title>
+    <meta
+      name="description"
+      content="Pick a Rust Console colour and copy it as HEX, HEX8, ZORP, RGB or RGBA for your next server command."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/landing.css?v=20261124c" />
+    <link rel="stylesheet" href="/theme.css?v=20261124c" />
+    <link rel="stylesheet" href="/landing-helios.css?v=20261124c" />
+    <link rel="stylesheet" href="/tools.css?v=20261124c" />
+  </head>
+  <body class="home-helios info-page tool-page colour-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="nav-wrap">
+        <a class="brand" href="/" aria-label="KOBA home">
+          <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+        </a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-controls="site-nav" aria-expanded="false">
+          <span></span><span></span><span></span>
+        </button>
+        <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+          <a href="/#overview">Overview</a>
+          <a href="/#features">Features</a>
+          <a href="/skins">Skin Directory</a>
+          <a href="/#tools">Tools</a>
+          <a href="/kit-builder">Kit Builder</a>
+          <a class="btn btn--sm btn--primary" href="/app/">
+            Open dashboard
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="tool-hero">
+        <div class="container tool-hero__inner">
+          <div>
+            <h1>KOBA Colour Picker</h1>
+            <p class="tool-hero__lead">
+              Pick a colour, dial in transparency and copy the exact value your server command
+              needs. Five formats, one click each.
+            </p>
+          </div>
+          <div class="tool-hero__aside">
+            <span>Output</span>
+            <strong>HEX · HEX8 · ZORP · RGB · RGBA</strong>
+            <p>Every value updates live as you change the colour or alpha.</p>
+          </div>
+        </div>
+        <div class="container">
+          <nav class="tool-switcher" aria-label="Public tools">
+      <div class="tool-switcher__group">
+        <span class="tool-switcher__label">Build</span>
+        <a href="/kit-builder">Kit Builder</a>
+        <a href="/parser-generator">Parser Generator</a>
+        <a href="/kit-management">Kit Guide</a>
+      </div>
+      <div class="tool-switcher__group">
+        <span class="tool-switcher__label">Style &amp; browse</span>
+        <a href="/skins">Skin Directory</a>
+        <a href="/rce-rgb-text">RGB Text</a>
+        <a href="/colour-picker" aria-current="page">Colour Picker</a>
+      </div>
+      <div class="tool-switcher__group">
+        <span class="tool-switcher__label">Plan the server</span>
+        <a href="/rce-random-seed-generator">Seed Generator</a>
+        <a href="/rce-terrain-editor">Terrain Editor</a>
+        <a href="/server-reference">Server Reference</a>
+      </div>
+    </nav>
+        </div>
+      </section>
+
+      <section class="container tool-shell" aria-label="Rust Console colour picker">
+        <div class="colour-layout">
+          <section class="tool-card colour-picker-card">
+            <div class="rgb-card-head">
+              <div>
+                <span class="rgb-label">Colour</span>
+                <h2>Choose a colour.</h2>
+              </div>
+              <span class="tag tag--accent-text" data-alpha-tag>100% alpha</span>
+            </div>
+
+            <div class="colour-swatch" data-swatch>
+              <input id="colour-input" type="color" value="#00b3a6" data-colour-input aria-label="Choose a colour" />
+              <div class="colour-swatch__meta">
+                <strong data-swatch-hex>#00B3A6</strong>
+                <span data-swatch-alpha>100%</span>
+              </div>
+            </div>
+
+            <label class="colour-field colour-alpha-field">
+              <span>Alpha <output data-alpha-value>100%</output></span>
+              <input type="range" min="0" max="100" step="1" value="100" data-alpha aria-label="Colour alpha" />
+            </label>
+
+            <label class="pgen-field colour-hex-field">
+              <span>HEX or HEX8</span>
+              <input type="text" value="#00B3A6" data-hex-input placeholder="#00B3A6 or #00B3A6FF" autocomplete="off" spellcheck="false" maxlength="9" />
+              <small>3, 6 or 8 hex digits. The last two digits set alpha.</small>
+            </label>
+            <p class="pgen-error" data-error hidden></p>
+          </section>
+
+          <section class="tool-card colour-values-card">
+            <div class="rgb-card-head">
+              <div>
+                <span class="rgb-label">Values</span>
+                <h2>Copy the format you need.</h2>
+              </div>
+            </div>
+            <div class="colour-value-list">
+              <button class="colour-value" type="button" data-copy-value="hex">
+                <span class="colour-value__label">HEX</span>
+                <code data-value="hex">#00B3A6</code>
+                <span class="colour-value__action">Copy</span>
+              </button>
+              <button class="colour-value" type="button" data-copy-value="hex8">
+                <span class="colour-value__label">HEX8</span>
+                <code data-value="hex8">#00B3A6FF</code>
+                <span class="colour-value__action">Copy</span>
+              </button>
+              <button class="colour-value" type="button" data-copy-value="zorp">
+                <span class="colour-value__label">ZORP</span>
+                <code data-value="zorp">0,179,166</code>
+                <span class="colour-value__action">Copy</span>
+              </button>
+              <button class="colour-value" type="button" data-copy-value="rgb">
+                <span class="colour-value__label">RGB</span>
+                <code data-value="rgb">rgb(0, 179, 166)</code>
+                <span class="colour-value__action">Copy</span>
+              </button>
+              <button class="colour-value" type="button" data-copy-value="rgba">
+                <span class="colour-value__label">RGBA</span>
+                <code data-value="rgba">rgba(0, 179, 166, 1.00)</code>
+                <span class="colour-value__action">Copy</span>
+              </button>
+            </div>
+            <div class="colour-copy-status">
+              <button class="btn btn--ghost btn--sm" type="button" data-share>Share setup</button>
+              <span class="rgba-copied" data-copied hidden>Copied.</span>
+            </div>
+            <p class="rgb-hint">ZORP is the comma-separated RGB format used by Rust Console console commands. Click any value to copy it.</p>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="hs-footer">
+      <div class="container">
+        <div class="hs-footer__grid">
+          <div class="hs-footer__brand">
+            <a class="brand brand--footer" href="/" aria-label="KOBA home">
+              <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+            </a>
+            <div class="hs-footer__tags"><span>Lets Run It!</span></div>
+          </div>
+          <nav class="hs-footer__col" aria-label="Product">
+            <h3>Product</h3>
+            <a href="/#overview">Overview</a>
+            <a href="/#features">Features</a>
+            <a href="/#dashboards">Dashboards</a>
+            <a href="/skins">Skin Directory</a>
+          </nav>
+          <nav class="hs-footer__col" aria-label="Tools">
+            <h3>Tools</h3>
+            <a href="/kit-builder">Kit Builder</a>
+            <a href="/parser-generator">Parser Generator</a>
+            <a href="/rce-rgb-text">RGB Text Generator</a>
+            <a href="/rce-random-seed-generator">Seed Generator</a>
+            <a href="/rce-terrain-editor">Terrain Editor</a>
+            <a href="/colour-picker" aria-current="page">Colour Picker</a>
+            <a href="/kit-management">Kit Management Guide</a>
+            <a href="/server-reference">Server Reference</a>
+          </nav>
+          <nav class="hs-footer__col" aria-label="KOBAbot">
+            <h3>KOBAbot</h3>
+            <a href="/app/#/discord">KOBAbot dashboard</a>
+            <a href="/coc">Code of Conduct</a>
+            <a href="/app/#/discord">Invite KOBAbot</a>
+            <a href="/app/">Open dashboard</a>
+          </nav>
+        </div>
+        <div class="hs-footer__bottom">
+          <span>© <span id="year">2026</span> KOBA. All rights reserved.</span>
+          <span>Built for Rust Console Edition. Not affiliated with Facepunch.</span>
+        </div>
+      </div>
+    </footer>
+
+    <button class="back-to-top" id="back-to-top" type="button" aria-label="Back to top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+    </button>
+
+    <script src="/landing.js?v=20261124c" defer></script>
+    <script type="module" src="/colour-picker.js?v=20261124c"></script>
+  </body>
+</html>

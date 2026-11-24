@@ -1,0 +1,11 @@
+[Unit]
+Description=KOBA health watchdog timer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=koba-watchdog.service
+
+[Install]
+WantedBy=timers.target

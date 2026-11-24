@@ -1,0 +1,21 @@
+node_modules/
+.run/
+.env
+.env.*
+!.env.example
+data/
+backups/
+
+# Local tool state, chat attachments, logs and generated packages
+.freebuff/
+.cloud-attachments/
+logs/
+tmp/
+.DS_Store
+*.log
+*.zip
+*.db
+*.db-*
+
+# Local verification copies and host handoff artifacts
+verification/

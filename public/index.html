@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="KOBA — Rust Console Edition server management dashboard and KOBAbot community layer." />
+    <meta name="theme-color" content="#ffffff" />
+    <title>KOBA</title>
+    <link rel="stylesheet" href="/styles.css?v=20261124f" />
+    <link rel="stylesheet" href="/public-page.css?v=20261124f" />
+    <link rel="stylesheet" href="/theme.css?v=20261124g" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="application-name" content="KOBA" />
+    <meta name="apple-mobile-web-app-title" content="KOBA" />
+
+  </head>
+  <body>
+    <div class="app" id="app">
+      <div class="scrim" id="scrim" aria-hidden="true"></div>
+
+      <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+        <div class="brand">
+          <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+        </div>
+
+        <button class="server-chip" id="server-chip" type="button">
+          <span class="server-chip__dot"></span>
+          <span class="server-chip__text">
+            <strong>Loading…</strong>
+            <span>Connecting to RCON</span>
+          </span>
+          <span class="server-chip__chev">▾</span>
+        </button>
+
+        <nav class="nav" id="nav"></nav>
+
+        <div class="sidebar-foot">
+          <div class="bot-pill" id="bot-pill">
+            <span class="dot dot--muted"></span>
+            <span>KOBAbot offline</span>
+          </div>
+          <div class="user" aria-live="polite"></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button class="icon-btn menu-btn" id="menu-btn" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+          <button class="mobile-server-chip server-chip" id="mobile-server-chip" type="button" aria-label="Open server navigation">
+            <span class="server-chip__dot"></span>
+            <span class="server-chip__text"><strong>EU Monthly · 2× Vanilla</strong><span>84/100 online</span></span>
+            <span class="server-chip__chev">▾</span>
+          </button>
+          <div class="topbar__title">
+            <h1 id="page-title">Overview</h1>
+            <p id="page-sub">Loading dashboard…</p>
+          </div>
+          <div class="topbar__meta">
+            <div class="meta-pill" id="meta-online"><span class="dot dot--green"></span> -- online</div>
+            <div class="meta-pill meta-pill--mono" id="meta-wipe">wipe --</div>
+            <button class="btn btn--ghost btn--sm" id="refresh-btn" type="button">
+              <span aria-hidden="true">⟳</span><span class="hide-sm">Sync</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="view" id="view"></div>
+      </main>
+
+      <nav class="tabbar" id="tabbar" aria-label="Quick navigation"></nav>
+    </div>
+
+    <div id="modal-root"></div>
+    <div class="toasts" id="toasts" aria-live="assertive"></div>
+
+    <script type="module" src="/js/app.js?v=20261124f"></script>
+  </body>
+</html>

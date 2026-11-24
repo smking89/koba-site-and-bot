@@ -1,0 +1,36 @@
+{
+  "name": "kobabot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KOBAbot - gaming economy, casino, RCON telemetry and server management bot for Discord.",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --experimental-sqlite src/index.js",
+    "dev": "node --experimental-sqlite --watch src/index.js",
+    "deploy": "node --experimental-sqlite scripts/deploy-commands.js",
+    "test:setup": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/setup-doctor.test.mjs",
+    "test:link": "node --experimental-sqlite --no-warnings --test scripts/link-flow.test.mjs",
+    "check": "node --experimental-sqlite scripts/check.js",
+    "smoke": "node --experimental-sqlite scripts/smoke.js",
+    "dashboard": "node --experimental-sqlite dashboard/server.js",
+    "migrate": "node --experimental-sqlite scripts/migrate.js",
+    "audit-panels": "node --experimental-sqlite scripts/audit-panels.js",
+    "audit-commands": "KOBABOT_PRIVATE=false node --experimental-sqlite --no-warnings scripts/audit-commands.js",
+    "deploy:global-killfeed": "node --experimental-sqlite scripts/deploy-global-killfeed.js",
+    "package": "bash scripts/package.sh",
+    "audit-catalog": "node scripts/audit-catalog.js",
+    "app-icons": "node scripts/app-icons.js",
+    "badges:import": "node scripts/import-rank-badges.js",
+    "post-update": "node --experimental-sqlite scripts/post-update.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.1.0",
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5",
+    "ws": "^8.18.0"
+  }
+}

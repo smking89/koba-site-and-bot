@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Build Rust Console kit commands visually — KOBA Kit Builder</title>
+    <meta
+      name="description"
+      content="Build a Rust Console kit visually, check gear, inventory and belt slots, then copy the console kit commands or share the loadout. No login needed to build."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/landing.css?v=20261124c" />
+    <link rel="stylesheet" href="/kit-builder.css?v=20261124c" />
+    <link rel="stylesheet" href="/theme.css?v=20261124c" />
+  </head>
+  <body class="kit-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="nav-wrap">
+                  <a class="brand" href="/" aria-label="KOBA home">
+              <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+        </a>
+
+        <button
+          class="nav-toggle"
+          id="nav-toggle"
+          type="button"
+          aria-label="Open menu"
+          aria-controls="site-nav"
+          aria-expanded="false"
+        >
+          <span></span><span></span><span></span>
+        </button>
+
+        <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+          <a href="/#overview">Overview</a>
+          <a href="/#features">Features</a>
+          <a href="/#tools">Tools</a>
+          <a href="/skins">Skin Directory</a>
+          <a href="/#use-cases">Use cases</a>
+          <a href="/#dashboards">Dashboards</a>
+          <a href="/kit-builder" aria-current="page">Kit Builder</a>
+          <a class="btn btn--sm btn--primary" href="/app/">
+            Open dashboard
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="kit-intro">
+        <div class="container kit-intro__inner">
+          <div>
+            <h1>Build a Rust Console kit <span class="grad-text">without guessing the commands.</span></h1>
+            <p class="kit-intro__lead">
+              Plan gear, inventory and belt slots in the same layout players see in game. Copy the
+              console commands, save a share link, or send the kit to your team. No login needed.
+            </p>
+            <div class="kit-intro__meta" aria-label="Builder limits">
+              <span>7 gear slots</span>
+              <span>24 inventory slots</span>
+              <span>6 belt slots</span>
+              <span>Console kit commands</span>
+            </div>
+            <p class="kit-caveat">
+              <strong>Console edition only.</strong> These commands use Rust Console's kit manager,
+              not PC plugins. Item artwork is illustrative and console availability can change between
+              updates, so test a kit on a staging server before deploying it to players.
+            </p>
+          </div>
+          <div class="kit-intro__note">
+            <strong>Free to build</strong>
+            <p>Drafts stay in this browser. Deploying a kit to a live server needs a KOBA dashboard account.</p>
+            <a class="btn btn--ghost btn--sm" href="/app/#/kits">Deploy from the dashboard</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="container kit-app" aria-label="Kit builder">
+        <div class="kit-toolbar">
+          <div class="kit-name-field">
+            <label for="kit-name">Kit name</label>
+            <input id="kit-name" type="text" maxlength="48" value="Untitled kit" placeholder="Untitled kit" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="kit-toolbar__status" data-save-status>Draft saved in this browser</div>
+          <div class="kit-toolbar__actions">
+            <button class="btn btn--sm btn--ghost" type="button" data-save>Save</button>
+            <button class="btn btn--sm btn--ghost" type="button" data-import>Import</button>
+            <button class="btn btn--sm btn--danger" type="button" data-clear>Clear</button>
+          </div>
+        </div>
+
+        <div class="kit-layout">
+          <aside class="kit-panel kit-gallery" aria-labelledby="gallery-title">
+            <div class="kit-panel__head">
+              <div>
+                <h2 id="gallery-title">Item gallery</h2>
+                <p data-item-count>Loading catalogue…</p>
+              </div>
+              <span class="tag tag--accent-text">Rust Console</span>
+            </div>
+
+            <label class="kit-search">
+              <span aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 5 5"></path></svg>
+              </span>
+              <input id="kit-search" type="search" aria-label="Search items" autocomplete="off" spellcheck="false" />
+            </label>
+
+            <div class="kit-cats" data-categories aria-label="Item category"></div>
+            <div class="kit-gallery__list" id="kit-items" aria-live="polite"></div>
+            <p class="kit-note">Tap an item to set quantity and condition, or drag it onto a slot. Use the Skin Shop filter to browse appearance items from the Skin Directory.</p>
+          </aside>
+
+          <section class="kit-panel kit-board" aria-labelledby="board-title">
+            <div class="kit-panel__head kit-board__head">
+              <div>
+                <h2 id="board-title">Loadout</h2>
+                <p data-board-summary>0 of 37 slots filled</p>
+              </div>
+              <div class="kit-board__legend" aria-hidden="true">
+                <span><i class="is-filled"></i> Filled</span>
+                <span><i></i> Empty</span>
+              </div>
+            </div>
+
+            <div data-slots></div>
+
+            <div class="kit-board__foot">
+              <p class="kit-note">Rust Console kit commands set the container but not the exact slot. Ammo and attachments must be added as their own items.</p>
+              <a class="kit-deploy-link" href="/app/#/kits">Deploy from dashboard <span aria-hidden="true">→</span></a>
+            </div>
+          </section>
+
+          <aside class="kit-panel kit-side" aria-label="Kit tools">
+            <section class="kit-side__section" aria-labelledby="selected-title">
+              <div class="kit-panel__head">
+                <div><h2 id="selected-title">Selected item</h2><p>Quantity and condition</p></div>
+              </div>
+              <div data-selection></div>
+            </section>
+
+            <section class="kit-side__section" aria-labelledby="commands-title">
+              <div class="kit-panel__head">
+                <div><h2 id="commands-title">Commands</h2><p>Built-in kit manager format</p></div>
+                <span class="tag">kit add</span>
+              </div>
+              <pre class="kit-commands" id="kit-commands"></pre>
+              <button class="btn btn--primary btn--sm btn--block" type="button" data-copy>Copy commands</button>
+            </section>
+
+            <section class="kit-side__section" aria-labelledby="share-title">
+              <div class="kit-panel__head">
+                <div><h2 id="share-title">Share and save</h2><p>No account required</p></div>
+              </div>
+              <div class="kit-actions">
+                <button class="btn btn--ghost btn--sm" type="button" data-share>Share link</button>
+                <button class="btn btn--ghost btn--sm" type="button" data-image>Save image</button>
+                <button class="btn btn--ghost btn--sm" type="button" data-download>Download .txt</button>
+              </div>
+              <div class="kit-saved">
+                <label for="saved-kits">Saved in this browser</label>
+                <select id="saved-kits" data-saved></select>
+                <div class="kit-actions">
+                  <button class="btn btn--ghost btn--sm" type="button" data-load-saved>Load</button>
+                  <button class="btn btn--ghost btn--sm" type="button" data-delete-saved>Delete</button>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer__inner">
+                    <a class="brand brand--footer" href="/" aria-label="KOBA home">
+              <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+        </a>
+        <p class="footer__tagline">Lets Run It!</p>
+        <nav class="footer__links" aria-label="Footer navigation">
+          <a href="/#features">Features</a>
+          <a href="/#overview">Overview</a>
+          <a href="/#tools">Tools</a>
+          <a href="/#use-cases">Use cases</a>
+          <a href="/skins">Skin Directory</a>
+          <a href="/kit-builder" aria-current="page">Kit Builder</a>
+          <a href="/coc">KOBAbot COC</a>
+          <a href="/app/">Dashboard</a>
+        </nav>
+        <div class="footer__bottom">
+          <span>© <span id="year">2026</span> KOBA. All rights reserved.</span>
+          <span>Built for Rust Console Edition.</span>
+        </div>
+      </div>
+    </footer>
+
+    <button class="back-to-top" id="back-to-top" type="button" aria-label="Back to top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+    </button>
+
+    <dialog class="kit-dialog kit-item-dialog" id="item-dialog" aria-labelledby="item-dialog-title">
+      <form method="dialog" class="kit-dialog__card" data-item-form>
+        <div class="kit-dialog__head">
+          <div><h2 id="item-dialog-title" data-item-title>Edit item</h2><p data-item-sub>Set quantity and condition</p></div>
+          <button class="kit-dialog__close" type="button" data-item-close aria-label="Close">×</button>
+        </div>
+        <div class="kit-item-dialog__preview" data-item-preview></div>
+        <div class="kit-edit-grid">
+          <label>Quantity<input type="number" min="1" max="9999" step="1" value="1" data-item-qty /></label>
+          <label>Condition<input type="number" min="0" max="1" step="0.01" value="1" data-item-condition /></label>
+        </div>
+        <p class="kit-dialog__error" data-item-error hidden></p>
+        <div class="kit-dialog__actions">
+          <button class="btn btn--danger btn--sm" type="button" data-item-remove hidden>Remove</button>
+          <button class="btn btn--ghost btn--sm" type="button" data-item-cancel>Cancel</button>
+          <button class="btn btn--primary btn--sm" type="submit" data-item-save>Add to kit</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog class="kit-dialog" id="import-dialog" aria-labelledby="import-dialog-title">
+      <form method="dialog" class="kit-dialog__card" data-import-form>
+        <div class="kit-dialog__head">
+          <div><h2 id="import-dialog-title">Import a kit</h2><p>Paste a KOBA share link or kit code.</p></div>
+          <button class="kit-dialog__close" type="button" data-import-close aria-label="Close">×</button>
+        </div>
+        <label class="kit-dialog__field" for="import-value">Share link or code</label>
+        <textarea id="import-value" rows="4" autocomplete="off" spellcheck="false"></textarea>
+        <p class="kit-dialog__error" data-import-error hidden></p>
+        <div class="kit-dialog__actions">
+          <button class="btn btn--ghost btn--sm" type="button" data-import-cancel>Cancel</button>
+          <button class="btn btn--primary btn--sm" type="submit">Import kit</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="kit-toasts" id="kit-toasts" aria-live="polite"></div>
+
+    <script src="/landing.js?v=20261124c" defer></script>
+    <script type="module" src="/kit-builder.js?v=20261124c"></script>
+  </body>
+</html>

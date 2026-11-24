@@ -1,0 +1,375 @@
+// Dashboard shell: session roles, routing, polling, mobile drawer/tab bar and shared actions.
+
+import { getState, sendAction, getSession, login, register, logout, savePreferences } from "./api.js";
+import { esc, icon, toast, countdown, initials, setTimePreferences, kobaIdLabel } from "./ui.js";
+import { authMarkup, mountAuth } from "./auth-view.js";
+
+import * as playerHome from "./views/player.js";
+import * as linkConsole from "./views/link.js";
+import * as setupWizard from "./views/setup.js";
+import * as ownerHome from "./views/owner.js";
+import * as overview from "./views/overview.js";
+import * as server from "./views/server.js";
+import * as players from "./views/players.js";
+import * as leaderboards from "./views/leaderboards.js";
+import * as bounties from "./views/bounties.js";
+import * as teams from "./views/teams.js";
+import * as tickets from "./views/tickets.js";
+import * as marketplace from "./views/marketplace.js";
+import * as orders from "./views/orders.js";
+import * as economy from "./views/economy.js";
+import * as kits from "./views/kits.js";
+import * as battlepass from "./views/battlepass.js";
+import * as achievements from "./views/achievements.js";
+import * as store from "./views/store.js";
+import * as protection from "./views/protection.js";
+import * as events from "./views/events.js";
+import * as teleports from "./views/teleports.js";
+import * as shop from "./views/shop.js";
+import * as wipes from "./views/wipes.js";
+import * as discord from "./views/discord.js";
+import * as killfeed from "./views/killfeed.js";
+import * as giveaways from "./views/giveaways.js";
+import * as publicPage from "./views/public-page.js";
+import * as settings from "./views/settings.js";
+import * as account from "./views/account.js";
+
+const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings };
+
+const OWNER_NAV = [
+      { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["wipes", "Wipes & Events"]] },
+  { group: "COMMERCE", items: [["shop", "Shop & Kits"], ["orders", "Orders"], ["economy", "Currencies"], ["store", "Ads"]] },
+  { group: "DISCORD", items: [["discord", "KOBAbot"], ["killfeed", "Killfeed Templates"], ["teams", "Roles"]] },
+  { group: "Account", items: [["owner", "Bot setup"], ["account", "Settings"]] },
+];
+
+const PLAYER_NAV = [
+  { group: "You", items: [["player", "Overview"], ["link", "My Servers"], ["battlepass", "Battle Pass & Rewards"], ["orders", "Shop & Orders"], ["achievements", "Achievements"], ["account", "Settings"]] },
+];
+
+const PLAYER_VIEWS = new Set(["player", "link", "marketplace", "store", "orders", "battlepass", "achievements", "leaderboards", "bounties", "teams", "events", "kits", "tickets", "account"]);
+
+const TABS_BY_ROLE = {
+  owner: [
+    ["overview", "Overview", "overview"],
+    ["server", "Console", "server"],
+    ["players", "Players", "players"],
+    ["shop", "Shop", "shop"],
+    ["orders", "Orders", "orders"],
+  ],
+  player: [
+    ["player", "Overview", "overview"],
+    ["link", "Servers", "server"],
+    ["battlepass", "Rewards", "battlepass"],
+    ["orders", "Orders", "orders"],
+  ],
+};
+
+let session = null;
+let state = null;
+let current = "owner";
+let navOpen = false;
+let pollTimer = null;
+let loadError = null;
+
+const ctx = {
+  action,
+  refresh: () => refresh({ silent: true }),
+  get session() {
+    return session;
+  },
+  get state() {
+    return state;
+  },
+  get providers() {
+    return providers;
+  },
+};
+
+const homeFor = (role) => (role === "player" ? "player" : "owner");
+
+function queuedOrders() {
+  if (!state) return 0;
+  const mine = session?.playerId ? state.players.find((p) => p.id === session.playerId) : null;
+  const list = session?.role === "player" ? state.orders.filter((o) => (mine ? o.player === mine.gamertag : false)) : state.orders;
+  return list.filter((o) => o.status === "queued").length;
+}
+
+function setNav(open) {
+  const wasOpen = navOpen;
+  const mobile = window.matchMedia("(max-width: 900px)").matches;
+  navOpen = open;
+  document.getElementById("app").classList.toggle("nav-open", open);
+  document.getElementById("menu-btn").setAttribute("aria-expanded", String(open));
+  document.body.style.overflow = open ? "hidden" : "";
+  if (!mobile) return;
+  if (open) {
+    requestAnimationFrame(() => document.querySelector("#nav .nav-item")?.focus());
+  } else if (wasOpen) {
+    document.getElementById("menu-btn")?.focus();
+  }
+}
+
+function route() {
+  const hash = location.hash.replace(/^#\/?/, "");
+  let next = VIEWS[hash] ? hash : homeFor(session?.role);
+  if (session && !session.region) next = "setup";
+  else if (next === "setup") next = homeFor(session?.role);
+  else if (session?.role === "player" && !PLAYER_VIEWS.has(next)) next = "player";
+  current = next;
+  if (location.hash !== `#/${next}`) history.replaceState(null, "", `#/${next}`);
+  setNav(false);
+  render();
+  if (state) chrome();
+  window.scrollTo({ top: 0 });
+}
+
+function interacting() {
+  const el = document.activeElement;
+  return Boolean(el && el !== document.body && el !== document.documentElement);
+}
+
+function navItems() {
+  return session?.role === "player" ? PLAYER_NAV : OWNER_NAV;
+}
+
+function renderNav() {
+  const nav = document.getElementById("nav");
+  if (!session) {
+    nav.innerHTML = "";
+    return;
+  }
+  const queued = queuedOrders();
+  nav.innerHTML = navItems()
+    .map(
+      ({ group, items }) => `
+      <div class="nav-group">${group}</div>
+      ${items
+        .map(
+          ([key, label]) => `
+          <a class="nav-item${current === key ? " is-active" : ""}" href="#/${key}"${current === key ? ' aria-current="page"' : ""}>
+            ${icon(key)}
+            <span>${label}</span>
+            ${key === "players" && state ? `<span class="nav-badge">${state.derived.online}</span>` : ""}
+            ${key === "orders" && queued ? `<span class="nav-badge">${queued}</span>` : ""}
+            ${key === "discord" && state && !state.derived.botOnline ? `<span class="nav-badge" style="color:#ff6f61">off</span>` : ""}
+          </a>`,
+        )
+        .join("")}
+    `,
+    )
+    .join("");
+}
+
+function renderTabbar() {
+  const tabbar = document.getElementById("tabbar");
+  if (!session) {
+    tabbar.innerHTML = "";
+    tabbar.style.display = "none";
+    return;
+  }
+  if (current === "setup") {
+    tabbar.innerHTML = "";
+    tabbar.style.display = "none";
+    return;
+  }
+  tabbar.style.display = "";
+  const queued = queuedOrders();
+  const tabs = TABS_BY_ROLE[session.role] ?? TABS_BY_ROLE.owner;
+  tabbar.innerHTML =
+    tabs
+      .map(
+        ([key, label, ico]) => `<a class="tabbar__item${current === key ? " is-active" : ""}" href="#/${key}"${current === key ? ' aria-current="page"' : ""}>
+        <span class="tabbar__ico">${icon(ico)}</span>${label}
+        ${key === "orders" && queued ? `<span class="nav-badge">${queued}</span>` : ""}
+      </a>`,
+      )
+      .join("") +
+    `<button class="tabbar__item" type="button" data-more>
+      <span class="tabbar__ico">${icon("menu")}</span>More
+    </button>`;
+  tabbar.querySelector("[data-more]").addEventListener("click", () => setNav(true));
+}
+
+function renderUser() {
+  const user = document.querySelector(".user");
+  if (!user) return;
+  if (!session) {
+    user.innerHTML = "";
+    return;
+  }
+  const roleLabel = session.role === "owner" ? "Business account" : "Player account";
+  const avatar = session.profile?.avatar;
+  user.innerHTML = `
+    <div class="avatar${avatar ? " avatar--img" : ""}">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials(session.name))}</div>
+    <div class="user-text">
+      <strong>${esc(session.name)}</strong>
+      <span>${roleLabel} · ${esc(kobaIdLabel(session.kobaId))}</span>
+    </div>
+    <button class="icon-btn" type="button" id="sign-out" aria-label="Sign out" title="Sign out" style="width:32px;height:32px;margin-left:auto">${icon("external")}</button>`;
+  user.querySelector("#sign-out").addEventListener("click", async () => {
+    await logout();
+    location.reload();
+  });
+}
+
+function chrome() {
+  if (!state || !session) return;
+  const s = state;
+  document.getElementById("server-chip").innerHTML = `
+    <span class="server-chip__dot" style="background:${s.server.status === "online" ? "var(--green)" : "var(--red)"}"></span>
+    <span class="server-chip__text">
+      <strong>${esc(s.server.name)}</strong>
+      <span>${esc(s.server.host)}:${s.server.rconPort} · ${esc(s.server.platform)}</span>
+    </span>
+    <span class="server-chip__chev">▾</span>`;
+
+  const online = Number(s.server.previewOnline) || s.derived.online;
+  document.getElementById("meta-online").innerHTML = `<span class="dot dot--green"></span> ${online}/${s.server.maxPlayers} online`;
+  const mobileChip = document.getElementById("mobile-server-chip");
+  if (mobileChip) {
+    mobileChip.innerHTML = `<span class="server-chip__dot"></span><span class="server-chip__text"><strong>${esc(s.server.name)}</strong><span>${online}/${s.server.maxPlayers} online · wipe ${countdown(s.server.wipeAt)}</span></span><span class="server-chip__chev">▾</span>`;
+  }
+  document.getElementById("meta-wipe").textContent = `wipe ${countdown(s.server.wipeAt)}`;
+
+  document.getElementById("bot-pill").innerHTML = `<span class="dot ${s.derived.botOnline ? "dot--green" : "dot--muted"}"></span><span>${
+    s.derived.botOnline ? `KOBAbot online · ${esc(s.bot.tag || "gateway")}` : "KOBAbot offline"
+  }</span>`;
+
+  renderUser();
+  renderNav();
+  renderTabbar();
+}
+
+let providers = { discord: false, xbox: false };
+
+function renderLogin(message = "") {
+  document.getElementById("app").classList.add("auth-mode");
+  renderNav();
+  renderTabbar();
+  document.getElementById("page-title").textContent = "Sign in";
+  document.getElementById("page-sub").textContent = "Player and Business dashboards";
+  const root = document.getElementById("view");
+  const params = new URLSearchParams(location.search);
+  const urlError = params.get("auth_error") || "";
+  const note = message || urlError;
+  const startRegister = params.get("register") === "1";
+  const requestedPlan = params.get("plan") === "pro" || params.get("plan") === "max" ? params.get("plan") : "";
+  const startType = params.get("role") === "business" || requestedPlan ? "business" : "player";
+  root.innerHTML = authMarkup({ providers, message: note, startRegister, startType, startPlan: requestedPlan });
+  mountAuth(root, { providers, initialRegister: startRegister, initialType: startType, initialPlan: requestedPlan });
+}
+
+function render() {
+  const view = VIEWS[current];
+  document.getElementById("page-title").textContent = view.title;
+  document.getElementById("page-sub").textContent = typeof view.subtitle === "function" ? view.subtitle(state, ctx) : view.subtitle;
+
+  const root = document.getElementById("view");
+  if (!state && current !== "setup") {
+    root.innerHTML = loadError
+      ? `<div class="card"><div class="card-head"><h3>Dashboard API unreachable</h3></div>
+           <p class="hint">${esc(loadError)}</p>
+           <p class="hint" style="margin-top:8px">Start the app with <span class="mono">npm run dev</span>, then reload.</p>
+           <button class="btn btn--primary btn--sm" style="margin-top:12px" id="retry">Retry</button></div>`
+      : `<div class="card loading-hero sk"></div><div class="grid cols-4"><div class="card sk" style="height:96px"></div><div class="card sk" style="height:96px"></div><div class="card sk" style="height:96px"></div><div class="card sk" style="height:96px"></div></div>`;
+    if (loadError) document.getElementById("retry")?.addEventListener("click", () => boot());
+    return;
+  }
+  root.innerHTML = view.render(state, ctx);
+  view.mount?.(root, ctx);
+}
+
+async function action(type, payload = {}) {
+  const result = await sendAction(type, payload);
+  if (result.state) {
+    state = result.state;
+    chrome();
+  }
+  toast(result.message || (result.ok ? "Done" : "Action failed"), result.ok ? "ok" : "error");
+  if (result.ok && !document.querySelector(".modal-backdrop, .drawer-backdrop")) render();
+  return result;
+}
+
+async function refresh({ silent = false } = {}) {
+  try {
+    const next = await getState();
+    state = next;
+    loadError = null;
+    chrome();
+    // Link console and setup own their form/attempt state; a global refresh must not
+    // re-render them or the half-finished step disappears. Their first render (before
+    // state loads) has no card yet, so that one still needs this refresh.
+    if (current === "link" && document.querySelector("#view [data-link-card]")) return;
+    if (current === "setup" && document.querySelector("#view [data-setup-card]")) return;
+    if (silent && current === "owner" && document.querySelector("#view [data-setup-card]")?.dataset.dirty === "1") return;
+    if (current === "public-page" && document.querySelector("#view [data-page-editor]")) return;
+    const selection = document.getSelection()?.toString().trim();
+    if (!silent || (!interacting() && !selection && !document.querySelector(".modal-backdrop, .drawer-backdrop"))) render();
+  } catch (err) {
+    if (!silent) {
+      loadError = err instanceof Error ? err.message : String(err);
+      render();
+    }
+  }
+}
+
+async function boot() {
+  document.getElementById("server-chip").addEventListener("click", () => {
+    location.hash = `#/${session?.role === "player" ? "link" : "overview"}`;
+  });
+  document.getElementById("mobile-server-chip")?.addEventListener("click", () => setNav(true));
+  document.getElementById("menu-btn").addEventListener("click", () => setNav(!navOpen));
+  document.getElementById("scrim").addEventListener("click", () => setNav(false));
+  document.getElementById("refresh-btn").addEventListener("click", async () => {
+    await refresh();
+    toast("Dashboard synced with the server.", "info");
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && navOpen) setNav(false);
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 900 && navOpen) setNav(false);
+  });
+
+  window.addEventListener("hashchange", route);
+
+  try {
+    const result = await getSession();
+    session = result.session ?? null;
+    providers = result.providers ?? providers;
+  } catch {
+    session = null;
+  }
+
+  if (!session) {
+    renderLogin();
+    return;
+  }
+
+  document.getElementById("app").classList.remove("auth-mode");
+  const detectedZone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    } catch {
+      return "UTC";
+    }
+  })();
+  setTimePreferences({ timezone: session.timezone || detectedZone, clockFormat: session.clockFormat || "24h" });
+  if (!session.timezone) {
+    const saved = await savePreferences({ timezone: detectedZone, clockFormat: session.clockFormat || "24h" });
+    if (saved.ok) {
+      session.timezone = saved.timezone;
+      session.clockFormat = saved.clockFormat;
+      setTimePreferences({ timezone: saved.timezone, clockFormat: saved.clockFormat });
+    }
+  }
+  if (!session.region) location.hash = "#/setup";
+  current = homeFor(session.role);
+  route();
+  await refresh();
+  if (!pollTimer) pollTimer = setInterval(() => refresh({ silent: true }), 5000);
+}
+
+boot();

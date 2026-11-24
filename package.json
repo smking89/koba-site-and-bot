@@ -1,0 +1,32 @@
+{
+  "name": "koba",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KOBA — Rust Console Edition server dashboard, with the KOBAbot Discord bot in kobabot/",
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types server.ts",
+    "start": "node --experimental-strip-types server.ts",
+    "deploy": "scripts/deploy.sh",
+    "bot": "node --experimental-strip-types bot/index.ts",
+    "bot:install": "npm --prefix bot install",
+    "kobabot": "npm --prefix kobabot start",
+    "kobabot:install": "npm --prefix kobabot install",
+    "kobabot:deploy": "npm --prefix kobabot run deploy",
+    "kobabot:migrate": "npm --prefix kobabot run migrate",
+    "mock:bridge": "node scripts/mock-bridge.mjs",
+    "icons:import": "node scripts/import-item-icons.mjs",
+    "ops:validate": "scripts/validate-koba-config.sh",
+    "routes:check": "node scripts/check-routes.mjs",
+    "plan:check": "node scripts/check-plan-copy.mjs",
+    "billing:check": "node scripts/check-stripe-checkout.mjs",
+    "oauth:check": "node scripts/check-oauth.mjs",
+    "killfeed:check": "node scripts/check-killfeed-save.mjs",
+    "identity:check": "node scripts/check-multi-console.mjs",
+    "apache:check": "node scripts/check-apache-rules.mjs",
+    "ops:smoke": "scripts/reboot-smoke-test.sh",
+    "ops:backup": "scripts/backup-koba.sh",
+    "ops:backup:verify": "scripts/test-koba-backup-restore.sh",
+    "ops:stable": "scripts/prepare-koba-stable-tunnel.sh"
+  }
+}

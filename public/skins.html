@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Skin Directory — KOBA</title>
+    <meta
+      name="description"
+      content="Browse Rust Console skins, clothing, armour, weapons, vehicles and build pieces in the KOBA Skin Directory, then turn any look into a kit."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/landing.css?v=20261124c" />
+    <link rel="stylesheet" href="/theme.css?v=20261124c" />
+    <link rel="stylesheet" href="/landing-helios.css?v=20261124c" />
+    <link rel="stylesheet" href="/legal.css?v=20261124c" />
+    <link rel="stylesheet" href="/skins.css?v=20261124c" />
+  </head>
+  <body class="home-helios info-page skins-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="nav-wrap">
+        <a class="brand" href="/" aria-label="KOBA home">
+          <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+        </a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-controls="site-nav" aria-expanded="false">
+          <span></span><span></span><span></span>
+        </button>
+        <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+          <a href="/#overview">Overview</a>
+          <a href="/#features">Features</a>
+          <a href="/skins" aria-current="page">Skin Directory</a>
+          <a href="/#tools">Tools</a>
+          <a href="/coc">KOBAbot COC</a>
+          <a href="/kit-builder">Kit Builder</a>
+          <a class="btn btn--sm btn--primary" href="/app/">
+            Open dashboard
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="skins-hero">
+        <div class="container skins-hero__grid">
+          <div>
+            <p class="eyebrow"><span class="eyebrow__dot"></span>Rust Console · Appearance index</p>
+            <h1>Find your look. Build the kit.</h1>
+            <p class="skins-hero__lead">
+              Browse gear, clothing, armour, weapons, vehicles and build pieces for Rust Console.
+              Pick an appearance and take it straight into the Kit Builder.
+            </p>
+          </div>
+          <aside class="skins-hero__stat">
+            <span>Directory</span>
+            <strong id="skins-total">Loading…</strong>
+            <p>Appearance and gear entries from the same catalogue the Kit Builder uses.</p>
+          </aside>
+        </div>
+      </section>
+
+      <section class="container skins-directory" aria-labelledby="skins-title">
+        <h2 id="skins-title" class="sr-only">Skin directory</h2>
+        <div class="skins-toolbar">
+          <label class="skins-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+            <input id="skins-search" type="search" placeholder="Search skins, clothing, weapons…" autocomplete="off" spellcheck="false" aria-label="Search the skin directory" />
+          </label>
+          <span class="skins-count" id="skins-count">Loading catalogue…</span>
+        </div>
+
+        <div class="skins-cats" id="skins-cats" role="tablist" aria-label="Skin categories"></div>
+        <div class="skins-grid" id="skins-grid" aria-live="polite"></div>
+        <div class="skins-more">
+          <button class="btn btn--ghost btn--sm" id="skins-more" type="button" hidden>Load more</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="hs-footer">
+      <div class="container">
+        <div class="hs-footer__grid">
+          <div class="hs-footer__brand">
+            <a class="brand brand--footer" href="/" aria-label="KOBA home">
+              <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+            </a>
+            <div class="hs-footer__tags"><span>Lets Run It!</span></div>
+          </div>
+          <nav class="hs-footer__col" aria-label="Product">
+            <h3>Product</h3>
+            <a href="/#overview">Overview</a>
+            <a href="/#features">Features</a>
+            <a href="/#dashboards">Dashboards</a>
+            <a href="/skins">Skin Directory</a>
+          </nav>
+          <nav class="hs-footer__col" aria-label="Tools">
+            <h3>Tools</h3>
+            <a href="/kit-builder">Kit Builder</a>
+            <a href="/app/#/public-page">Public server page</a>
+            <a href="/app/#/wipes">Wipe schedule</a>
+            <a href="/app/#/battlepass">Battle pass</a>
+          </nav>
+          <nav class="hs-footer__col" aria-label="KOBAbot">
+            <h3>KOBAbot</h3>
+            <a href="/app/#/discord">KOBAbot dashboard</a>
+            <a href="/coc">Code of Conduct</a>
+            <a href="/app/#/discord">Invite KOBAbot</a>
+            <a href="/app/">Open dashboard</a>
+          </nav>
+        </div>
+        <div class="hs-footer__bottom">
+          <span>© <span id="year">2026</span> KOBA. All rights reserved.</span>
+          <span>Built for Rust Console Edition. Not affiliated with Facepunch.</span>
+        </div>
+      </div>
+    </footer>
+
+    <script src="/landing.js?v=20261124c" defer></script>
+    <script type="module" src="/skins.js?v=20261124c"></script>
+  </body>
+</html>

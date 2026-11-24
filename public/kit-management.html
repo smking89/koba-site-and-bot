@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Kit Management Guide — KOBA</title>
+    <meta
+      name="description"
+      content="A practical Rust Console Edition kit management guide: build kits, set permissions, use kit commands, gift kits and run a Kit Vending Machine."
+    />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/landing.css?v=20261124c" />
+    <link rel="stylesheet" href="/theme.css?v=20261124c" />
+    <link rel="stylesheet" href="/landing-helios.css?v=20261124c" />
+    <link rel="stylesheet" href="/tools.css?v=20261124c" />
+  </head>
+  <body class="home-helios info-page tool-page guide-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="nav-wrap">
+        <a class="brand" href="/" aria-label="KOBA home">
+          <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+        </a>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-controls="site-nav" aria-expanded="false">
+          <span></span><span></span><span></span>
+        </button>
+        <nav class="site-nav" id="site-nav" aria-label="Main navigation">
+          <a href="/#overview">Overview</a>
+          <a href="/#features">Features</a>
+          <a href="/skins">Skin Directory</a>
+          <a href="/#tools">Tools</a>
+          <a href="/kit-builder">Kit Builder</a>
+          <a class="btn btn--sm btn--primary" href="/app/">
+            Open dashboard
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="tool-hero">
+        <div class="container tool-hero__inner">
+          <div>
+            <p class="eyebrow"><span class="eyebrow__dot"></span>Feature guide · Rust Console Edition</p>
+            <h1>Kit Management</h1>
+            <p class="tool-hero__lead">
+              Build kits, control who can use them, gift them to players and sell them through a
+              Kit Vending Machine. Here is the whole workflow without the guesswork.
+            </p>
+          </div>
+          <div class="tool-hero__aside">
+            <span>Quick facts</span>
+            <strong>128 kits · 7 per vendor</strong>
+            <p>Console commands still work, but avoid mixing them with the in-game manager at the same time.</p>
+          </div>
+        </div>
+        <div class="container">
+          <nav class="tool-switcher" aria-label="Public tools">
+      <div class="tool-switcher__group">
+        <span class="tool-switcher__label">Build</span>
+        <a href="/kit-builder">Kit Builder</a>
+        <a href="/parser-generator">Parser Generator</a>
+        <a href="/kit-management" aria-current="page">Kit Guide</a>
+      </div>
+      <div class="tool-switcher__group">
+        <span class="tool-switcher__label">Style &amp; browse</span>
+        <a href="/skins">Skin Directory</a>
+        <a href="/rce-rgb-text">RGB Text</a>
+        <a href="/colour-picker">Colour Picker</a>
+      </div>
+      <div class="tool-switcher__group">
+        <span class="tool-switcher__label">Plan the server</span>
+        <a href="/rce-random-seed-generator">Seed Generator</a>
+        <a href="/rce-terrain-editor">Terrain Editor</a>
+        <a href="/server-reference">Server Reference</a>
+      </div>
+    </nav>
+        </div>
+      </section>
+
+      <section class="container tool-shell" aria-label="Kit management guide">
+        <div class="guide-layout">
+          <aside class="guide-toc" aria-label="On this page">
+            <span>On this page</span>
+            <a href="#quick-start">Quick start</a>
+            <a href="#kit-ui">Build a kit in-game</a>
+            <a href="#slots">Slots and permissions</a>
+            <a href="#commands">Kit commands</a>
+            <a href="#gifting">Gifting kits</a>
+            <a href="#vending">Kit Vending Machines</a>
+            <a href="#auth">Auth tiers</a>
+            <a href="#mistakes">Common mistakes</a>
+            <a href="#official">Official guide</a>
+          </aside>
+
+          <article class="guide-article">
+            <div class="guide-callout">
+              <strong>The short version</strong>
+              <p>A kit is a saved inventory. Create it once, set its auth level and visibility, then let players claim it, gift it, or buy it from a Kit Vending Machine. A server holds up to 128 kits.</p>
+            </div>
+
+            <h2 id="quick-start">Quick start</h2>
+            <ol class="guide-steps">
+              <li><strong>Build it.</strong> Open the Control Panel, choose Kit Manager and select Add Kit. Place the exact items you want in the Gear, Inventory and Belt slots.</li>
+              <li><strong>Lock it down.</strong> Set the name, description, icon, auth level and visibility. Use Restricted if the kit should only be visible to its auth tier.</li>
+              <li><strong>Test it.</strong> Gift the kit to yourself or a test player before putting it in front of the whole server.</li>
+              <li><strong>Sell it if you want.</strong> Put the kit in a Kit Vending Machine, set the price and restock rules, then place the vendor in the world.</li>
+            </ol>
+
+            <h2 id="kit-ui">Build a kit in-game</h2>
+            <p>From any point in the game, open the Control Panel and go to <strong>Kit Manager</strong>. Select <strong>[ADD KIT]</strong> and you get a blank player inventory to work from.</p>
+            <p>Click a slot to open the item list on the right, then choose the item for that slot. You can mix weapons, tools, clothing, armour, consumables and building items across the layout.</p>
+            <div class="guide-table-wrap">
+              <table class="guide-table">
+                <thead><tr><th>Slot group</th><th>What belongs there</th></tr></thead>
+                <tbody>
+                  <tr><td>Gear</td><td>Clothing and armour only.</td></tr>
+                  <tr><td>Inventory</td><td>Any item that can go in the main inventory.</td></tr>
+                  <tr><td>Belt</td><td>Any item that can be equipped on the belt.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>The kit details panel controls more than the name. Set an icon so it is easy to find, choose the auth tier that can use it, and decide whether it is visible to everyone or restricted. When you save, the kit appears as a tile in the manager.</p>
+            <h3>What the kit tile can do</h3>
+            <ul class="guide-list">
+              <li><strong>Modify Kit</strong> reopens the inventory so you can change items.</li>
+              <li><strong>View Details</strong> shows the kit's current configuration.</li>
+              <li><strong>Give Kit to Player</strong> grants a one-time kit to one player.</li>
+              <li><strong>Give Kit to Auth Level Group</strong> grants it to everyone in a tier.</li>
+              <li><strong>Put Kit in Vendor</strong> adds it to a Kit Vending Machine, up to seven kits per machine.</li>
+              <li><strong>Delete Kit</strong> removes the kit and its items from the manager.</li>
+            </ul>
+
+            <h2 id="slots">Slots and permissions</h2>
+            <p>Permissions are part of the kit, not the player's Discord role. A kit set to <strong>VIP</strong> is available to VIPs; a kit set to <strong>Admin</strong> is available to admins and owners. Visibility is separate: <strong>All</strong> lets everyone see the kit, while <strong>Restricted</strong> hides it from players below the selected tier.</p>
+            <div class="guide-callout guide-callout--warn">
+              <strong>Do not mix tools mid-flight</strong>
+              <p>The in-game Kit Manager and console kit commands both edit the same kit data. Pick one workflow at a time; running both can create confusing or conflicting results.</p>
+            </div>
+
+            <h2 id="commands">Kit commands</h2>
+            <p>Console commands are useful for scripting, bulk setup and repeatable server builds. Kit names with spaces must be quoted. Item names use the item's command shortname.</p>
+            <div class="guide-code" data-code-block>
+              <code>kit add "KitName" "itemname" 1 1 "Main"</code>
+              <button type="button" data-copy-code aria-label="Copy kit add command">Copy</button>
+            </div>
+            <div class="guide-table-wrap">
+              <table class="guide-table">
+                <thead><tr><th>Argument</th><th>What it means</th></tr></thead>
+                <tbody>
+                  <tr><td><code>[0]</code> Kit name</td><td>The name of the kit. Quote names with spaces.</td></tr>
+                  <tr><td><code>[1]</code> Item name</td><td>The command shortname of the item, for example <code>stone.pickaxe</code>.</td></tr>
+                  <tr><td><code>[2]</code> Amount</td><td>How many to add. Limited by the server's max stack rules.</td></tr>
+                  <tr><td><code>[3]</code> Condition</td><td>A number from <code>0</code> to <code>1</code>. Use <code>1</code> for a fully repaired item.</td></tr>
+                  <tr><td><code>[4]</code> Container</td><td><code>Main</code>, <code>Belt</code> or <code>Wear</code>.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p>Running <code>kit add</code> again with the same kit name and a different item adds another item to that kit. The first run creates the kit.</p>
+            <h3>Inspect and clean up</h3>
+            <div class="guide-code" data-code-block><code>kit info "KitName"</code><button type="button" data-copy-code aria-label="Copy kit info command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit list</code><button type="button" data-copy-code aria-label="Copy kit list command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit remove "KitName" "ID"</code><button type="button" data-copy-code aria-label="Copy kit remove command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit delete "KitName"</code><button type="button" data-copy-code aria-label="Copy kit delete command">Copy</button></div>
+            <p><code>kit info</code> prints the kit contents and item IDs. Use those IDs with <code>kit remove</code>. <code>kit delete</code> removes the whole kit.</p>
+            <h3>Rename or regroup</h3>
+            <div class="guide-code" data-code-block><code>kit edit "KitName" changename "NewName"</code><button type="button" data-copy-code aria-label="Copy kit rename command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit edit "KitName" addgroup "Group"</code><button type="button" data-copy-code aria-label="Copy kit add group command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit edit "KitName" removegroup "Group"</code><button type="button" data-copy-code aria-label="Copy kit remove group command">Copy</button></div>
+            <p>Kit groups use auth tiers such as User, VIP, Moderator, Admin and Owner. They are not Discord roles.</p>
+
+            <h2 id="gifting">Gifting kits</h2>
+            <p>Admins can grant a kit once without making it permanently available. A gifted kit is not a respawn kit: the player loses it on death unless the kit is also assigned to their auth group.</p>
+            <div class="guide-code" data-code-block><code>kit givetoplayer "kitname" "Playername"</code><button type="button" data-copy-code aria-label="Copy kit gift player command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit givetogroup "kitname" "VIP"</code><button type="button" data-copy-code aria-label="Copy kit gift group command">Copy</button></div>
+            <div class="guide-code" data-code-block><code>kit giveall "kitname"</code><button type="button" data-copy-code aria-label="Copy kit give all command">Copy</button></div>
+            <p>Use the player's exact in-game name for <code>givetoplayer</code>. Use an auth tier name for <code>givetogroup</code>.</p>
+
+            <h2 id="vending">Kit Vending Machines</h2>
+            <p>A Kit Vending Machine (KVM) sells kits for an in-game currency item. Owners and admins can spawn one from the item spawn menu, then add up to seven kits from the Kit Manager with <strong>Put Kit in Vendor</strong>.</p>
+            <p>Each kit in the vendor has its own market configuration:</p>
+            <ul class="guide-list">
+              <li><strong>For Sale</strong> — turn selling on or off.</li>
+              <li><strong>Kit Amount</strong> — maximum stock held by the machine.</li>
+              <li><strong>Restock Amount</strong> — how many kits return per restock tick.</li>
+              <li><strong>Restock Time</strong> — how long each restock takes.</li>
+              <li><strong>Acquisition Per Player</strong> — how many a player can buy at once.</li>
+              <li><strong>Acquisition Cooldown</strong> — how long before that player can buy the same kit again.</li>
+              <li><strong>Currency Amount / Item</strong> — how much of which item the kit costs.</li>
+            </ul>
+            <p>After confirming, the kit appears in every KVM on the map with those settings. Players interact with it like a normal vending machine and see one of three states: <strong>Buy</strong>, <strong>Can't Afford</strong> or <strong>Auth Tier Only</strong>.</p>
+
+            <h2 id="auth">Auth tiers</h2>
+            <div class="guide-tiers">
+              <span><strong>User</strong>Base players</span>
+              <span><strong>VIP</strong>Paid or promoted tier</span>
+              <span><strong>Moderator</strong>Server moderation</span>
+              <span><strong>Admin</strong>Server management</span>
+              <span><strong>Owner</strong>Full control</span>
+            </div>
+            <p>A kit's auth tier decides who can claim it. If you want a kit available to everyone, use <strong>User</strong> and visibility <strong>All</strong>. If you want a VIP-only kit that is still visible as a teaser, use <strong>VIP</strong> with <strong>All</strong>; use <strong>Restricted</strong> to hide it completely.</p>
+
+            <h2 id="mistakes">Common mistakes</h2>
+            <ul class="guide-list">
+              <li>Forgetting to quote a kit or player name that contains a space.</li>
+              <li>Using a display name instead of the item's command shortname.</li>
+              <li>Setting condition above <code>1</code> and expecting a repaired item.</li>
+              <li>Deleting an individual item when the whole kit was meant to go; use <code>kit remove</code> for one item and <code>kit delete</code> for the kit.</li>
+              <li>Editing the same kit in the UI and with commands at the same time.</li>
+              <li>Assuming a gifted kit survives death. It does not unless it is part of an auth group kit.</li>
+            </ul>
+
+            <h2 id="official">Official guide</h2>
+            <p>This page is a KOBA summary of the Rust Console Edition community-server kit workflow. For the source documentation, screenshots and the latest changes, read the <a href="https://rust-console-edition.gitbook.io/community-servers/feature-guides/kit-management" target="_blank" rel="noopener noreferrer">official Kit Management guide</a>.</p>
+            <div class="guide-cta">
+              <div><strong>Need to build the kit itself?</strong><span>Lay out gear, inventory and belt slots in the KOBA Kit Builder.</span></div>
+              <a class="btn btn--primary btn--sm" href="/kit-builder">Open Kit Builder</a>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="hs-footer">
+      <div class="container">
+        <div class="hs-footer__grid">
+          <div class="hs-footer__brand">
+            <a class="brand brand--footer" href="/" aria-label="KOBA home">
+              <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
+            </a>
+            <div class="hs-footer__tags"><span>Lets Run It!</span></div>
+          </div>
+          <nav class="hs-footer__col" aria-label="Product">
+            <h3>Product</h3>
+            <a href="/#overview">Overview</a>
+            <a href="/#features">Features</a>
+            <a href="/#dashboards">Dashboards</a>
+            <a href="/skins">Skin Directory</a>
+          </nav>
+          <nav class="hs-footer__col" aria-label="Tools">
+            <h3>Tools</h3>
+            <a href="/kit-builder">Kit Builder</a>
+            <a href="/parser-generator">Parser Generator</a>
+            <a href="/rce-rgb-text">RGB Text Generator</a>
+            <a href="/rce-random-seed-generator">Seed Generator</a>
+            <a href="/rce-terrain-editor">Terrain Editor</a>
+            <a href="/colour-picker">Colour Picker</a>
+            <a href="/kit-management" aria-current="page">Kit Management Guide</a>
+            <a href="/server-reference">Server Reference</a>
+          </nav>
+          <nav class="hs-footer__col" aria-label="KOBAbot">
+            <h3>KOBAbot</h3>
+            <a href="/app/#/discord">KOBAbot dashboard</a>
+            <a href="/coc">Code of Conduct</a>
+            <a href="/app/#/discord">Invite KOBAbot</a>
+            <a href="/app/">Open dashboard</a>
+          </nav>
+        </div>
+        <div class="hs-footer__bottom">
+          <span>© <span id="year">2026</span> KOBA. All rights reserved.</span>
+          <span>Built for Rust Console Edition. Not affiliated with Facepunch.</span>
+        </div>
+      </div>
+    </footer>
+
+    <button class="back-to-top" id="back-to-top" type="button" aria-label="Back to top">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+    </button>
+
+    <script src="/landing.js?v=20261124c" defer></script>
+    <script type="module" src="/kit-management.js?v=20261124c"></script>
+  </body>
+</html>

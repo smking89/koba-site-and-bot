@@ -1,0 +1,37 @@
+# KOBA static site routing and cache policy.
+# Keep app directory routes on a trailing slash so Apache never falls back to
+# the landing page when /app, /me or another app shell is requested.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Legacy app shells now live inside the hash router.
+  RewriteRule ^me/?$ /app/#/player [R=301,L,NE]
+  RewriteRule ^store/?$ /app/#/store [R=301,L,NE]
+  RewriteRule ^servers/?$ /app/#/server [R=301,L,NE]
+
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteCond %{REQUEST_URI} !/$
+  RewriteRule ^(.*)$ /$1/ [R=301,L]
+
+  # Serve extensionless tool URLs from the matching static HTML file.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteCond %{REQUEST_FILENAME}\.html -f
+  RewriteRule ^(.+?)/?$ /$1.html [L]
+</IfModule>
+
+# HTML is always revalidated. Unversioned site CSS/JS must revalidate too;
+# content-hashed build assets under /assets keep their long cache. The ?v=
+# query on the pages gives an immediate cache-bust when a file changes.
+<IfModule mod_setenvif.c>
+  SetEnvIf Request_URI "^/(assets|rivals/assets)/" KOBA_HASHED_ASSET
+</IfModule>
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|htm)$">
+    Header always set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "\.(css|js)$">
+    Header always set Cache-Control "public, max-age=31536000, immutable" env=KOBA_HASHED_ASSET
+    Header always set Cache-Control "no-cache, must-revalidate" env=!KOBA_HASHED_ASSET
+  </FilesMatch>
+</IfModule>

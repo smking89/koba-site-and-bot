@@ -1,0 +1,48 @@
+/* KOBA shared design tokens — imported by the landing page, dashboard and kit builder. */
+
+:root {
+  color-scheme: light;
+
+  /* surfaces */
+  --bg: #ffffff;
+  --bg-2: #f7f8fa;
+  --panel: #ffffff;
+  --panel-2: #f8f9fb;
+  --panel-3: #f1f3f6;
+  --line: #e4e7ec;
+  --line-soft: #eef0f3;
+  --line-strong: #d0d5dd;
+
+  /* type */
+  --text: #101114;
+  --muted: #3f4652;
+  --dim: #6b7280;
+
+  /* brand — KOBA red with a white-on-black base */
+  --brand-lime: #ff2a1a;
+  --brand-green: #f80801;
+  --brand-mint: #c60000;
+  --brand-lime-rgb: 255 42 26;
+  --brand-mint-rgb: 198 0 0;
+  --brand-ink: #ffffff;
+  --accent: #f80801;
+  --accent-2: #ff3b2f;
+  --accent-deep: #c60000;
+  --accent-grad: linear-gradient(135deg, #ff2a1a 0%, #f80801 48%, #d50700 100%);
+  --accent-grad-soft: linear-gradient(135deg, #f8f9fb, #ffffff);
+  --accent-border-grad: linear-gradient(135deg, #101114, #6b7280);
+  --accent-text: #d50700;
+  --accent-text-soft: #b00000;
+  --amber: #b45309;
+  --green: #0b8a4b;
+  --red: #d50700;
+  --blue: #2563eb;
+  --violet: #7c3aed;
+
+  /* shape and type */
+  --radius: 16px;
+  --radius-sm: 10px;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --shadow: 0 24px 60px -28px rgba(16, 24, 40, 0.18);
+}

@@ -1,0 +1,18 @@
+[Unit]
+Description=KOBA database and upload backup
+Documentation=file://@ROOT@/README.md
+After=koba-app.service
+Wants=koba-app.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+EnvironmentFile=-@ROOT@/.env
+ExecStart=@ROOT@/scripts/backup-koba.sh
+Nice=10
+IOSchedulingClass=best-effort
+UMask=0077
+NoNewPrivileges=true
+SyslogIdentifier=koba-backup
+StandardOutput=journal
+StandardError=journal

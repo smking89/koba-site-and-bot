@@ -1,0 +1,276 @@
+/* Public Rust Console skin and appearance directory. */
+
+.skins-hero {
+  padding: calc(var(--header-h) + 76px) 0 48px;
+  border-bottom: 1px solid var(--line-soft);
+  background:
+    radial-gradient(circle at 84% 24%, rgba(16, 24, 40, 0.04), transparent 32%),
+    linear-gradient(180deg, #ffffff, #fafbfc);
+}
+
+.skins-hero__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 54px;
+  align-items: end;
+}
+
+.skins-hero h1 {
+  max-width: 780px;
+  margin: 15px 0 16px;
+  font-family: var(--hs-serif);
+  font-size: clamp(42px, 5.5vw, 66px);
+  font-weight: 400;
+  line-height: 0.99;
+  letter-spacing: -0.05em;
+}
+
+.skins-hero__lead {
+  max-width: 640px;
+  margin: 0;
+  color: #4b5563;
+  font-size: 16px;
+  line-height: 1.7;
+}
+
+.skins-hero__stat {
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 24px 50px -42px rgba(16, 24, 40, 0.35);
+}
+
+.skins-hero__stat span {
+  display: block;
+  color: #8a919c;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.skins-hero__stat strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 27px;
+  letter-spacing: -0.04em;
+}
+
+.skins-hero__stat p {
+  margin: 7px 0 0;
+  color: #6b7280;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.skins-directory { padding: 38px 0 100px; }
+
+.skins-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.skins-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(100%, 390px);
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.skins-search:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid rgba(248, 8, 1, 0.2);
+  outline-offset: 1px;
+}
+
+.skins-search svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  fill: none;
+  stroke: #8a919c;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+}
+
+.skins-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.skins-count {
+  color: #6b7280;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.skins-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+
+.skins-cat {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #5b6470;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.skins-cat:hover { border-color: var(--line-strong); color: #101114; }
+
+.skins-cat.is-active {
+  border-color: var(--accent);
+  background: #f7f8fa;
+  color: var(--accent-text);
+}
+
+.skins-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.skin-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #ffffff;
+  transition: border-color 0.16s, transform 0.16s, box-shadow 0.16s;
+}
+
+.skin-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px -28px rgba(16, 24, 40, 0.35);
+}
+
+.skin-card__art {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line-soft);
+  background: #f8f9fb;
+}
+
+.skin-card__art img {
+  display: block;
+  width: 82%;
+  height: 82%;
+  object-fit: contain;
+}
+
+.skin-card__fallback {
+  color: #8a919c;
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.skin-card__body { padding: 12px 13px 13px; }
+
+.skin-card__cat {
+  display: block;
+  color: #8a919c;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.skin-card h2 {
+  margin: 4px 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.skin-card code {
+  display: block;
+  overflow: hidden;
+  color: #7a828e;
+  font-family: var(--mono);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skin-card__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.skin-card__link span:last-child { font-family: var(--mono); }
+
+.skins-empty {
+  padding: 54px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: #6b7280;
+  text-align: center;
+  font-size: 13px;
+}
+
+.skins-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 28px;
+}
+
+@media (max-width: 1020px) {
+  .skins-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 820px) {
+  .skins-hero__grid { grid-template-columns: 1fr; gap: 26px; }
+  .skins-hero { padding-top: calc(var(--header-h) + 52px); }
+  .skins-hero__stat { max-width: 420px; }
+  .skins-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 460px) {
+  .skins-grid { grid-template-columns: 1fr; }
+  .skins-search { width: 100%; }
+}
