@@ -283,6 +283,41 @@ be created from this machine.
 
 OAuth callbacks return to `/app` so the dashboard remains the authenticated surface.
 
+## Email routing
+
+Resend owns inbound mail for `koba.games` (`MX 0 receive.forge.rmta.net`), and the
+free plan includes three inboxes: `support@`, `biz@` and `legal@`. Public pages
+publish only routed addresses: `support@`, `business@`, `legal@`, and `safety@`
+on the Code of Conduct. `business@` is the public alias for the `biz@` inbox, so two business addresses never compete in the footer.
+
+`POST /api/email/inbound` receives Resend's `email.received` webhook, verifies
+the Svix signature with `RESEND_WEBHOOK_SECRET`, and forwards with the original
+sender as `Reply-To`:
+
+| Recipient | Delivered to |
+| --- | --- |
+| `support@`, `legal@` | the matching inbox |
+| `business@`, `creator@`, `partner@` | `biz@` |
+| `safety@`, `admin@` | `support@` |
+| any other `@koba.games` address | `support@` |
+
+Set up the webhook after deploying:
+
+1. Add `RESEND_WEBHOOK_SECRET=whsec_…` to `.env`.
+2. In Resend → **Webhooks**, add `https://koba.games/api/email/inbound` for
+   `email.received`, then copy its signing secret.
+3. Restart `koba-app.service` and send a test to `business@koba.games`.
+
+Do not change the MX record: pointing `koba.games` at another mail host would
+stop all three inboxes from receiving. The relay skips senders at `koba.games`,
+deduplicates deliveries by email ID for 24 hours, caps attachments at 10 MB,
+and sends from the destination inbox so SPF, DKIM and DMARC still align. Inbound
+and forwarded messages both count toward the Resend quota.
+
+`npm run emails:check` fails when a public page advertises an unrouted address,
+when `biz@` is published next to `business@`, when an alias points outside the
+three inboxes, or when the Svix verifier accepts a tampered or stale signature.
+
 ## Public Kit Builder
 
 The builder at `/kit-builder` is client-only and needs no login. It uses the shared
@@ -359,7 +394,7 @@ Choose **Business account** on the sign-up screen to open the owner dashboard, o
 
 On the first sign-in, a two-step setup wizard asks every account to choose its play region before the dashboard opens: **North America** (New York / Miami / Los Angeles), **Europe** (Frankfurt / London), **Oceania / Australia** (Sydney), or **Asia & South America** (Singapore / São Paulo). The choice is stored on the account as `region`, returned in the session, and shown as a regional tag on the player and owner profiles. `POST /api/auth/region` validates and saves it; the wizard cannot be skipped from the UI.
 
-Set `APP_ORIGIN` (for example `https://dash.example.com`) in production so OAuth callbacks and the session cookie use the public origin; locally it defaults to the request host. Passwords are stored as salted scrypt hashes in `data/db.json`; sessions are HttpOnly cookies held in memory, so restarting the dashboard signs everyone out. They expire after seven days and are marked `Secure` on HTTPS, and sign-in attempts are throttled after repeated failures. The role checks are enforced server-side: actions return 403 to a player session and 401 without a session. `/api/state` requires a session, never serialises account records, and a player only receives their own player row, orders, kills, bounties and profile images; the bridge passthrough is limited to their own `players/:kobaId` path. Browser writes must match the full request origin (scheme, host and port), and `/api/bot/heartbeat` requires `BOT_HEARTBEAT_SECRET`; without it the endpoint returns 503 instead of accepting anonymous heartbeats. Account emails are unverified and there is no password reset yet. Resend is the chosen transactional-email provider, but no email flow is wired yet; the Discord/Xbox buttons are disabled and explain what to configure until their credentials are present. A signed-in email/password account can attach Discord (or Xbox) from **Link console** without creating or switching accounts; an email match during OAuth sign-in is never used to merge accounts. Console ownership is not self-asserted: the dashboard starts a KOBAbot link attempt, the bot checks the Xbox/PlayStation identity, and the account KOBAid is confirmed by Discord DM.
+Set `APP_ORIGIN` (for example `https://dash.example.com`) in production so OAuth callbacks and the session cookie use the public origin; locally it defaults to the request host. Passwords are stored as salted scrypt hashes in `data/db.json`; sessions are HttpOnly cookies held in memory, so restarting the dashboard signs everyone out. They expire after seven days and are marked `Secure` on HTTPS, and sign-in attempts are throttled after repeated failures. The role checks are enforced server-side: actions return 403 to a player session and 401 without a session. `/api/state` requires a session, never serialises account records, and a player only receives their own player row, orders, kills, bounties and profile images; the bridge passthrough is limited to their own `players/:kobaId` path. Browser writes must match the full request origin (scheme, host and port), and `/api/bot/heartbeat` requires `BOT_HEARTBEAT_SECRET`; without it the endpoint returns 503 instead of accepting anonymous heartbeats. Account emails are unverified and there is no password reset yet. Resend handles inbound alias forwarding (see **Email routing**), but outbound transactional flows are not wired yet; the Discord/Xbox buttons are disabled and explain what to configure until their credentials are present. A signed-in email/password account can attach Discord (or Xbox) from **Link console** without creating or switching accounts; an email match during OAuth sign-in is never used to merge accounts. Console ownership is not self-asserted: the dashboard starts a KOBAbot link attempt, the bot checks the Xbox/PlayStation identity, and the account KOBAid is confirmed by Discord DM.
 
 ## KOBAid and console linking
 

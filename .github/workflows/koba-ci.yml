@@ -25,6 +25,8 @@ jobs:
         run: npm run entities:check
       - name: Env preflight
         run: npm run env:check
+      - name: Email routing guard
+        run: npm run emails:check
 
   flows:
     runs-on: ubuntu-latest

@@ -42,7 +42,7 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
         <span>·</span>
         <a href="mailto:business@koba.games">business@koba.games</a>
         <span>·</span>
-        <a href="mailto:safety@koba.games">safety@koba.games</a>
+        <a href="mailto:legal@koba.games">legal@koba.games</a>
       </div>
     </aside>
 

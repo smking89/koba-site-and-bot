@@ -22,6 +22,7 @@ import {
 import { KIT_CATALOG, KIT_CATEGORIES } from "./catalog.ts";
 import { pageMarkup } from "./public/js/public-page-view.js";
 import { esc } from "./public/js/ui.js";
+import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./email-routing.mjs";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -285,6 +286,13 @@ const stripeConfigured = Boolean(STRIPE_SECRET_KEY);
 const stripeReady = stripeConfigured && Boolean(STRIPE_WEBHOOK_SECRET) && Object.values(STRIPE_PRICES).some((prices) => prices.month || prices.year);
 const legacyCheckoutUrl = String(process.env.KOBA_PLAN_CHECKOUT_URL || "").trim();
 const checkoutReady = stripeReady || Boolean(legacyCheckoutUrl);
+
+// Resend owns inbound mail for koba.games. The webhook below forwards aliases
+// into the three inboxes; the public pages never expose the internal biz@ inbox.
+const RESEND_API_KEY = String(process.env.RESEND_API_KEY || "").trim();
+const RESEND_WEBHOOK_SECRET = String(process.env.RESEND_WEBHOOK_SECRET || "").trim();
+const RESEND_API_BASE = (process.env.RESEND_API_BASE || "https://api.resend.com").replace(/\/+$/, "");
+const EMAIL_FORWARD_ATTACHMENT_LIMIT = 10_000_000;
 
 // Checkout sessions are expensive and can create duplicate subscriptions. Keep a
 // short per-account window plus an in-flight guard; this is intentionally in memory
@@ -3016,6 +3024,151 @@ function servePublicPage(req: any, res: any, record?: PublicPageRecord | null) {
   res.end(req.method === "HEAD" ? undefined : html);
 }
 
+// ── Resend inbound alias forwarding ───────────────────────────────────────
+const forwardedInbound = new Map<string, number>();
+const EMAIL_FORWARD_DEDUPE_MS = 24 * 60 * 60_000;
+
+function pruneForwardedInbound(now = Date.now()) {
+  for (const [key, at] of forwardedInbound) {
+    if (now - at > EMAIL_FORWARD_DEDUPE_MS) forwardedInbound.delete(key);
+  }
+}
+
+async function resendRequest(pathname: string, init: { method?: string; body?: unknown } = {}): Promise<any> {
+  const response = await fetch(`${RESEND_API_BASE}${pathname}`, {
+    method: init.method ?? "GET",
+    headers: {
+      authorization: `Bearer ${RESEND_API_KEY}`,
+      accept: "application/json",
+      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  const text = await response.text();
+  let payload: any = {};
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = { raw: text };
+    }
+  }
+  if (!response.ok) {
+    const error: any = new Error(`Resend ${init.method ?? "GET"} ${pathname} failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+/** Fetch a received message and re-send it to the routed inbox with the original sender as Reply-To. */
+async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ignored: number }> {
+  const data = event?.data;
+  if (!data) return { forwarded: 0, ignored: 1 };
+  const emailId = String(data.email_id ?? "");
+  if (!/^[A-Za-z0-9_-]{8,}$/.test(emailId)) return { forwarded: 0, ignored: 1 };
+
+  // Never forward our own mail back into the inboxes; that would create a loop.
+  const sender = normalizeEmailAddress(data.from);
+  if (!sender || sender.endsWith("@koba.games")) return { forwarded: 0, ignored: 1 };
+
+  const recipients = [data.to, data.cc, data.bcc].flatMap((value: any) =>
+    Array.isArray(value) ? value : value ? [value] : [],
+  );
+  const targets = new Set<string>();
+  for (const recipient of recipients) {
+    const address = normalizeEmailAddress(recipient);
+    const target = routeEmail(address);
+    if (target && target !== address) targets.add(target);
+  }
+  if (!targets.size) return { forwarded: 0, ignored: 1 };
+
+  const receivedResponse = await resendRequest(`/emails/receiving/${encodeURIComponent(emailId)}`);
+  const email = receivedResponse?.data ?? receivedResponse;
+  const subject = String(email?.subject ?? data.subject ?? "(no subject)").trim() || "(no subject)";
+  const html = typeof email?.html === "string" && email.html.length <= 2_000_000 ? email.html : "";
+  const text = typeof email?.text === "string" ? email.text : "";
+  const messageId = String(email?.message_id ?? data.message_id ?? "").trim();
+
+  let attachmentRows: any[] = [];
+  try {
+    const attachmentResponse = await resendRequest(`/emails/receiving/${encodeURIComponent(emailId)}/attachments`);
+    attachmentRows = Array.isArray(attachmentResponse?.data)
+      ? attachmentResponse.data
+      : Array.isArray(attachmentResponse?.attachments)
+        ? attachmentResponse.attachments
+        : [];
+  } catch (err: any) {
+    if (err?.status !== 404) throw err;
+  }
+
+  const attachments: { filename: string; content: string; content_type?: string; content_id?: string }[] = [];
+  let attachmentBytes = 0;
+  let omitted = Math.max(0, attachmentRows.length - 20);
+  for (const row of attachmentRows.slice(0, 20)) {
+    const filename = String(row?.filename ?? "attachment");
+    const downloadUrl = String(row?.download_url ?? "");
+    if (!downloadUrl) {
+      omitted += 1;
+      continue;
+    }
+    const response = await fetch(downloadUrl);
+    if (!response.ok) {
+      omitted += 1;
+      continue;
+    }
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared && attachmentBytes + declared > EMAIL_FORWARD_ATTACHMENT_LIMIT) {
+      omitted += 1;
+      continue;
+    }
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (attachmentBytes + buffer.length > EMAIL_FORWARD_ATTACHMENT_LIMIT) {
+      omitted += 1;
+      continue;
+    }
+    attachmentBytes += buffer.length;
+    const attachment: { filename: string; content: string; content_type?: string; content_id?: string } = {
+      filename,
+      content: buffer.toString("base64"),
+    };
+    if (row?.content_type) attachment.content_type = String(row.content_type);
+    if (row?.content_id) attachment.content_id = String(row.content_id);
+    attachments.push(attachment);
+  }
+
+  const note = omitted
+    ? `\n\n[${omitted} attachment${omitted === 1 ? "" : "s"} omitted: the message exceeded the forwarding size limit.]`
+    : "";
+  const fallbackText = text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "(No message body.)";
+  const forwardSubject = /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`;
+
+  pruneForwardedInbound();
+  let forwarded = 0;
+  let ignored = 0;
+  for (const target of [...targets].sort()) {
+    const key = `${emailId}:${target}`;
+    if (forwardedInbound.has(key)) {
+      ignored += 1;
+      continue;
+    }
+    const payload: Record<string, unknown> = {
+      from: `KOBA <${target}>`,
+      to: [target],
+      subject: forwardSubject,
+      reply_to: sender,
+      text: fallbackText + note,
+    };
+    if (html) payload.html = html;
+    if (attachments.length) payload.attachments = attachments;
+    if (messageId) payload.headers = { "In-Reply-To": messageId, "References": messageId };
+    await resendRequest("/emails", { method: "POST", body: payload });
+    forwardedInbound.set(key, Date.now());
+    forwarded += 1;
+  }
+  return { forwarded, ignored };
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   const path = url.pathname;
@@ -3041,6 +3194,35 @@ const server = createServer(async (req, res) => {
   if (path === "/server.html") {
     res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     return res.end("Not found");
+  }
+
+  if (path === "/api/email/inbound" && req.method === "POST") {
+    if (!RESEND_API_KEY || !RESEND_WEBHOOK_SECRET) {
+      return json(res, 503, { ok: false, error: "Resend inbound email is not configured on the dashboard." });
+    }
+    let raw: Buffer;
+    try {
+      raw = await readRawBody(req, 512_000);
+    } catch (err: any) {
+      return json(res, err?.message === "Body too large." ? 413 : 400, { ok: false, error: "Could not read the Resend webhook body." });
+    }
+    if (!verifyResendSignature(raw, req.headers, RESEND_WEBHOOK_SECRET)) {
+      return json(res, 400, { ok: false, error: "Invalid Resend signature." });
+    }
+    let event: any;
+    try {
+      event = JSON.parse(raw.toString("utf8"));
+    } catch {
+      return json(res, 400, { ok: false, error: "Invalid Resend event JSON." });
+    }
+    if (event?.type !== "email.received") return json(res, 200, { ok: true, ignored: true });
+    try {
+      const result = await forwardInboundEmail(event);
+      return json(res, 200, { ok: true, ...result });
+    } catch (err) {
+      console.error("Resend inbound forward failed:", err instanceof Error ? err.message : err);
+      return json(res, 502, { ok: false, error: "Inbound email could not be forwarded." });
+    }
   }
 
   if (path === "/api/stripe/webhook" && req.method === "POST") {

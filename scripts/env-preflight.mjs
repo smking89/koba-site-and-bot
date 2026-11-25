@@ -124,6 +124,22 @@ if (webhookSecret && !looksLike("STRIPE_WEBHOOK_SECRET", webhookSecret, STRIPE_W
 for (const [key, raw] of prices) {
   if (!looksLike(key, raw, STRIPE_PRICE)) add("fail", `${key} must be a recurring price ID (price_…), not a product ID`);
 }
+
+// ── Resend inbound aliases ────────────────────────────────────────────────
+const resendKey = env.map.get("RESEND_API_KEY") ?? "";
+const resendWebhook = env.map.get("RESEND_WEBHOOK_SECRET") ?? "";
+if (resendKey) {
+  add(EXISTS, "Resend API key is set");
+  if (!resendWebhook) add("note", "Set RESEND_WEBHOOK_SECRET and register the email.received webhook to enable alias forwarding");
+}
+if (resendWebhook) {
+  if (!looksLike("RESEND_WEBHOOK_SECRET", resendWebhook, STRIPE_WEBHOOK)) {
+    add("fail", "RESEND_WEBHOOK_SECRET must be the whsec_… signing secret");
+  } else {
+    add(EXISTS, "Resend inbound webhook secret is set");
+  }
+  if (!resendKey) add("warn", "RESEND_WEBHOOK_SECRET is set without RESEND_API_KEY; forwarding stays disabled");
+}
 if (stripeKey) {
   const available = (tier) => Boolean(env.map.get(`STRIPE_PRICE_${tier}`) || env.map.get(`STRIPE_PRICE_${tier}_ANNUAL`));
   for (const tier of ["PRO", "MAX"]) {
