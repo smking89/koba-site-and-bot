@@ -1279,6 +1279,15 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
     if (!p) throw new Error("Player not found");
     return p;
   };
+  // Id-only actions (respawn a saved group or build) bypass the playerId rewrite,
+  // so a moderator could otherwise trigger another player's records.
+  const requireOwnRecord = (ownerGamertag: string) => {
+    if (!session || session.role === "owner") return;
+    const me = session.playerId ? findPlayer(session.playerId) : null;
+    if (!me || me.gamertag.toLowerCase() !== String(ownerGamertag).toLowerCase()) {
+      throw new Error("Moderators can only respawn their own saved groups and builds.");
+    }
+  };
 
   try {
     switch (a.type) {
@@ -1649,6 +1658,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       case "entityRespawnNow": {
         const group = db.entities.respawnGroups.find((row) => row.id === a.groupId);
         if (!group) throw new Error("Respawn group not found");
+        requireOwnRecord(group.player);
         const groupOwner = db.players.find((player) => player.gamertag === group.player);
         if (groupOwner && liveSpawnCount(groupOwner.id) >= ENTITY_PLAYER_CAP) throw new Error(`${group.player} already has ${ENTITY_PLAYER_CAP} live spawned entities. Delete one first.`);
         group.lastRespawn = Date.now();
@@ -1752,6 +1762,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       case "entityBuildRespawn": {
         const build = db.entities.builds.find((row) => row.id === a.buildId);
         if (!build) throw new Error("Build not found");
+        requireOwnRecord(build.player);
         build.lastBuilt = Date.now();
         build.count += 1;
         entityCommand(buildCommand(build));
@@ -2212,15 +2223,43 @@ async function handleAction(a: Action, session?: Session | null): Promise<{ ok: 
 
 // ── entity presets ─────────────────────────────────────────────────────────
 
+/** Stable identity for a build; timestamps, counters and ids are deliberately ignored. */
+function buildFingerprint(build: any) {
+  // A node sign ignores entity type and nodes, so they must not split duplicates.
+  const sign = build.kind === "nodeSign";
+  return JSON.stringify([
+    build.kind,
+    String(build.player ?? "").toLowerCase(),
+    build.grid,
+    build.x,
+    build.y,
+    build.z,
+    sign ? "" : build.entityType,
+    sign ? [] : [...(Array.isArray(build.nodes) ? build.nodes : [])].map(String).sort(),
+    build.line1 ?? "",
+    build.line2 ?? "",
+    build.material ?? "",
+    Boolean(build.camouflage),
+  ]);
+}
+
 /** Groups, locations, builds and the Dial-a-Ride setup, portable between servers. */
 function entityPresetPayload() {
   const strip = ({ id: _id, ...rest }: any) => rest;
+  const seen = new Set<string>();
+  // Older imports could create duplicates; never hand them back out in a preset.
+  const builds = db.entities.builds.filter((build) => {
+    const fingerprint = buildFingerprint(build);
+    if (seen.has(fingerprint)) return false;
+    seen.add(fingerprint);
+    return true;
+  });
   return {
     version: 1,
     exportedAt: Date.now(),
     respawnGroups: db.entities.respawnGroups.map(strip),
     locations: db.entities.locations.map(strip),
-    builds: db.entities.builds.map(strip),
+    builds: builds.map(strip),
     fleet: db.entities.fleet,
   };
 }
@@ -2229,6 +2268,7 @@ function entityPresetPayload() {
 function importEntityPreset(payload: any) {
   const names = entityNames();
   const imported = { respawnGroups: 0, locations: 0, builds: 0, fleet: false };
+  const seenBuilds = new Set(db.entities.builds.map(buildFingerprint));
 
   for (const raw of Array.isArray(payload?.respawnGroups) ? payload.respawnGroups.slice(0, 30) : []) {
     const name = String(raw?.name ?? "").trim().slice(0, 48);
@@ -2276,10 +2316,12 @@ function importEntityPreset(payload: any) {
     if (!kind || !player) continue;
     const line1 = kind === "nodeSign" ? String(raw?.line1 ?? "").trim().slice(0, 60) : undefined;
     if (kind === "nodeSign" && !line1) continue;
-    const nodes = (Array.isArray(raw?.nodes) ? raw.nodes : [])
-      .map(String)
-      .filter((node) => (NODE_TYPES as readonly string[]).includes(node));
-    db.entities.builds.push({
+    const nodes = kind === "nodeSign"
+      ? []
+      : (Array.isArray(raw?.nodes) ? raw.nodes : [])
+          .map(String)
+          .filter((node) => (NODE_TYPES as readonly string[]).includes(node));
+    const build = {
       id: rid("bd"),
       kind,
       player,
@@ -2287,7 +2329,7 @@ function importEntityPreset(payload: any) {
       x: clampInt(raw?.x, -4000, 4000, 0),
       y: clampInt(raw?.y, 0, 500, 0),
       z: clampInt(raw?.z, -4000, 4000, 0),
-      entityType: optionIn(raw?.entityType, BOX_TYPES, "Ore Nodes"),
+      entityType: kind === "nodeSign" ? "" : optionIn(raw?.entityType, BOX_TYPES, "Ore Nodes"),
       nodes,
       ...(line1 ? { line1, line2: String(raw?.line2 ?? "").trim().slice(0, 60), material: optionIn(raw?.material, SIGN_MATERIALS, "Stone") } : {}),
       camouflage: Boolean(raw?.camouflage),
@@ -2296,7 +2338,11 @@ function importEntityPreset(payload: any) {
       intervalMin: clampInt(raw?.intervalMin, 5, 1440, 60),
       lastBuilt: Date.now(),
       count: 0,
-    });
+    };
+    const fingerprint = buildFingerprint(build);
+    if (seenBuilds.has(fingerprint)) continue;
+    seenBuilds.add(fingerprint);
+    db.entities.builds.push(build);
     imported.builds += 1;
   }
 

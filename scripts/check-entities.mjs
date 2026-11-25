@@ -89,6 +89,8 @@ expect(server.includes("/api/entities/export") && server.includes("/api/entities
 expect(server.includes("/api/entities/catalog-sync"), "catalog sync route is missing");
 expect(server.includes('callBridge("/v1/health"'), "bot status must include the bridge health check");
 expect(server.includes("MODERATOR_ENTITY_ACTIONS"), "moderator entity permissions are missing");
+expect(server.includes("requireOwnRecord(group.player)") && server.includes("requireOwnRecord(build.player)"), "moderators could respawn another player's group or build");
+expect(server.includes("buildFingerprint") && server.includes("seenBuilds"), "preset imports must dedupe builds");
 expect(server.includes("a.confirm !== true"), "build and teleport commands must require confirmation server-side");
 const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
 expect(html.includes("Local simulator") && bridgeHtml.includes("Bridge ready"), "entity page has no bridge status badge");
