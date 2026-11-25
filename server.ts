@@ -591,16 +591,86 @@ const STAFF_DISCORD_IDS = (process.env.STAFF_DISCORD_IDS || "")
   .split(",")
   .map((value) => value.trim())
   .filter((value) => value.length > 0 && value.length <= 32);
-function isStaff(session: any) {
+// Role-based staff: the signed-in Discord user must hold one of these roles in
+// the staff guild. Reading that needs the bot token, because OAuth here only
+// asks for `identify email` and Discord will not list roles without it.
+const STAFF_ROLE_IDS = (process.env.STAFF_ROLE_IDS || "")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
+const STAFF_GUILD_ID = String(process.env.STAFF_GUILD_ID || process.env.KOBABOT_GUILD_ID || "").trim();
+const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
+const DISCORD_API_BASE = String(process.env.DISCORD_API_BASE || "https://discord.com/api/v10").replace(/\/+$/, "");
+const STAFF_ROLE_TTL_MS = 5 * 60_000;
+const STAFF_ROLE_CACHE_MAX = 500;
+/** discordId -> roles in the staff guild, so a dashboard load is not a Discord call. */
+const staffRoleCache = new Map<string, { roles: string[]; at: number }>();
+/** A Discord outage must not turn every staff page load into another failed call. */
+const staffRoleFails = new Map<string, number>();
+
+/** Roles the caller holds in the staff guild; null when Discord could not be asked. */
+async function staffRoles(discordId: string): Promise<string[] | null> {
+  if (!STAFF_ROLE_IDS.length || !STAFF_GUILD_ID || !DISCORD_BOT_TOKEN) return null;
+  const key = `${STAFF_GUILD_ID}:${discordId}`;
+  const cached = staffRoleCache.get(key);
+  if (cached && Date.now() - cached.at < STAFF_ROLE_TTL_MS) return cached.roles;
+  const failedAt = staffRoleFails.get(key);
+  if (failedAt && Date.now() - failedAt < 30_000) return null;
+  const remember = (roles: string[]) => {
+    // Re-insert so the oldest entry is always the first key.
+    staffRoleCache.delete(key);
+    staffRoleCache.set(key, { roles, at: Date.now() });
+    while (staffRoleCache.size > STAFF_ROLE_CACHE_MAX) {
+      const oldest = staffRoleCache.keys().next().value;
+      if (oldest === undefined) break;
+      staffRoleCache.delete(oldest);
+    }
+    return roles;
+  };
+  try {
+    const res = await fetch(`${DISCORD_API_BASE}/guilds/${encodeURIComponent(STAFF_GUILD_ID)}/members/${encodeURIComponent(discordId)}`, {
+      headers: { authorization: `Bot ${DISCORD_BOT_TOKEN}` },
+      // A slow Discord must not hold a dashboard request open; fail back to
+      // the allowlists instead.
+      signal: AbortSignal.timeout(3000),
+    });
+    // 404 means "not in the staff guild", a real answer worth caching.
+    if (res.status === 404) return remember([]);
+    if (!res.ok) throw new Error(`Discord answered ${res.status}`);
+    const member: any = await res.json().catch(() => null);
+    staffRoleFails.delete(key);
+    return remember(Array.isArray(member?.roles) ? member.roles.map(String) : []);
+  } catch (err) {
+    // Fail back to the allowlists rather than locking staff out on a Discord
+    // blip, and back off for a moment instead of retrying on every request.
+    console.error("Discord staff role check failed:", err instanceof Error ? err.message : err);
+    staffRoleFails.delete(key);
+    staffRoleFails.set(key, Date.now());
+    while (staffRoleFails.size > STAFF_ROLE_CACHE_MAX) {
+      const oldest = staffRoleFails.keys().next().value;
+      if (oldest === undefined) break;
+      staffRoleFails.delete(oldest);
+    }
+    return null;
+  }
+}
+
+async function isStaff(session: any) {
   if (!session) return false;
   const email = String(session.email ?? accountForSession(session)?.email ?? "").trim().toLowerCase();
   if (email && LEADS_ADMIN_EMAILS.includes(email)) return true;
   const discordId = String(session.discordId ?? "");
-  return Boolean(discordId) && STAFF_DISCORD_IDS.includes(discordId);
+  if (!discordId) return false;
+  if (STAFF_DISCORD_IDS.includes(discordId)) return true;
+  const roles = await staffRoles(discordId);
+  return Boolean(roles?.some((role) => STAFF_ROLE_IDS.includes(role)));
 }
 
 const activeSubscription = (account: Account) =>
   Boolean(account.stripeSubscriptionId) && ["active", "trialing", "past_due"].includes(String(account.planStatus ?? ""));
+
+/** A chargeback revokes the plan until the dispute is won or the account pays again. */
+const planRevoked = (account: Account | null | undefined) => Boolean(account?.chargebackDisputes?.length);
 
 const BOT_API_SECRET = process.env.BOT_API_SECRET || "";
 // A block list larger than this is almost certainly a mistake; it also bounds
@@ -3254,6 +3324,21 @@ function logDispute(account: Account, dispute: any, event: any, status: "blocked
   });
 }
 
+/** The plan is revoked for as long as any dispute on the account is unresolved. */
+function revokePlanForChargeback(account: Account, dispute: any) {
+  const disputeId = String(dispute?.id ?? "").trim();
+  if (!disputeId) return;
+  const ids = new Set(account.chargebackDisputes ?? []);
+  ids.add(disputeId);
+  account.chargebackDisputes = [...ids].slice(-20);
+}
+
+function restorePlanAfterChargeback(account: Account, dispute: any) {
+  const disputeId = String(dispute?.id ?? "").trim();
+  if (!disputeId || !account.chargebackDisputes?.length) return;
+  account.chargebackDisputes = account.chargebackDisputes.filter((value) => value !== disputeId);
+}
+
 function releaseDisputeBlock(dispute: any) {
   const disputeId = String(dispute?.id ?? "").trim();
   if (!disputeId) return 0;
@@ -3300,26 +3385,40 @@ async function handleStripeEvent(event: any) {
     const disputeId = String(dispute?.id ?? "").trim();
     if (!disputeId) return;
     const type = String(event.type);
+    // Won and prevented mean the money is ours. A warning inquiry and a refund
+    // close without a chargeback, so they must lift a block too rather than
+    // leave a paying customer blocked on a `closed` event.
+    const resolvedInOurFavor = ["won", "prevented", "warning_closed", "charge_refunded"].includes(String(dispute?.status ?? ""));
+    // `updated` can carry the final status too when Stripe sends no `closed`.
     const fundsReturned =
       type === "charge.dispute.funds_reinstated" ||
-      (type === "charge.dispute.closed" && ["won", "prevented"].includes(String(dispute?.status ?? "")));
+      (["charge.dispute.closed", "charge.dispute.updated"].includes(type) && resolvedInOurFavor);
     if (fundsReturned) {
-      if (!releaseDisputeBlock(dispute)) return;
-      save();
-      // The release itself must not fail because Stripe is briefly unreachable.
       const released = await accountForDispute(dispute).catch(() => null);
+      if (released) restorePlanAfterChargeback(released, dispute);
+      if (!releaseDisputeBlock(dispute)) {
+        if (released) save();
+        return;
+      }
+      // The release itself must not fail because Stripe is briefly unreachable.
       if (released) logDispute(released, dispute, event, "released");
+      save();
       return;
     }
+    // A bank inquiry (`warning_*`) is not a chargeback: no money has moved, so
+    // it must not block the payer, revoke the plan or write a chargeback line.
+    // A `warning_closed` never reaches here: it is resolved above.
+    if (String(dispute?.status ?? "").startsWith("warning_")) return;
     // A closed-but-lost dispute still blocks: this also covers a `created`
     // webhook that never arrived.
-    if (!["charge.dispute.created", "charge.dispute.funds_withdrawn", "charge.dispute.closed"].includes(type)) return;
+    if (!["charge.dispute.created", "charge.dispute.updated", "charge.dispute.funds_withdrawn", "charge.dispute.closed"].includes(type)) return;
     const account = await accountForDispute(dispute);
     if (!account) {
       console.error(`No account matched dispute ${disputeId}; nothing was blocked.`);
       return;
     }
     blockDisputeTargets(account, dispute);
+    revokePlanForChargeback(account, dispute);
     logDispute(account, dispute, event, "blocked");
     save();
     return;
@@ -3353,6 +3452,12 @@ async function handleStripeEvent(event: any) {
       });
     }
     if (object.customer) account.stripeCustomerId = String(object.customer);
+    // Paying again is the recovery path: a fresh paid checkout lifts the
+    // chargeback hold without waiting for the dispute to close.
+    if (String(object.payment_status || "") === "paid" && planRevoked(account)) {
+      account.chargebackDisputes = [];
+      save();
+    }
     if (object.subscription) account.stripeSubscriptionId = String(object.subscription);
     if (object.subscription) {
       try {
@@ -4164,7 +4269,9 @@ const server = createServer(async (req, res) => {
     const current = sessionOf(req);
     return json(res, 200, {
       ok: true,
-      session: current ? { ...current, profile: profileFor(current) } : null,
+      // `revoked` lets the dashboard explain a chargeback hold even before the
+      // bridge answers, e.g. on an account that has not linked Discord yet.
+      session: current ? { ...current, revoked: planRevoked(accountForSession(current)), profile: profileFor(current) } : null,
       providers: { discord: providerReady("discord"), xbox: providerReady("xbox") },
       // Shown on the sign-in screen when a provider is not configured, so the
       // exact callback URL can be copied into the Discord or Entra app.
@@ -4480,7 +4587,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/owner/quotes" && (req.method === "GET" || req.method === "POST")) {
     const session = sessionOf(req);
     if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (!isStaff(session)) return json(res, 403, { ok: false, error: "Quote leads are restricted to KOBA staff." });
+    if (!(await isStaff(session))) return json(res, 403, { ok: false, error: "Quote leads are restricted to KOBA staff." });
     if (req.method === "GET") return json(res, 200, { ok: true, quotes: db.quotes.slice(0, 100), total: db.quotes.length });
     const body = await readBody(req);
     const id = String(body.id ?? "").trim();
@@ -4506,7 +4613,7 @@ const server = createServer(async (req, res) => {
         max: { month: checkoutOption("max", "month"), year: checkoutOption("max", "year") },
       };
       const addon = {
-        available: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account)),
+        available: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account) && !planRevoked(account)),
         // The game server half works without Discord; attaching the seat half needs a
         // linked Discord account, so the dashboard asks for one instead of blocking the sale.
         linkRequired: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account) && !account.discordId),
@@ -4523,7 +4630,8 @@ const server = createServer(async (req, res) => {
         checkoutOptions,
         portalAvailable: Boolean(stripeConfigured && account?.stripeCustomerId),
         subscriptionActive: Boolean(account && activeSubscription(account)),
-        accountPlan: account?.plan ?? "basic",
+        revoked: planRevoked(account),
+        accountPlan: planRevoked(account) ? "basic" : account?.plan ?? "basic",
       });
     } catch (err: any) {
       return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not load the plan." });
@@ -4534,6 +4642,9 @@ const server = createServer(async (req, res) => {
     const session = sessionOf(req);
     const account = accountForSession(session);
     if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (planRevoked(account)) {
+      return json(res, 403, { ok: false, code: "plan_revoked", error: "Access is on Basic after a chargeback. Solve the dispute or buy a plan to start a trial." });
+    }
     if (!account.discordId) return json(res, 400, { ok: false, code: "discord_required", error: "Link Discord first so KOBAbot can verify who owns this server." });
     if (!session.guildId) return json(res, 400, { ok: false, error: "Connect the Discord server first." });
     const body = await readBody(req);
@@ -4667,6 +4778,9 @@ const server = createServer(async (req, res) => {
     const session = sessionOf(req);
     const account = accountForSession(session);
     if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (planRevoked(account)) {
+      return json(res, 403, { ok: false, code: "plan_revoked", error: "Extra servers cannot be changed while a chargeback is open. Contact business@koba.games." });
+    }
     if (!stripeReady) {
       return json(res, 501, {
         ok: false,
@@ -4880,6 +4994,9 @@ const server = createServer(async (req, res) => {
     const session = sessionOf(req);
     const account = accountForSession(session);
     if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (planRevoked(account)) {
+      return json(res, 403, { ok: false, code: "plan_revoked", error: "Extra servers cannot be changed while a chargeback is open. Contact business@koba.games." });
+    }
     if (!stripeReady) return json(res, 501, { ok: false, code: "addon_unavailable", error: "Extra servers are not sold on this site yet." });
     const subscriptionId = account.stripeSubscriptionId;
     if (!subscriptionId || !activeSubscription(account)) {
@@ -4939,6 +5056,9 @@ const server = createServer(async (req, res) => {
     const session = sessionOf(req);
     const account = accountForSession(session);
     if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (planRevoked(account)) {
+      return json(res, 403, { ok: false, code: "plan_revoked", error: "Seats stay on Basic while a chargeback is open. Contact business@koba.games." });
+    }
     if (!account.discordId) return json(res, 409, { ok: false, code: "discord_required", error: "Link your Discord account before moving seats." });
     const body = await readBody(req);
     const action = String(body.action ?? "").trim();
@@ -5003,7 +5123,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/owner/blacklist" && (req.method === "GET" || req.method === "POST")) {
     const session = sessionOf(req);
     if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (!isStaff(session)) return json(res, 403, { ok: false, error: "The blacklist is restricted to KOBA staff." });
+    if (!(await isStaff(session))) return json(res, 403, { ok: false, error: "The blacklist is restricted to KOBA staff." });
     if (req.method === "POST") {
       const body = await readBody(req);
       const kind = body.kind === "guild" || body.kind === "user" ? body.kind : null;
@@ -5013,10 +5133,15 @@ const server = createServer(async (req, res) => {
       const list = kind === "guild" ? db.blacklist.guilds : db.blacklist.users;
       const index = list.findIndex((entry) => entry.id === id);
       if (body.blocked === false) {
-        if (index >= 0) {
-          list.splice(index, 1);
-          save();
+        if (index >= 0) list.splice(index, 1);
+        // Staff overruling a chargeback unblocks the account, so the plan hold
+        // must lift with it; otherwise the bot would be back while KOBAbot
+        // still saw Basic.
+        if (kind === "user") {
+          const account = db.accounts.find((entry) => entry.discordId === id);
+          if (account && planRevoked(account)) account.chargebackDisputes = [];
         }
+        save();
       } else if (index < 0) {
         if (list.length >= BLACKLIST_MAX) return json(res, 409, { ok: false, error: "The blacklist is full. Remove an entry first." });
         list.unshift({ id, reason: String(body.reason ?? "").trim().slice(0, 200), at: Date.now(), by: session.email ?? session.name, source: "staff" });
@@ -5074,17 +5199,20 @@ const server = createServer(async (req, res) => {
       account.unlinkedGuildIds = (account.unlinkedGuildIds ?? []).filter((id) => id !== guildId);
       save();
     }
-    // A missed renewal webhook must not leave a paid account active forever.
+    // A missed renewal webhook must not leave a paid account active forever,
+    // and an unresolved chargeback revokes the plan regardless of Stripe.
+    const revoked = planRevoked(account);
     const planExpired = Boolean(account.planExpiresAt && account.planExpiresAt <= Date.now());
-    const plan = planExpired ? "basic" : account.plan ?? "basic";
+    const plan = planExpired || revoked ? "basic" : account.plan ?? "basic";
     return json(res, 200, {
       ok: true,
       linked: true,
       auto,
       plan,
-      trial: !planExpired && Boolean(account.planTrial),
-      planStatus: planExpired ? "expired" : account.planStatus ?? null,
-      planExpiresAt: planExpired ? null : account.planExpiresAt ?? null,
+      revoked,
+      trial: !planExpired && !revoked && Boolean(account.planTrial),
+      planStatus: revoked ? "revoked" : planExpired ? "expired" : account.planStatus ?? null,
+      planExpiresAt: planExpired || revoked ? null : account.planExpiresAt ?? null,
       extraServers: plan === "basic" ? 0 : Math.max(0, Number(account.extraServers) || 0),
       // KOBAbot turns each extra server into a Discord-server seat for this account.
       ownerDiscordId: account.discordId ?? null,

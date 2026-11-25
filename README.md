@@ -141,8 +141,9 @@ three minutes. It returns `{ ok, guilds, users }`, each an array of Discord IDs,
 and nothing else: reasons and staff emails stay on the dashboard. On the next
 pass the bot refuses commands from those users and leaves those servers. Staff
 manage the list with `GET`/`POST /api/owner/blacklist` (the staff allowlists:
-`LEADS_ADMIN_EMAILS`/`OWNER_EMAILS`, or `STAFF_DISCORD_IDS` so a Discord-only
-sign-in works) and a body of `{ kind: "guild" | "user", id, blocked, reason }`;
+`LEADS_ADMIN_EMAILS`/`OWNER_EMAILS`, a role in `STAFF_ROLE_IDS` inside
+`STAFF_GUILD_ID` read with `DISCORD_BOT_TOKEN`, or `STAFF_DISCORD_IDS` so a
+Discord-only sign-in works) and a body of `{ kind: "guild" | "user", id, blocked, reason }`;
 `blocked: false` removes the entry. An unset `BOT_API_SECRET` answers 503 and a
 wrong secret 401, so a misconfigured host never looks like an empty blacklist.
 
@@ -157,6 +158,13 @@ into a staff block, which survives a won dispute; a failed Stripe charge lookup
 answers 5xx so Stripe retries instead of the dispute being dropped. Each dispute
 also writes a `dispute` line to the account's billing log (amount, currency and
 `blocked`/`released`), so a chargeback is visible there without opening Stripe.
+While a dispute is open the plan is revoked: `/api/internal/guild-plan` answers
+`plan: "basic", revoked: true`, so KOBAbot drops the account to Basic even if
+Stripe still calls the subscription active. Winning the dispute or a fresh paid
+checkout clears the hold; extra-server and seat changes are refused until then.
+Bank inquiries (`warning_needs_response`, `warning_under_review`) are not
+chargebacks — no funds have moved — so they block nothing; `warning_closed`
+resolves without a block.
 
 ```sh
 npm run billing:check   # fake Stripe API: Checkout Session, webhook, plan sync, cancellation

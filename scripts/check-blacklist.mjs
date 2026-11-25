@@ -133,12 +133,12 @@ const blacklist = async (cookie) => {
   return res.data;
 };
 
-const disputeEvent = (type, status) => ({
-  id: `evt_${type.replace(/\W/g, "_")}_${status ?? "open"}`,
+const disputeEvent = (type, status, disputeId = DISPUTE) => ({
+  id: `evt_${type.replace(/\W/g, "_")}_${status ?? "open"}_${disputeId}`,
   type,
   data: {
     object: {
-      id: DISPUTE,
+      id: disputeId,
       object: "dispute",
       charge: "ch_chargeback_test",
       amount: 1799,
@@ -275,6 +275,10 @@ try {
   const botAfterDispute = await call("/api/internal/blacklist", { auth: BOT_SECRET });
   check("bot receives both chargeback ids", JSON.stringify(botAfterDispute.data.guilds) === JSON.stringify([GUILD]) && JSON.stringify(botAfterDispute.data.users) === JSON.stringify([USER]), JSON.stringify(botAfterDispute.data));
 
+  const guildPlanPath = `/api/internal/guild-plan/${GUILD}?owner=${USER}`;
+  const planWhileRevoked = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("a chargeback revokes the plan", planWhileRevoked.data.plan === "basic" && planWhileRevoked.data.revoked === true && planWhileRevoked.data.planStatus === "revoked" && planWhileRevoked.data.extraServers === 0, JSON.stringify(planWhileRevoked.data));
+
   const changesAfterDispute = await call("/api/plan/changes", { cookie: staffSession });
   const blockedLine = changesAfterDispute.data.changes?.find((entry) => entry.sourceId === `dispute:${DISPUTE}:blocked`);
   check("the chargeback is in the billing log", blockedLine?.op === "dispute" && blockedLine?.status === "blocked" && blockedLine?.amountDue === 1799 && blockedLine?.currency === "usd", JSON.stringify(blockedLine));
@@ -301,6 +305,8 @@ try {
   const won = await blacklist(staffSession);
   check("a won dispute lifts the chargeback block", !won.guilds?.some((entry) => entry.id === GUILD) && !won.users?.some((entry) => entry.id === USER), JSON.stringify(won));
   check("a won dispute leaves the staff block alone", won.guilds?.some((entry) => entry.id === STAFF_GUILD && entry.source === "staff"), JSON.stringify(won.guilds));
+  const planAfterWon = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("a won dispute restores the plan", planAfterWon.data.plan === "pro" && planAfterWon.data.revoked === false, JSON.stringify(planAfterWon.data));
   const wonChanges = await call("/api/plan/changes", { cookie: staffSession });
   const releasedLine = wonChanges.data.changes?.find((entry) => entry.sourceId === `dispute:${DISPUTE}:released`);
   check("the release is in the billing log", releasedLine?.op === "dispute" && releasedLine?.status === "released", JSON.stringify(releasedLine));
@@ -317,9 +323,50 @@ try {
   });
   const adopted = takenOver.data.guilds?.find((entry) => entry.id === GUILD);
   check("staff can take over a chargeback block", adopted?.source === "staff" && adopted?.by === STAFF && adopted?.reason === "Also banned by staff", JSON.stringify(adopted));
+  const revokedAgain = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("a second dispute revokes the plan again", revokedAgain.data.revoked === true && revokedAgain.data.plan === "basic", JSON.stringify(revokedAgain.data));
+
+  // Paying again is the other recovery path, without waiting for Stripe.
+  await deliver({
+    id: "evt_blacklist_repay",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_blacklist_repay",
+        client_reference_id: accountId,
+        customer: CUSTOMER,
+        payment_status: "paid",
+        amount_total: 1799,
+        currency: "usd",
+        created: Math.floor(Date.now() / 1000),
+        metadata: { tier: "pro", interval: "month" },
+      },
+    },
+  });
+  const planAfterRepay = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("paying again restores the plan", planAfterRepay.data.revoked === false && planAfterRepay.data.plan === "pro", JSON.stringify(planAfterRepay.data));
   await deliver(disputeEvent("charge.dispute.closed", "won"));
   const afterWonAdopted = await blacklist(staffSession);
   check("a won dispute leaves the adopted staff block in place", afterWonAdopted.guilds?.some((entry) => entry.id === GUILD && entry.source === "staff"), JSON.stringify(afterWonAdopted.guilds));
+
+  // A staff unblock has to outrank the automation in both places: the list and
+  // the plan hold, or the bot would be back while KOBAbot still saw Basic.
+  await deliver(disputeEvent("charge.dispute.created", "needs_response", "dp_chargeback_staff_override"));
+  const revokedForOverride = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("a third dispute revokes the plan", revokedForOverride.data.revoked === true, JSON.stringify(revokedForOverride.data));
+  await call("/api/owner/blacklist", { method: "POST", cookie: staffSession, body: { kind: "user", id: USER, blocked: false } });
+  const afterStaffOverride = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("a staff unblock lifts the plan hold", afterStaffOverride.data.revoked === false && afterStaffOverride.data.plan === "pro", JSON.stringify(afterStaffOverride.data));
+
+  // A bank inquiry (warning_*) is not a chargeback: no money moved, so nothing
+  // is blocked, revoked or logged as one.
+  await deliver(disputeEvent("charge.dispute.created", "warning_needs_response", "dp_warning_inquiry"));
+  const afterWarning = await blacklist(staffSession);
+  check("a warning inquiry does not block", !afterWarning.users?.some((entry) => entry.id === USER), JSON.stringify(afterWarning.users));
+  const planAfterWarning = await call(guildPlanPath, { auth: BOT_SECRET });
+  check("a warning inquiry does not revoke the plan", planAfterWarning.data.revoked === false, JSON.stringify(planAfterWarning.data));
+  const warningLines = (await call("/api/plan/changes", { cookie: staffSession })).data.changes?.filter((entry) => entry.sourceId === "dispute:dp_warning_inquiry:blocked") ?? [];
+  check("a warning inquiry is not logged as a chargeback", warningLines.length === 0, `lines=${warningLines.length}`);
 
   for (const id of [GUILD, STAFF_GUILD]) {
     await call("/api/owner/blacklist", { method: "POST", cookie: staffSession, body: { kind: "guild", id, blocked: false } });

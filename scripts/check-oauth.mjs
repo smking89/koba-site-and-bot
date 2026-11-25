@@ -81,6 +81,15 @@ const provider = createServer(async (req, res) => {
     }
     return;
   }
+  // Role-based staff: the dashboard asks Discord for the caller's roles in the
+  // staff guild with the bot token.
+  if (url.pathname.startsWith("/api/v10/guilds/")) {
+    expect(req.headers.authorization === "Bot bot-check", `staff role lookup used ${req.headers.authorization}`);
+    expect(url.pathname === "/api/v10/guilds/guild-check-1/members/discord-check-1", `staff role lookup hit ${url.pathname}`);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ roles: ["role-check-1"] }));
+    return;
+  }
   res.writeHead(404, { "content-type": "application/json" });
   res.end(JSON.stringify({ error: "not found" }));
 });
@@ -142,9 +151,13 @@ try {
     XBOX_OAUTH_AUTHORIZE_URL: `http://127.0.0.1:${providerPort}/xbox/authorize`,
     XBOX_OAUTH_TOKEN_URL: `http://127.0.0.1:${providerPort}/xbox/token`,
     XBOX_OAUTH_PROFILE_URL: `http://127.0.0.1:${providerPort}/xbox/profile`,
-    // A Discord-only sign-in has no email; this is the allowlist that lets it
-    // reach staff cards.
-    STAFF_DISCORD_IDS: "discord-check-1",
+    // A Discord-only sign-in has no email; a discord role in the staff guild is
+    // what lets it reach staff cards. STAFF_DISCORD_IDS is deliberately unset so
+    // this only passes through the role lookup.
+    STAFF_ROLE_IDS: "role-check-1",
+    STAFF_GUILD_ID: "guild-check-1",
+    DISCORD_BOT_TOKEN: "bot-check",
+    DISCORD_API_BASE: `http://127.0.0.1:${providerPort}/api/v10`,
   };
   start(process.execPath, ["--experimental-strip-types", "server.ts"], { cwd: temp, env });
   await waitFor(`${appBase}/api/health`);
@@ -154,9 +167,9 @@ try {
   expect(discord.session.role === "owner", `discord business sign-in got role ${discord.session.role}`);
 
   const staffRead = await fetch(`${appBase}/api/owner/blacklist`, { headers: { cookie: discord.sessionCookie } });
-  expect(staffRead.status === 200, `Discord-only staff could not read the blacklist: ${staffRead.status}`);
+  expect(staffRead.status === 200, `staff with the Discord role could not read the blacklist: ${staffRead.status}`);
   const staffBody = await staffRead.json();
-  expect(staffBody.ok === true && Array.isArray(staffBody.guilds), `Discord-only staff got a bad blacklist body: ${JSON.stringify(staffBody)}`);
+  expect(staffBody.ok === true && Array.isArray(staffBody.guilds), `role-based staff got a bad blacklist body: ${JSON.stringify(staffBody)}`);
 
   const xbox = await oauth("xbox");
   expect(xbox.session.xboxId === "xbox-check-1", `xbox session lost the provider id: ${JSON.stringify(xbox.session)}`);

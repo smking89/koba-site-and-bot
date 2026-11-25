@@ -62,7 +62,7 @@ export function render(state, ctx) {
   </section>
   <section class="card" data-plan-card>
     <div class="card-head">
-      <div><h3>Plan &amp; trial</h3><p>Start your 2-month Pro or Max trial from here — no card required.</p></div>
+      <div><h3>Plan &amp; trial</h3><p data-plan-sub>Start your 2-month Pro or Max trial from here — no card required.</p></div>
       <span class="tag" data-plan-badge>checking</span>
     </div>
     <div data-plan-body><p class="hint">Loading plan status…</p></div>
@@ -476,9 +476,24 @@ export function mount(root, ctx) {
     const disconnectButton = guild
       ? `<button class="btn btn--sm btn--ghost" type="button" data-disconnect-guild>Disconnect server</button>`
       : "";
+    // The card subtitle promises a trial; a revoked account is not eligible.
+    const markRevoked = () => {
+      planBadge.textContent = "revoked";
+      planBadge.className = "tag";
+      const sub = planBody.closest(".card")?.querySelector("[data-plan-sub]");
+      if (sub) sub.textContent = "On Basic while a chargeback is open — access returns once it is resolved.";
+    };
+    const revokedNote = `<div class="note note--warn" style="margin-top:10px"><span>${icon("bolt")}</span><div><strong>Plan revoked after a chargeback</strong><p class="hint" style="margin-top:4px">KOBAbot treats this account as Basic. Access returns when the dispute is won, or straight away if you pay for a plan again. Questions: <a href="mailto:business@koba.games">business@koba.games</a>.</p></div></div>`;
     if (!guild) {
       planBadge.textContent = "waiting for server";
       planBody.innerHTML = `<div class="note"><span>${icon("discord")}</span><div><strong>Connect your Discord server to start a trial</strong><p class="hint" style="margin-top:4px">KOBAbot must be in the server, and you must be its owner or have Manage Server. The trial gives you Pro or Max access for 60 days on one Discord server and one game server.</p></div></div>`;
+      return;
+    }
+    // The hold is visible before any Discord link or bridge answer, because the
+    // reason matters more here than the next step.
+    if (ctx.session?.revoked) {
+      markRevoked();
+      planBody.innerHTML = `${revokedNote}<div class="row row--wrap" style="margin-top:10px;gap:8px">${disconnectButton}</div>`;
       return;
     }
     if (!ctx.session?.discordId) {
@@ -733,6 +748,13 @@ export function mount(root, ctx) {
         }
         planBody.appendChild(line);
       }
+      return;
+    }
+    // A chargeback revokes the plan, so do not offer a free trial to an account
+    // that disputed a payment; only the paid route restores access.
+    if (result.revoked) {
+      markRevoked();
+      planBody.innerHTML = `${summary}${revokedNote}`;
       return;
     }
     const choices = ["pro", "max"].map((tier) => {

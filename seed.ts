@@ -546,6 +546,12 @@ export type Account = {
   planStatus?: "active" | "trialing" | "past_due" | "canceled" | "unpaid" | "incomplete" | "incomplete_expired" | "paused";
   planExpiresAt?: number | null;
   planTrial?: boolean;
+  /**
+   * Dispute ids that currently revoke the plan. Non-empty means the account is
+   * treated as Basic by KOBAbot, even while Stripe still calls the subscription
+   * active; a won dispute or a fresh payment removes its id.
+   */
+  chargebackDisputes?: string[];
   extraServers?: number;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
