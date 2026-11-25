@@ -460,8 +460,46 @@ cp kobabot/.env.example kobabot/.env
 npm run kobabot:install      # already done here
 npm run kobabot:migrate      # creates kobabot/data/kobabot.db
 npm run kobabot:deploy       # register slash commands (DEV_GUILD_ID = instant)
-npm run kobabot              # start the bot
+npm run kobabot              # start the bot in the foreground
 ```
+
+In production run it as a systemd user service instead of pm2:
+
+```sh
+pm2 delete kobabot && pm2 save      # stop the old pm2 copy first
+./scripts/install-kobabot-service.sh
+systemctl --user status kobabot.service
+journalctl --user -u kobabot.service -f
+```
+
+The installer writes `~/.config/systemd/user/kobabot.service` with
+`WorkingDirectory` set to the bot checkout, reads its `.env`, restarts on failure,
+and enables lingering so it starts at boot. On another host, point it at the bot
+directory: `KOBABOT_DIR=/home/haygnky/kobabot ./scripts/install-kobabot-service.sh`.
+
+Health check (reads the bot `.env` and never prints the token):
+
+```sh
+npm run bot:health                                  # kobabot/.env
+npm run bot:health -- --env /home/haygnky/kobabot/.env
+npm run bot:health -- --json --require-bridge       # fail when the bridge is down
+```
+
+The bridge exposes `GET /v1/health` (bearer secret) with bot tag, guild count,
+gateway ping, uptime and plugin-catalog availability; the dashboard includes the
+same object in `GET /api/bot/status` as `health`.
+
+For a live deployment, after the Plesk cutover:
+
+```sh
+npm run smoke:live                       # https://koba.games
+npm run smoke:live -- --url https://koba.games
+KOBA_SMOKE_EMAIL=owner@example.com KOBA_SMOKE_PASSWORD=… npm run smoke:live
+```
+
+It checks `/api/health`, the landing page, `/app`, the public tools, 404s, signed-out
+`401`s and, when credentials are set, sign-in, the session cookie and `/api/state`.
+A site still serving static hosting fails with a clear pointer at `/api/health`.
 
 Requires Node 22+ (it uses `node:sqlite`). Verified on Node 22.23.5: structure check
 passes (63 commands, 111 top-level entries, 56 components, 58 panels) and the runtime

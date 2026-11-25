@@ -87,6 +87,7 @@ expect(server.includes("entitySpawnedDelete") && server.includes("case \"entityC
 expect(server.includes("ENTITY_PLAYER_CAP"), "per-player spawn cap is missing");
 expect(server.includes("/api/entities/export") && server.includes("/api/entities/import"), "preset routes are missing");
 expect(server.includes("/api/entities/catalog-sync"), "catalog sync route is missing");
+expect(server.includes('callBridge("/v1/health"'), "bot status must include the bridge health check");
 expect(server.includes("MODERATOR_ENTITY_ACTIONS"), "moderator entity permissions are missing");
 expect(server.includes("a.confirm !== true"), "build and teleport commands must require confirmation server-side");
 const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
@@ -99,6 +100,7 @@ if (existsSync(botFile)) {
   expect(bot.includes("area === 'console'"), "KOBABot bridge has no console route");
   expect(bot.includes("SITE_CONSOLE_PREFIXES"), "bridge console route is not allowlisted");
   expect(bot.includes("entity-catalog"), "bridge has no plugin catalog route");
+  expect(bot.includes("kind === 'health'"), "bridge has no health route");
   for (const prefix of ["spawnentity ", "build.bridge ", "nodesign ", "teleport ", "entity.delete "]) {
     expect(bot.includes(prefix), `bridge allowlist is missing ${prefix.trim()}`);
   }

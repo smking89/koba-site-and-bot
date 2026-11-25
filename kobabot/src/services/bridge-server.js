@@ -163,6 +163,23 @@ async function route({ method, parts, body, query }) {
   const [v, kind, guildId, area, itemId, action] = parts;
   if (v !== 'v1') return null;
 
+  // Unauthenticated callers still need the shared secret to reach this route;
+  // the bridge checks the bearer token before routing.
+  if (kind === 'health' && method === 'GET') {
+    const client = runtime.client;
+    return {
+      status: client?.isReady?.() ? 'ok' : 'starting',
+      discordReady: Boolean(client?.isReady?.()),
+      botTag: client?.user?.tag ?? null,
+      botId: client?.user?.id ?? null,
+      guilds: client?.guilds?.cache?.size ?? 0,
+      ping: Number.isFinite(client?.ws?.ping) ? client.ws.ping : null,
+      uptimeSec: Math.round(process.uptime()),
+      memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+      catalog: existsSync(process.env.KOBA_ENTITY_CATALOG || fileURLToPath(new URL('../../data/entity-catalog.json', import.meta.url))),
+    };
+  }
+
   if (kind === 'link-codes') {
     if (method === 'POST' && !guildId) {
       const accountId = String(body.accountId || '');

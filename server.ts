@@ -3458,6 +3458,11 @@ const server = createServer(async (req, res) => {
       status.error = "BRIDGE_SECRET is not set in the dashboard environment.";
     } else {
       try {
+        try {
+          status.health = await callBridge("/v1/health", { timeout: 4000 });
+        } catch (healthError: any) {
+          status.healthError = healthError?.message ?? "Health check failed";
+        }
         if (guild && SNOWFLAKE.test(guild)) status.guild = await callBridge(`/v1/guilds/${guild}`, { timeout: 4000 });
         else await callBridge("/v1/players/koba", { timeout: 4000 });
         status.online = true;

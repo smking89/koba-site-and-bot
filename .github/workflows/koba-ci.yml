@@ -14,7 +14,7 @@ jobs:
           node-version: 22
       - name: Syntax-check dashboard modules
         run: |
-          for file in public/js/feed.js public/js/views/entities.js public/js/views/overview.js public/js/views/server.js; do
+          for file in public/js/feed.js public/js/views/entities.js public/js/views/overview.js public/js/views/server.js scripts/bot-health.mjs scripts/smoke-live.mjs; do
             node --check "$file"
           done
       - name: Landing plan copy
@@ -37,6 +37,8 @@ jobs:
         run: npm --prefix kobabot ci --no-audit --no-fund
       - name: KOBAbot structure check
         run: npm --prefix kobabot run check
+      - name: KOBAbot bridge syntax
+        run: node --check kobabot/src/services/bridge-server.js
       - name: KOBAbot runtime smoke
         run: npm --prefix kobabot run smoke
 
