@@ -395,7 +395,7 @@ Old uploads are pruned automatically: unreferenced files are removed at startup 
 The Business dashboard's **Entity Tools** page spawns entities, schedules respawn groups, saves locations and runs the Bridge, House, Apache, Node Sign and Colosseum builders. Every control shows the exact RCON command before it can be sent, and builders, teleports and spawns require the confirmation checkbox; the server rejects those actions without `confirm: true`.
 
 - **Routing** — manual actions and the auto-respawn scheduler send through KOBABot's `/v1/guilds/:id/console` bridge, which accepts only `spawnentity`, `build.*`, `nodesign`, `teleport` and `entity.delete` lines. Without `BRIDGE_SECRET` or a connected Discord server the commands stay in the local RCON log, and the page shows **Local simulator**. Scheduled respawns save their timers before delivery, so a restart does not fire the same group twice.
-- **Ownership** — each spawn records a tracked `entityId`, its owner, who ran it and whether it is live or removed. **Delete** on a recent spawn and **Delete spawned** (optionally for one player) send `entity.delete "<id>"` and mark the row removed. A player can hold 12 live spawned entities at once; further spawns and auto-respawns are refused until one is deleted.
+- **Ownership** — each spawn records a tracked `entityId`, its owner, who ran it and whether it is live or removed. **Delete** on a recent spawn and **Delete spawned** (optionally for one player) send `entity.delete "<id>"`; the row is marked removed only after the bridge confirms delivery. In Local simulator (no bridge or no connected server) it is removed immediately, matching the RCON log. Once a bridge is configured, a failed delivery reports an error and keeps the row live, so an entity that still exists in game is never silently forgotten and the delete can be retried. Rows are reserved before the awaited delivery, so a second click, another tab or an overlapping cleanup cannot queue the same `entity.delete` twice. If a cleanup is only partly delivered, the accepted rows are marked removed, the rest stay live, and the message reports the split. A player can hold 12 live spawned entities at once; further spawns and auto-respawns are refused until one is deleted.
 - **Moderators** — a linked player whose console account has in-game admin (`auth` 2 or higher) gets the Entity Tools page and may spawn, build, warp, save locations and respawn their own saved groups and builds. Another player's records, deleting, scheduling, presets, catalog sync and settings stay owner-only.
 - **Presets** — **Export preset** downloads respawn groups, locations, builds and the Dial-a-Ride setup as JSON; **Import preset** merges one back, skipping unknown entity names, existing names and byte-for-byte duplicate builds (including duplicates inside the file), and keeping imported builds dormant.
 - **Live catalog** — KOBAbot reads the server plugin's entity list from `kobabot/data/entity-catalog.json` (or `KOBA_ENTITY_CATALOG`) at `GET /v1/guilds/:id/entity-catalog`. **Sync catalog** on the page stores it as the active list; without it the bundled catalog is used and the badge says `bundled`.
@@ -430,6 +430,21 @@ BOT_API_SECRET=...
 # dashboard and bot: required for the demo bot's heartbeat
 BOT_HEARTBEAT_SECRET=...
 ```
+
+Set or rotate these interactively — secrets are masked, keys are replaced in place with mode 600 (including `export KEY=` lines, collapsing duplicate definitions), and blank input keeps the current value:
+
+```sh
+npm run env:setup      # Stripe key, webhook secret and price IDs, Xbox pair, Discord token
+npm run env:check      # validate .env and kobabot/.env without printing values
+npm run env:check -- --strict
+```
+
+`env:check` catches a Stripe secret without its webhook secret or `price_…` IDs,
+product IDs pasted into price fields, half an OAuth pair, `BRIDGE_SECRET` or
+`BOT_API_SECRET` that differ between `.env` and `kobabot/.env`, duplicate keys,
+placeholder values and world-readable env files. It notes `SAFE_BROWSING_API_KEY`
+because no code reads it yet. Without a `.env` it warns and passes, since the
+dashboard can run on demo defaults.
 
 What is wired today:
 
@@ -544,6 +559,7 @@ event.
 npm run killfeed:check   # authenticated save, read-back and test-kill route
 npm run identity:check   # two console links + dashboard trial activation
 npm run plan:check       # landing copy vs plans.js
+npm run flows:check      # delete delivery, cleanup, preset dedupe and permissions
 ```
 
 `killfeed:check` starts the mock bridge and a throwaway dashboard, registers a
@@ -551,6 +567,13 @@ Business account, saves a template through the authenticated bridge passthrough,
 reads it back and sends a test kill. It never touches `data/db.json`.
 `identity:check` uses a temp database and verifies the Xbox + PlayStation session
 shape plus `POST /api/plan/trial` against a mock bridge.
+`flows:check` boots a throwaway dashboard and fake bridge and drives the real
+`/api/action` routes as an owner and a player. It asserts that a delete only marks
+the row removed after the bridge accepted `entity.delete`, a failed delivery
+leaves the row live and reports the error, cleanup sends only `entity.delete` for
+live rows, presets import once and round-trip without duplicates, and player
+writes are refused. `.github/workflows/koba-ci.yml` runs it together with the env
+preflight on every push and pull request.
 
 ## What's inside
 

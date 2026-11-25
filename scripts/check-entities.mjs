@@ -92,6 +92,14 @@ expect(server.includes("MODERATOR_ENTITY_ACTIONS"), "moderator entity permission
 expect(server.includes("requireOwnRecord(group.player)") && server.includes("requireOwnRecord(build.player)"), "moderators could respawn another player's group or build");
 expect(server.includes("buildFingerprint") && server.includes("seenBuilds"), "preset imports must dedupe builds");
 expect(server.includes("a.confirm !== true"), "build and teleport commands must require confirmation server-side");
+expect(server.includes("pendingSpawnRemovals.push({ row, command })"), "deletes must wait for bridge delivery before the row is hidden");
+expect((server.match(/spawnRemovalsInFlight\.add\(row\.id\)/g) ?? []).length >= 2, "single deletes and cleanup must reserve rows before delivery");
+expect(!/case "entitySpawnedDelete"[\s\S]{0,500}row\.status = "removed"/.test(server), "a delete must not mark the row removed before delivery");
+expect(server.includes("Delete not delivered") && server.includes("still tracked as live"), "failed deletes must report that the entity stayed live");
+expect(server.includes('mode: "local"') && server.includes('dispatch.mode === "local"'), "local simulator deletes must not be treated as delivery failures");
+expect(server.includes("spawnRemovalsInFlight") && server.includes("already in progress"), "deletes must reserve rows before awaiting delivery");
+expect(server.includes("deletes delivered;") && server.includes("still tracked as live"), "partial delivery must report the delivered split");
+expect(source.includes("result.ok === false") && source.includes("ctx.refresh()"), "cleanup must refresh and re-enable itself after a failed delivery");
 const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
 expect(html.includes("Local simulator") && bridgeHtml.includes("Bridge ready"), "entity page has no bridge status badge");
 

@@ -580,13 +580,20 @@ export function mount(root, ctx) {
     ctx.action("entitySpawnedDelete", { spawnId: id });
   }, "spawnDelete");
 
-  root.querySelector("[data-cleanup]")?.addEventListener("click", (event) => {
+  root.querySelector("[data-cleanup]")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     const playerId = root.querySelector("[data-cleanup-player]")?.value ?? "";
     const label = playerId ? playerName(playerId) : "every player";
     if (!window.confirm(`Send entity.delete for live spawned entities belonging to ${label}?`)) return;
     button.disabled = true;
-    ctx.action("entityCleanup", { playerId });
+    try {
+      const result = await ctx.action("entityCleanup", { playerId });
+      // A partial or failed delivery leaves rows live; refresh so the table
+      // matches what the bridge actually accepted.
+      if (result && result.ok === false) await ctx.refresh();
+    } finally {
+      button.disabled = false;
+    }
   });
 
   clickAll("[data-location-warp]", (id, button) => {

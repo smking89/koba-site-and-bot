@@ -23,6 +23,19 @@ jobs:
         run: npm run feed:check
       - name: Entity tools wiring
         run: npm run entities:check
+      - name: Env preflight
+        run: npm run env:check
+
+  flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Entity flow test
+        run: npm run flows:check
 
   bot:
     runs-on: ubuntu-latest

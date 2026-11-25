@@ -906,6 +906,14 @@ function rid(prefix: string) {
 // Entity Tools commands collected while an action runs; the wrapper dispatches
 // them to KOBABot's bridge after the action succeeds.
 let pendingEntityCommands: string[] = [];
+// Delete requests wait for a confirmed bridge delivery. A failed delete must not
+// mark a still-live entity as removed, or the dashboard loses track of it.
+type SpawnRow = DB["entities"]["spawned"][number];
+type PendingRemoval = { row: SpawnRow; command: string };
+let pendingSpawnRemovals: PendingRemoval[] = [];
+// Reserved synchronously before the awaited delivery, so a second click, tab or
+// overlapping cleanup cannot queue the same entity.delete twice.
+const spawnRemovalsInFlight = new Set<string>();
 
 function entityCommand(command: string) {
   log("cmd", command);
@@ -1773,22 +1781,27 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         const row = db.entities.spawned.find((item) => item.id === a.spawnId);
         if (!row) throw new Error("Spawned entity not found");
         if (row.status === "removed") throw new Error("That entity is already removed");
-        row.status = "removed";
-        entityCommand(`${REMOVED_SPAWN_TEXT} "${row.entityId}"`);
-        audit("Admin", "Entity removed", `${row.entity} · ${row.player}`);
-        return { ok: true, message: `${row.entity} removed from ${row.player}.` };
+        if (spawnRemovalsInFlight.has(row.id)) throw new Error("That entity delete is already in progress");
+        const command = `${REMOVED_SPAWN_TEXT} "${row.entityId}"`;
+        spawnRemovalsInFlight.add(row.id);
+        pendingSpawnRemovals.push({ row, command });
+        entityCommand(command);
+        return { ok: true, message: `Removing ${row.entity} from ${row.player}…` };
       }
       case "entityCleanup": {
         const owner = a.playerId ? findPlayer(String(a.playerId)) : null;
-        const rows = db.entities.spawned.filter((row) => row.status !== "removed" && (!owner || row.ownerId === owner.id));
+        const rows = db.entities.spawned.filter(
+          (row) => row.status !== "removed" && !spawnRemovalsInFlight.has(row.id) && (!owner || row.ownerId === owner.id),
+        );
         if (!rows.length) return { ok: true, message: "No live spawned entities to clean up." };
         const capped = rows.slice(0, 20);
         for (const row of capped) {
-          row.status = "removed";
-          entityCommand(`${REMOVED_SPAWN_TEXT} "${row.entityId}"`);
+          const command = `${REMOVED_SPAWN_TEXT} "${row.entityId}"`;
+          spawnRemovalsInFlight.add(row.id);
+          pendingSpawnRemovals.push({ row, command });
+          entityCommand(command);
         }
-        audit("Admin", "Spawned entities cleaned", `${capped.length}${owner ? ` for ${owner.gamertag}` : ""}`);
-        return { ok: true, message: `${capped.length} spawned entit${capped.length === 1 ? "y" : "ies"} removed.` };
+        return { ok: true, message: `Removing ${capped.length} spawned entit${capped.length === 1 ? "y" : "ies"}…` };
       }
       case "entityBuildDelete": {
         const build = db.entities.builds.find((row) => row.id === a.buildId);
@@ -2190,35 +2203,107 @@ async function deliverGuildCommands(guildId: string | undefined, commands: strin
   }
 }
 
+type EntityCommandResult = { command: string; sent: boolean; error?: string };
+type EntityDelivery = {
+  sent: boolean;
+  count: number;
+  total: number;
+  mode: "bridge" | "local";
+  error?: string;
+  results: EntityCommandResult[];
+};
+
 /** Sends entity commands to KOBABot's bridge; without it they stay in the local RCON log. */
 async function deliverEntityCommands(
   session: Session | null | undefined,
   commands: string[],
-): Promise<{ sent: boolean; count: number; error?: string }> {
-  if (!BRIDGE_SECRET) return { sent: false, count: 0, error: "BRIDGE_SECRET is not configured" };
-  if (!session?.guildId) return { sent: false, count: 0, error: "no Discord server connected to this account" };
-  try {
-    for (const command of commands) {
-      await callBridge(`/v1/guilds/${session.guildId}/console`, { method: "POST", body: { command }, timeout: 6000 });
-    }
-    return { sent: true, count: commands.length };
-  } catch (err) {
-    return { sent: false, count: 0, error: err instanceof Error ? err.message : String(err) };
+): Promise<EntityDelivery> {
+  // Local simulator: no bridge or no connected server, so the RCON log is the
+  // destination. A configured bridge that fails is a delivery error instead.
+  if (!BRIDGE_SECRET) {
+    return {
+      sent: false,
+      count: commands.length,
+      total: commands.length,
+      mode: "local",
+      error: "BRIDGE_SECRET is not configured",
+      results: commands.map((command) => ({ command, sent: true })),
+    };
   }
+  if (!session?.guildId) {
+    return {
+      sent: false,
+      count: commands.length,
+      total: commands.length,
+      mode: "local",
+      error: "no Discord server connected to this account",
+      results: commands.map((command) => ({ command, sent: true })),
+    };
+  }
+  const results: EntityCommandResult[] = [];
+  for (const command of commands) {
+    try {
+      await callBridge(`/v1/guilds/${session.guildId}/console`, { method: "POST", body: { command }, timeout: 6000 });
+      results.push({ command, sent: true });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      results.push({ command, sent: false, error });
+      // A bridge that just went down fails every remaining call after its
+      // timeout, so stop here and report the tail as undelivered.
+      for (const rest of commands.slice(results.length)) results.push({ command: rest, sent: false });
+      const count = results.filter((entry) => entry.sent).length;
+      return { sent: false, count, total: commands.length, mode: "bridge", error, results };
+    }
+  }
+  return { sent: true, count: commands.length, total: commands.length, mode: "bridge", results };
 }
 
 async function handleAction(a: Action, session?: Session | null): Promise<{ ok: boolean; message: string; state?: any; bridge?: any }> {
   pendingEntityCommands = [];
+  pendingSpawnRemovals = [];
   const result = performAction(a, session);
-  if (result.ok && pendingEntityCommands.length) {
+  const removals = pendingSpawnRemovals;
+  try {
+    if (!result.ok || !pendingEntityCommands.length) return result;
     const commands = [...pendingEntityCommands];
     pendingEntityCommands = [];
     const dispatch = await deliverEntityCommands(session, commands);
     (result as any).bridge = dispatch;
     if (!dispatch.sent) log("info", `Entity commands kept in the local RCON log: ${dispatch.error}`, true);
+    if (!removals.length) return result;
+
+    // Local simulator has no bridge to confirm, so every queued delete counts.
+    // With a bridge, only the commands it accepted may hide their rows.
+    const delivered = new Set(dispatch.results.filter((entry) => entry.sent).map((entry) => entry.command));
+    const done = dispatch.mode === "local" ? removals : removals.filter(({ command }) => delivered.has(command));
+    const pending = removals.filter(({ command }) => !delivered.has(command));
+    if (done.length) {
+      for (const { row } of done) row.status = "removed";
+      save();
+      const single = done.length === 1 && a.type === "entitySpawnedDelete";
+      result.message = single
+        ? `${done[0].row.entity} removed from ${done[0].row.player}.`
+        : `${done.length} spawned entit${done.length === 1 ? "y" : "ies"} removed${pending.length ? ` (${pending.length} still live)` : ""}.`;
+      audit(
+        "Admin",
+        single ? "Entity removed" : "Spawned entities cleaned",
+        single
+          ? `${done[0].row.entity} · ${done[0].row.player}`
+          : `${done.length}${pending.length ? ` of ${removals.length}` : ""}${a.playerId ? ` for ${findPlayer(String(a.playerId))?.gamertag ?? "one player"}` : ""}`,
+      );
+    }
+    if (pending.length) {
+      result.ok = false;
+      result.message = done.length
+        ? `${done.length} of ${removals.length} deletes delivered; ${pending.length} still tracked as live (${dispatch.error}). Retry to finish.`
+        : `Delete not delivered (${dispatch.error}). ${pending.length === 1 ? "That entity is" : `All ${pending.length} entities are`} still tracked as live; retry once the bridge is reachable.`;
+    }
+    return result;
+  } finally {
+    for (const { row } of removals) spawnRemovalsInFlight.delete(row.id);
+    pendingEntityCommands = [];
+    pendingSpawnRemovals = [];
   }
-  pendingEntityCommands = [];
-  return result;
 }
 
 // ── entity presets ─────────────────────────────────────────────────────────
