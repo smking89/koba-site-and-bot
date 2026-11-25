@@ -117,7 +117,9 @@ export function mount(root, ctx) {
       <span class="tag">bot v${esc(status.catalog?.version || "?")}</span>
       <span class="tag">${fmt(status.catalog?.commands)} command files</span>
       <span class="tag">${fmt(status.catalog?.panels)} panels</span>
+      ${status.health ? `<span class="tag ${status.health.discordReady ? "tag--green" : "tag--red"}">discord ${status.health.discordReady ? "ready" : "not ready"}</span><span class="tag">${fmt(status.health.guilds)} guilds</span><span class="tag">up ${fmt(Math.round((status.health.uptimeSec ?? 0) / 60))} min</span>${Number.isFinite(status.health.ping) ? `<span class="tag">ping ${status.health.ping}ms</span>` : ""}` : ""}
     </div>
+    ${status.healthError ? `<div class="note note--warn" style="margin-top:12px"><span>${icon("bolt")}</span><div><strong>Health check failed</strong><p class="hint" style="margin-top:4px">${esc(status.healthError)}</p></div></div>` : ""}
     ${
       status.error
         ? `<div class="note note--warn" style="margin-top:12px"><span>${icon("bolt")}</span><div><strong>Bridge not available</strong><p class="hint" style="margin-top:4px">${esc(status.error)}</p>
