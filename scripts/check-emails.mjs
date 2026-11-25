@@ -114,13 +114,17 @@ ok(read("scripts/set-env.sh").includes("RESEND_WEBHOOK_SECRET"), "env:setup must
 
 const seed = read("seed.ts");
 ok(seed.includes("emailForwards") && seed.includes("emailDeadLetters"), "seed must initialize the email ledger and dead letters");
-for (const needle of ["recentlyForwarded", "rememberForwarded", "recordEmailDeadLetter", "EMAIL_SENDER_LIMIT", "EMAIL_FORWARD_MAX_ALIASES", "/api/email/dead-letters", "X-KOBA-Alias", "${emailId}:${alias}"]) {
+for (const needle of ["recentlyForwarded", "rememberForwarded", "recordEmailDeadLetter", "EMAIL_SENDER_LIMIT", "EMAIL_FORWARD_MAX_ALIASES", "/api/email/dead-letters", "/api/email/dead-letters/export", "/api/email/webhook-deliveries", "X-KOBA-Alias", "Idempotency-Key", "emailSenderHits", "${emailId}:${alias}"]) {
   ok(server.includes(needle), `server.ts must contain ${needle}`);
 }
 ok(seed.includes("alias: string"), "dead letters must keep the original alias distinct");
+ok(seed.includes("emailSenderHits"), "sender hit windows must be persisted");
 ok(read("README.md").includes("X-KOBA-Alias"), "README must document per-alias labels");
 ok(read("public/js/api.js").includes("/api/email/dead-letters"), "the dashboard client must expose dead letters");
+ok(read("public/js/api.js").includes("retryEmailDeadLetter"), "the dashboard client must expose retry actions");
 ok(read("public/js/views/owner.js").includes("data-email-deadletters"), "the owner view must render dead letters");
+ok(read("public/js/views/owner.js").includes("data-deadletter-retry"), "the owner view must render retry actions");
+ok(read("public/js/views/owner.js").includes("Export CSV"), "the owner view must render the CSV export");
 ok(read("package.json").includes("\"relay:check\""), "package.json must expose relay:check");
 
 console.log(

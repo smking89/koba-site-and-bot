@@ -30,6 +30,7 @@ const temp = mkdtempSync(join(tmpdir(), "koba-email-relay-"));
 const secret = `whsec_${Buffer.from("koba-relay-test-secret").toString("base64")}`;
 const sent = [];
 const alerts = [];
+const alertAttempts = [];
 const children = [];
 let checks = 0;
 let appPort = 0;
@@ -77,9 +78,11 @@ const startApp = async () => {
       RESEND_API_KEY: "re_relay_test",
       RESEND_WEBHOOK_SECRET: secret,
       RESEND_API_BASE: apiBase,
+      RESEND_WEBHOOK_ID: "wh_relay_test",
       KOBA_ALERT_WEBHOOK: `${apiBase}/alert`,
       KOBA_EMAIL_SENDER_LIMIT: "2",
-      KOBA_EMAIL_ALERT_COOLDOWN_SECONDS: "0",
+      KOBA_EMAIL_ALERT_COOLDOWN_SECONDS: "900",
+      OWNER_EMAILS: "owner@example.com",
       APP_ORIGIN: appBase,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -143,8 +146,19 @@ const run = async () => {
   const api = createServer(async (req, res) => {
     const url = new URL(req.url, "http://api");
     if (url.pathname === "/alert") {
-      alerts.push(JSON.parse(await readBody(req)));
+      const payload = JSON.parse(await readBody(req));
+      alertAttempts.push(payload);
+      if (alertAttempts.length <= 2) return json(res, 502, { error: "alert unavailable" });
+      alerts.push(payload);
       return json(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && url.pathname === "/webhooks/wh_relay_test/events") {
+      return json(res, 200, {
+        data: [
+          { id: "evt_1", type: "email.received", status: "success", created_at: "2026-11-25T10:00:00.000Z" },
+          { id: "evt_2", type: "email.received", status: "failed", created_at: "2026-11-25T09:58:00.000Z" },
+        ],
+      });
     }
     if (req.method === "GET" && url.pathname.endsWith("/attachments")) {
       return json(res, 200, { object: "list", data: [] });
@@ -162,7 +176,7 @@ const run = async () => {
     if (req.method === "POST" && url.pathname === "/emails") {
       const payload = JSON.parse(await readBody(req));
       if (failAlias && payload.headers?.["X-KOBA-Alias"] === failAlias) return json(res, 502, { error: "send failed" });
-      sent.push(payload);
+      sent.push({ ...payload, idempotencyKey: req.headers["idempotency-key"] ?? "" });
       return json(res, 200, { id: `sent-${sent.length}` });
     }
     return json(res, 404, { error: "not found" });
@@ -195,9 +209,16 @@ const run = async () => {
     expect(sent.every((item) => item.to?.[0] === "biz@koba.games"), "both aliases route to the biz@ inbox");
     expect(sent.every((item) => item.headers?.["X-KOBA-Alias"]), "each forward carries X-KOBA-Alias");
 
+    const partialReplay = await deliver("email-relay-1", ["creator@koba.games"]);
+    expect(partialReplay.body.forwarded === 0 && partialReplay.body.ignored === 1, "dedupe is tracked per alias");
+    expect(sent.length === 2, "a partial replay sends nothing");
+
     const replay = await deliver("email-relay-1", ["creator@koba.games", "partner@koba.games"]);
     expect(replay.body.forwarded === 0 && replay.body.ignored === 2, "a replayed webhook forwards nothing");
     expect(sent.length === 2, "a replayed webhook sends nothing");
+
+    const creatorSend = sent.find((item) => item.headers?.["X-KOBA-Alias"] === "creator@koba.games");
+    expect(creatorSend?.idempotencyKey === "email-relay-1:creator@koba.games", "forwards send a per-alias idempotency key");
 
     const spam = [];
     for (const id of ["email-relay-2", "email-relay-3", "email-relay-4"]) {
@@ -236,23 +257,68 @@ const run = async () => {
 
     const denied = await fetch(`${appBase}/api/email/dead-letters`);
     expect(denied.status === 403, "dead-letter API rejects signed-out reads");
+    const exportDenied = await fetch(`${appBase}/api/email/dead-letters/export`);
+    expect(exportDenied.status === 403, "dead-letter export rejects signed-out reads");
+    const retryDenied = await fetch(`${appBase}/api/email/dead-letters/not-a-real-id/retry`, { method: "POST" });
+    expect(retryDenied.status === 403, "dead-letter retry rejects signed-out writes");
+
+    const registration = await fetch(`${appBase}/api/auth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "owner@example.com", password: "relay-test-password" }),
+    });
+    expect(registration.status === 200, "an owner account can sign in for the dead-letter view");
+    const cookie = String(registration.headers.get("set-cookie") ?? "").split(";")[0];
+    const ownerRead = await fetch(`${appBase}/api/email/dead-letters`, { headers: { cookie } });
+    const ownerBody = await ownerRead.json();
+    expect(ownerRead.status === 200 && ownerBody.deadLetters?.length === 2, "the owner can read dead letters");
+    expect(ownerBody.deadLetters?.some((entry) => entry.emailId === "email-relay-4" && entry.alias === "creator@koba.games"), "the dead letter retains the rate-limited alias");
+    expect(ownerBody.lastWebhookAt > 0 && ownerBody.webhookConfigured === true, "the owner sees webhook health");
+    const deliveryLog = await fetch(`${appBase}/api/email/webhook-deliveries`, { headers: { cookie } });
+    const deliveryBody = await deliveryLog.json();
+    expect(deliveryLog.status === 200 && deliveryBody.failed === 1 && deliveryBody.events?.length === 2, "the owner sees Resend delivery failures");
+
+    const exported = await fetch(`${appBase}/api/email/dead-letters/export`, { headers: { cookie } });
+    const csv = await exported.text();
+    expect(exported.status === 200 && exported.headers.get("content-type")?.includes("text/csv"), "the owner can export dead letters as CSV");
+    expect(csv.includes("email-relay-bulk") && csv.includes("Too many recipient aliases"), "the export contains the stored failures");
+
+    const bulkId = ownerBody.deadLetters.find((entry) => entry.emailId === "email-relay-bulk")?.id;
+    const deleted = await fetch(`${appBase}/api/email/dead-letters/${encodeURIComponent(bulkId)}`, { method: "DELETE", headers: { cookie } });
+    expect(deleted.status === 200, "the owner can delete a dead letter");
+
+    const rateLimitId = ownerBody.deadLetters.find((entry) => entry.emailId === "email-relay-4")?.id;
+    const retriedOwner = await fetch(`${appBase}/api/email/dead-letters/${encodeURIComponent(rateLimitId)}/retry`, { method: "POST", headers: { cookie } });
+    const retriedBody = await retriedOwner.json();
+    expect(retriedOwner.status === 200 && retriedBody.forwarded === 1, "the owner can retry a dead letter");
+    expect(sent.length === 7, "the retried dead letter is sent once");
+    const afterActions = await fetch(`${appBase}/api/email/dead-letters`, { headers: { cookie } });
+    const afterActionsBody = await afterActions.json();
+    expect(afterActionsBody.deadLetters?.length === 0, "delete and successful retry clear the dead-letter view");
 
     await new Promise((resolve) => setTimeout(resolve, 250));
     await stopApp();
 
     const db = JSON.parse(readFileSync(join(temp, "data", "db.json"), "utf8"));
+    const emailLastWebhookAt = Number(db.emailLastWebhookAt) || 0;
+    expect(emailLastWebhookAt > 0, "the dashboard records the last inbound webhook");
+    expect((db.emailSenderHits?.["spam@example.com"] ?? []).length === 2, "sender hit windows are persisted");
     const keys = Object.keys(db.emailForwards ?? {}).filter((key) => key.startsWith("email-relay-1:"));
     expect(keys.length === 2, "dedupe stores one key per alias");
     expect(keys.some((key) => key.endsWith(":creator@koba.games")) && keys.some((key) => key.endsWith(":partner@koba.games")), "dedupe keys keep aliases distinct");
-    expect(db.emailDeadLetters?.[0]?.alias === "creator@koba.games", "dead letter retains the rate-limited alias");
+    expect((db.emailDeadLetters ?? []).length === 0, "dead-letter actions persist");
     expect(alerts.length === 3, "alerts are posted for the rate limit, failed alias and fan-out");
+    expect(alertAttempts.length === 5, "failed alert deliveries are retried");
     const alertText = JSON.stringify(alerts[0] ?? {});
     expect(!alertText.includes("spam@example.com") && !alertText.includes("Need help"), "alerts omit sender and subject details");
 
     await startApp();
     const afterRestart = await deliver("email-relay-1", ["creator@koba.games", "partner@koba.games"]);
     expect(afterRestart.body.forwarded === 0 && afterRestart.body.ignored === 2, "persisted dedupe survives a restart");
-    expect(sent.length === 6, "a restart does not resend the message");
+    expect(sent.length === 7, "a restart does not resend the message");
+    const afterRestartSpam = await deliver("email-relay-5", ["creator@koba.games"], "spam@example.com");
+    expect(afterRestartSpam.body.rateLimited === 1, "persisted sender limits survive a restart");
+    expect(sent.length === 7, "a persisted sender limit sends nothing");
   } finally {
     await stopApp();
     await new Promise((resolve) => api.close(resolve));

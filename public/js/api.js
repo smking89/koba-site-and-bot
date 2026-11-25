@@ -116,6 +116,18 @@ export function emailDeadLetters() {
   return request("/api/email/dead-letters");
 }
 
+export function emailWebhookDeliveries() {
+  return request("/api/email/webhook-deliveries");
+}
+
+export function retryEmailDeadLetter(id) {
+  return request(`/api/email/dead-letters/${encodeURIComponent(id)}/retry`, { method: "POST", body: {} });
+}
+
+export function deleteEmailDeadLetter(id) {
+  return request(`/api/email/dead-letters/${encodeURIComponent(id)}`, { method: "DELETE", body: {} });
+}
+
 // ── KOBAbot bridge (server-side secret) ────────────────────────────────────
 export function botStatus(guild) {
   return request(`/api/bot/status${guild ? `?guild=${encodeURIComponent(guild)}` : ""}`);

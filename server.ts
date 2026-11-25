@@ -58,9 +58,11 @@ function loadDB(): DB {
       // Inbound email persistence landed after the first databases were written;
       // keep older files compatible without losing any saved ledger entries.
       merged.emailForwards = saved.emailForwards && typeof saved.emailForwards === "object" && !Array.isArray(saved.emailForwards) ? saved.emailForwards : {};
+      merged.emailSenderHits = saved.emailSenderHits && typeof saved.emailSenderHits === "object" && !Array.isArray(saved.emailSenderHits) ? saved.emailSenderHits : {};
       merged.emailDeadLetters = Array.isArray(saved.emailDeadLetters)
         ? saved.emailDeadLetters.map((entry: any) => ({ ...entry, alias: String(entry?.alias ?? ""), target: String(entry?.target ?? "") }))
         : [];
+      merged.emailLastWebhookAt = Number(saved.emailLastWebhookAt) || 0;
       // Older databases predate the VIP kit flag. Keep the seeded VIP kit
       // restricted after an upgrade instead of quietly making it public.
       const vipKit = merged.kits.find((kit) => kit.id === "kit4");
@@ -298,6 +300,7 @@ const checkoutReady = stripeReady || Boolean(legacyCheckoutUrl);
 // into the three inboxes; the public pages never expose the internal biz@ inbox.
 const RESEND_API_KEY = String(process.env.RESEND_API_KEY || "").trim();
 const RESEND_WEBHOOK_SECRET = String(process.env.RESEND_WEBHOOK_SECRET || "").trim();
+const RESEND_WEBHOOK_ID = String(process.env.RESEND_WEBHOOK_ID || "").trim();
 const RESEND_API_BASE = (process.env.RESEND_API_BASE || "https://api.resend.com").replace(/\/+$/, "");
 const EMAIL_FORWARD_ATTACHMENT_LIMIT = 10_000_000;
 
@@ -3046,8 +3049,8 @@ const EMAIL_DEAD_LETTER_LIMIT = 100;
 const EMAIL_SENDER_WINDOW_MS = 10 * 60_000;
 const EMAIL_SENDER_LIMIT = Math.min(100, Math.max(1, emailEnvNumber("KOBA_EMAIL_SENDER_LIMIT", 20)));
 const EMAIL_ALERT_COOLDOWN_MS = Math.max(0, emailEnvNumber("KOBA_EMAIL_ALERT_COOLDOWN_SECONDS", 900)) * 1000;
-const emailSenderHits = new Map<string, number[]>();
-let lastEmailAlertAt = 0;
+const EMAIL_SENDER_MAX_ENTRIES = 2_000;
+const emailAlertCooldowns = new Map<string, number>();
 
 function recentlyForwarded(key: string) {
   const at = Number(db.emailForwards?.[key] ?? 0);
@@ -3072,19 +3075,61 @@ function rememberForwarded(key: string) {
 
 function senderWithinLimit(sender: string) {
   const now = Date.now();
-  const recent = (emailSenderHits.get(sender) ?? []).filter((at) => now - at < EMAIL_SENDER_WINDOW_MS);
+  if (!db.emailSenderHits) db.emailSenderHits = {};
+  const recent = (db.emailSenderHits[sender] ?? []).filter((at) => Number.isFinite(at) && now - at < EMAIL_SENDER_WINDOW_MS);
   if (recent.length >= EMAIL_SENDER_LIMIT) {
-    emailSenderHits.set(sender, recent);
+    db.emailSenderHits[sender] = recent;
+    save();
     return false;
   }
   recent.push(now);
-  emailSenderHits.set(sender, recent);
-  if (emailSenderHits.size > 2_000) {
-    for (const [key, hits] of emailSenderHits) {
-      if (!hits.some((at) => now - at < EMAIL_SENDER_WINDOW_MS)) emailSenderHits.delete(key);
-    }
+  db.emailSenderHits[sender] = recent;
+  const entries = Object.entries(db.emailSenderHits);
+  if (entries.length > EMAIL_SENDER_MAX_ENTRIES) {
+    entries.sort((a, b) => Number(b[1].at(-1) ?? 0) - Number(a[1].at(-1) ?? 0));
+    for (const [key] of entries.slice(EMAIL_SENDER_MAX_ENTRIES)) delete db.emailSenderHits[key];
   }
+  save();
   return true;
+}
+
+function emailDeadLetterList() {
+  return [...(db.emailDeadLetters ?? [])].slice(-50).reverse();
+}
+
+function csvCell(value: unknown) {
+  let text = String(value ?? "");
+  // Keep spreadsheet apps from treating untrusted fields as formulas.
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
+function csvDate(value: unknown) {
+  const date = new Date(Number(value));
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+}
+
+let webhookLogCache: { at: number; data: any } | null = null;
+
+async function resendWebhookLog() {
+  if (webhookLogCache && Date.now() - webhookLogCache.at < 60_000) return webhookLogCache.data;
+  let webhookId = RESEND_WEBHOOK_ID;
+  if (!webhookId) {
+    const list = await resendRequest("/webhooks?limit=100");
+    const rows = Array.isArray(list?.data) ? list.data : [];
+    webhookId = String(rows.find((row: any) => String(row?.endpoint ?? "").endsWith("/api/email/inbound"))?.id ?? "");
+  }
+  if (!webhookId) throw new Error("Resend webhook not found.");
+  const log = await resendRequest(`/webhooks/${encodeURIComponent(webhookId)}/events?limit=20`);
+  const events = (Array.isArray(log?.data) ? log.data : []).map((event: any) => ({
+    id: String(event?.id ?? ""),
+    type: String(event?.type ?? ""),
+    status: String(event?.status ?? "unknown"),
+    createdAt: String(event?.created_at ?? ""),
+  }));
+  const data = { events, failed: events.filter((event: any) => event.status === "failed").length, webhookId };
+  webhookLogCache = { at: Date.now(), data };
+  return data;
 }
 
 function aliasesFor(data: any) {
@@ -3133,29 +3178,41 @@ function recordEmailDeadLetter(data: any, reason: string, alias = "", target = "
 async function alertEmailDeadLetter(entry: EmailDeadLetter) {
   const webhook = String(process.env.KOBA_ALERT_WEBHOOK || "").trim();
   if (!webhook) return;
+  const key = entry.alias || entry.target || entry.emailId || "unknown";
   const now = Date.now();
-  if (now - lastEmailAlertAt < EMAIL_ALERT_COOLDOWN_MS) return;
-  lastEmailAlertAt = now;
+  if (now - (emailAlertCooldowns.get(key) ?? 0) < EMAIL_ALERT_COOLDOWN_MS) return;
+  emailAlertCooldowns.set(key, now);
   const text = `KOBA email forwarding failed (${entry.reason}) for ${entry.alias || entry.target || "an alias"}. ${db.emailDeadLetters?.length ?? 0} dead letter(s) waiting.`;
-  try {
-    await fetch(webhook, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content: text, text }),
-      signal: AbortSignal.timeout(5000),
-    });
-  } catch (err) {
-    console.error("Email failure alert could not be delivered:", err instanceof Error ? err.message : err);
+  if (emailAlertCooldowns.size > 2_000) {
+    for (const [key, at] of emailAlertCooldowns) {
+      if (now - at > EMAIL_ALERT_COOLDOWN_MS * 2) emailAlertCooldowns.delete(key);
+    }
   }
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(webhook, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: text, text }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok) return;
+    } catch (err) {
+      if (attempt === 2) console.error("Email failure alert could not be delivered:", err instanceof Error ? err.message : err);
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+  }
+  console.error("Email failure alert exhausted its retries.");
 }
 
-async function resendRequest(pathname: string, init: { method?: string; body?: unknown } = {}): Promise<any> {
+async function resendRequest(pathname: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<any> {
   const response = await fetch(`${RESEND_API_BASE}${pathname}`, {
     method: init.method ?? "GET",
     headers: {
       authorization: `Bearer ${RESEND_API_KEY}`,
       accept: "application/json",
       ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+      ...(init.headers ?? {}),
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
@@ -3177,11 +3234,11 @@ async function resendRequest(pathname: string, init: { method?: string; body?: u
 }
 
 /** Fetch a received message and re-send it to the routed inbox with the original sender as Reply-To. */
-async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ignored: number; rateLimited?: number; rejected?: number }> {
+async function forwardInboundEmail(event: any, options: { skipSenderLimit?: boolean } = {}): Promise<{ forwarded: number; ignored: number; rateLimited?: number; rejected?: number }> {
   const data = event?.data;
   if (!data) return { forwarded: 0, ignored: 1 };
-  const emailId = String(data.email_id ?? "");
-  if (!/^[A-Za-z0-9_-]{8,}$/.test(emailId)) return { forwarded: 0, ignored: 1 };
+      const emailId = String(data.email_id ?? "");
+    if (!/^[A-Za-z0-9_-]{8,128}$/.test(emailId)) return { forwarded: 0, ignored: 1 };
 
   // Never forward our own mail back into the inboxes; that would create a loop.
   const sender = normalizeEmailAddress(data.from);
@@ -3200,7 +3257,7 @@ async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ign
   // A single message may name many aliases. Cap the fan-out so one webhook cannot
   // turn into an unbounded number of sends, and count the attempt against the sender.
   if (routes.size > EMAIL_FORWARD_MAX_ALIASES) {
-    if (!senderWithinLimit(sender)) return { forwarded: 0, ignored: 0, rateLimited: 1 };
+    if (!options.skipSenderLimit && !senderWithinLimit(sender)) return { forwarded: 0, ignored: 0, rateLimited: 1 };
     recordEmailDeadLetter(data, `Too many recipient aliases (${routes.size})`, [...routes.keys()].slice(0, EMAIL_FORWARD_MAX_ALIASES).join(", "));
     return { forwarded: 0, ignored: 0, rejected: 1 };
   }
@@ -3210,7 +3267,7 @@ async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ign
   const pending = aliases.filter((alias) => !recentlyForwarded(`${emailId}:${alias}`));
   const ignored = aliases.length - pending.length;
   if (!pending.length) return { forwarded: 0, ignored };
-  if (!senderWithinLimit(sender)) {
+  if (!options.skipSenderLimit && !senderWithinLimit(sender)) {
     recordEmailDeadLetter(data, "Sender rate limit exceeded", pending.join(", "));
     return { forwarded: 0, ignored, rateLimited: 1 };
   }
@@ -3290,7 +3347,12 @@ async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ign
     if (html) payload.html = html;
     if (attachments.length) payload.attachments = attachments;
     try {
-      await resendRequest("/emails", { method: "POST", body: payload });
+      const idempotencyKey = `${emailId}:${alias}`;
+      await resendRequest("/emails", {
+        method: "POST",
+        body: payload,
+        headers: { "Idempotency-Key": idempotencyKey.length <= 256 ? idempotencyKey : `sha256:${createHash("sha256").update(idempotencyKey).digest("hex")}` },
+      });
     } catch (err) {
       const reason = err instanceof Error ? err.message : "Resend send failed.";
       recordEmailDeadLetter(data, reason, alias, target);
@@ -3351,6 +3413,8 @@ const server = createServer(async (req, res) => {
     } catch {
       return json(res, 400, { ok: false, error: "Invalid Resend event JSON." });
     }
+    db.emailLastWebhookAt = Date.now();
+    save();
     if (event?.type !== "email.received") return json(res, 200, { ok: true, ignored: true });
     try {
       const result = await forwardInboundEmail(event);
@@ -3365,10 +3429,70 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  if (path === "/api/email/webhook-deliveries" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    try {
+      return json(res, 200, { ok: true, ...(await resendWebhookLog()) });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Resend delivery log unavailable.";
+      return json(res, 502, { ok: false, error: reason });
+    }
+  }
+
   if (path === "/api/email/dead-letters" && req.method === "GET") {
     const session = sessionOf(req);
     if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
-    return json(res, 200, { ok: true, deadLetters: [...(db.emailDeadLetters ?? [])].slice(-50).reverse() });
+    return json(res, 200, {
+      ok: true,
+      deadLetters: emailDeadLetterList(),
+      lastWebhookAt: db.emailLastWebhookAt ?? 0,
+      webhookConfigured: Boolean(RESEND_WEBHOOK_SECRET),
+    });
+  }
+
+  if (path === "/api/email/dead-letters/export" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const columns = ["received_at", "email_id", "alias", "target", "from", "to", "subject", "reason"];
+    const rows = [...(db.emailDeadLetters ?? [])]
+      .reverse()
+      .map((entry) => [csvDate(entry.at), entry.emailId, entry.alias, entry.target, entry.from, (entry.to ?? []).join("; "), entry.subject, entry.reason].map(csvCell).join(","));
+    res.writeHead(200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="koba-email-dead-letters.csv"',
+      "Cache-Control": "no-store",
+    });
+    return res.end(`${columns.join(",")}\r\n${rows.join("\r\n")}${rows.length ? "\r\n" : ""}`);
+  }
+
+  const deadLetterRetry = path.match(/^\/api\/email\/dead-letters\/([A-Za-z0-9-]+)\/retry$/);
+  if (deadLetterRetry && req.method === "POST") {
+    const session = sessionOf(req);
+    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const entry = db.emailDeadLetters?.find((item) => item.id === deadLetterRetry[1]);
+    if (!entry) return json(res, 404, { ok: false, error: "Dead letter not found." });
+    const retryTo = entry.alias
+      ? entry.alias.split(",").map((value) => value.trim()).filter(Boolean)
+      : entry.to;
+    try {
+      const result = await forwardInboundEmail({ data: { email_id: entry.emailId, from: entry.from, to: retryTo, subject: entry.subject } }, { skipSenderLimit: true });
+      return json(res, 200, { ok: true, ...result });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Dead letter retry failed.";
+      return json(res, 502, { ok: false, error: reason });
+    }
+  }
+
+  const deadLetterDelete = path.match(/^\/api\/email\/dead-letters\/([A-Za-z0-9-]+)$/);
+  if (deadLetterDelete && req.method === "DELETE") {
+    const session = sessionOf(req);
+    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const before = db.emailDeadLetters?.length ?? 0;
+    db.emailDeadLetters = (db.emailDeadLetters ?? []).filter((entry) => entry.id !== deadLetterDelete[1]);
+    if (db.emailDeadLetters.length === before) return json(res, 404, { ok: false, error: "Dead letter not found." });
+    save();
+    return json(res, 200, { ok: true });
   }
 
   if (path === "/api/stripe/webhook" && req.method === "POST") {

@@ -1,5 +1,5 @@
 import { esc, fmt, icon, toast } from "../ui.js";
-import { botStatus, botOverview, bridgeSend, checkoutPlan, emailDeadLetters, getPlan, openBillingPortal, saveGuild, startTrial, unlinkGuild } from "../api.js";
+import { botStatus, botOverview, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getPlan, openBillingPortal, retryEmailDeadLetter, saveGuild, startTrial, unlinkGuild } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
 
@@ -33,9 +33,12 @@ export function render(state, ctx) {
       <div><h3>Email relay</h3><p>Failed or rate-limited inbound messages. Owner-only; latest 50 shown.</p></div>
       <div class="card-head__actions">
         <span class="tag" data-email-deadletters-count>checking</span>
+        <a class="btn btn--sm btn--ghost" href="/api/email/dead-letters/export" download>Export CSV</a>
         <button class="btn btn--sm btn--ghost" type="button" data-email-deadletters-refresh>Refresh</button>
       </div>
     </div>
+    <p class="hint" data-email-deadletters-last>Checking the last inbound webhook…</p>
+    <p class="hint" data-email-webhook-deliveries>Checking the Resend delivery log…</p>
     <div data-email-deadletters-body><p class="hint">Loading dead letters…</p></div>
   </section>
   <div data-bot-body></div>`;
@@ -92,6 +95,8 @@ export function mount(root, ctx) {
   const emailCard = root.querySelector("[data-email-deadletters]");
   const emailBody = emailCard?.querySelector("[data-email-deadletters-body]");
   const emailCount = emailCard?.querySelector("[data-email-deadletters-count]");
+  const emailLast = emailCard?.querySelector("[data-email-deadletters-last]");
+  const emailDeliveries = emailCard?.querySelector("[data-email-webhook-deliveries]");
 
   const loadEmailDeadLetters = async () => {
     if (!emailBody) return;
@@ -110,6 +115,19 @@ export function mount(root, ctx) {
       emailCount.textContent = entries.length ? `${entries.length} recent` : "clear";
       emailCount.className = `tag ${entries.length ? "tag--amber" : "tag--green"}`;
     }
+    if (emailLast) {
+      const last = Number(result.lastWebhookAt) || 0;
+      const configured = result.webhookConfigured !== false;
+      if (!configured) {
+        emailLast.textContent = "Webhook secret is not configured; inbound mail cannot be verified.";
+      } else if (!last) {
+        emailLast.textContent = "No inbound webhook has been received yet.";
+      } else {
+        const minutes = Math.floor((Date.now() - last) / 60_000);
+        const age = minutes < 1 ? "just now" : minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`;
+        emailLast.textContent = `Last inbound webhook: ${age}${minutes >= 24 * 60 ? " — check Resend delivery" : ""}.`;
+      }
+    }
     if (!entries.length) {
       emailBody.innerHTML = `<div class="empty">No failed inbound messages.</div>`;
       return;
@@ -119,18 +137,56 @@ export function mount(root, ctx) {
       return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
     };
     emailBody.innerHTML = `<div class="table-wrap" style="max-height:360px;overflow:auto">
-      <table><thead><tr><th>Received</th><th>Alias</th><th>From</th><th>Failure</th></tr></thead><tbody>
+      <table><thead><tr><th>Received</th><th>Alias</th><th>From</th><th>Failure</th><th></th></tr></thead><tbody>
         ${entries.map((entry) => `<tr>
           <td class="dim nowrap">${esc(when(entry.at))}</td>
           <td><span class="tag tag--mono">${esc(entry.alias || "unknown")}</span>${entry.target ? `<span class="hint"> → ${esc(entry.target)}</span>` : ""}</td>
           <td>${esc(entry.from || "—")}</td>
           <td><strong>${esc(entry.subject || "(no subject)")}</strong><p class="hint" style="margin:3px 0 0">${esc(entry.reason || "unknown error")}</p></td>
+          <td class="nowrap"><div class="row" style="gap:5px"><button class="btn btn--xs" type="button" data-deadletter-retry="${esc(entry.id)}">Retry</button><button class="btn btn--xs btn--danger" type="button" data-deadletter-delete="${esc(entry.id)}">Delete</button></div></td>
         </tr>`).join("")}
       </tbody></table></div>`;
   };
 
-  emailCard?.querySelector("[data-email-deadletters-refresh]")?.addEventListener("click", loadEmailDeadLetters);
-  void loadEmailDeadLetters();
+  const loadWebhookDeliveries = async () => {
+    if (!emailDeliveries) return;
+    const result = await emailWebhookDeliveries();
+    if (!result.ok) {
+      emailDeliveries.textContent = "Resend delivery log unavailable.";
+      return;
+    }
+    const count = Number(result.events?.length ?? 0);
+    const failed = Number(result.failed ?? 0);
+    emailDeliveries.textContent = failed
+      ? `${failed} failed Resend deliver${failed === 1 ? "y" : "ies"} in the latest ${count}.`
+      : `No failed Resend deliveries in the latest ${count}.`;
+  };
+
+  const refreshEmail = async () => {
+    await Promise.all([loadEmailDeadLetters(), loadWebhookDeliveries()]);
+  };
+
+  emailCard?.querySelector("[data-email-deadletters-refresh]")?.addEventListener("click", refreshEmail);
+  emailBody?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const retry = target?.closest("[data-deadletter-retry]");
+    if (retry && !retry.disabled) {
+      retry.disabled = true;
+      const result = await retryEmailDeadLetter(retry.dataset.deadletterRetry);
+      toast(result.ok ? `Retried ${result.forwarded ?? 0} alias${result.forwarded === 1 ? "" : "es"}.` : result.error || "Retry failed.", result.ok ? "ok" : "error");
+      await loadEmailDeadLetters();
+      return;
+    }
+    const remove = target?.closest("[data-deadletter-delete]");
+    if (remove && !remove.disabled) {
+      if (!confirm("Delete this dead letter? The message will not be retried.")) return;
+      remove.disabled = true;
+      const result = await deleteEmailDeadLetter(remove.dataset.deadletterDelete);
+      toast(result.ok ? "Dead letter deleted." : result.error || "Delete failed.", result.ok ? "ok" : "error");
+      await loadEmailDeadLetters();
+    }
+  });
+  void refreshEmail();
   let guild = ctx.session?.guildId || "";
   const checkoutParams = new URLSearchParams(location.search);
   const checkoutState = checkoutParams.get("checkout");

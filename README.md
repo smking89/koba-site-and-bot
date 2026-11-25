@@ -304,6 +304,10 @@ sender as `Reply-To`:
 Every forward keeps the original alias in the subject (`Fwd: [creator] …`) and
 the `X-KOBA-Alias` header, and dedupe is keyed per alias. Creator and partner
 messages therefore stay distinguishable even though both land in `biz@`.
+The shared `biz@` stream is deliberate for now: the free plan has three inboxes
+and Resend does not guarantee plus-addressing, so the labels are the separation
+mechanism. Revisit this only if a fourth inbox is added or creator/partner
+volume needs separate queues.
 
 Set up the webhook after deploying:
 
@@ -318,21 +322,30 @@ deduplicates deliveries by email ID for 24 hours, caps attachments at 10 MB,
 and sends from the destination inbox so SPF, DKIM and DMARC still align. Inbound
 and forwarded messages both count toward the Resend quota.
 
-The dedupe ledger and any failed messages persist in `data/db.json`
-(`emailForwards`, `emailDeadLetters`), so restarting the dashboard cannot
-double-forward the same message. Senders are limited to
+The dedupe ledger, sender hit windows and failed messages persist in
+`data/db.json` (`emailForwards`, `emailSenderHits`, `emailDeadLetters`), so a
+restart cannot double-forward or reset the sender limit. Senders are limited to
 `KOBA_EMAIL_SENDER_LIMIT` messages per ten minutes (default 20). Failures and
 rate-limit drops become dead letters (with the original alias), are exposed to
-owners at `GET /api/email/dead-letters`, and raise one alert per
-`KOBA_EMAIL_ALERT_COOLDOWN_SECONDS` (default 900) through `KOBA_ALERT_WEBHOOK`.
-A message naming more than 10 routed aliases is rejected instead of fanned out.
-Owners also see the latest 50 failures in the **Email relay** card on the
-business dashboard. `npm run env:setup` also prompts for the Resend webhook
-secret.
+owners at `GET /api/email/dead-letters`, and raise one alert per alias per
+`KOBA_EMAIL_ALERT_COOLDOWN_SECONDS` (default 900) through `KOBA_ALERT_WEBHOOK`;
+failed alert deliveries are retried three times. Each forward carries a
+`Idempotency-Key` (`emailId:alias`) so an ambiguous Resend failure can be
+retried without sending twice. A message naming more than 10 routed aliases is
+rejected instead of fanned out.
+
+Owners see the latest 50 failures in the **Email relay** card on the business
+dashboard, including the last inbound webhook time, whether the secret is
+configured, and failed deliveries from Resend's webhook event log. Each row can
+be retried or deleted, and the whole log can be exported as CSV from
+`/api/email/dead-letters/export`. `npm run env:setup` also prompts for the
+Resend webhook secret. Set `RESEND_WEBHOOK_ID` to pin the delivery log; without
+it the dashboard finds the webhook whose endpoint ends in `/api/email/inbound`.
 
 `npm run relay:check` starts a throwaway dashboard and fake Resend API to test
-the signature check, per-alias labels, persisted dedupe across a restart, the
-sender limit, dead letters and alerts. It uses no real keys and never touches
+the signature check, per-alias labels, partial and full dedupe replay, persisted
+dedupe and sender limits across a restart, idempotency keys, dead letters, alias
+fan-out rejection, and alert retries. It uses no real keys and never touches
 `data/db.json`.
 
 `npm run emails:check` fails when a public page advertises an unrouted address,

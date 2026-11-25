@@ -515,7 +515,9 @@ export function createSeed() {
     publicPages: [] as PublicPageRecord[],
     profileImages: {} as Record<string, { avatar?: string; banner?: string }>,
     emailForwards: {} as Record<string, number>,
+    emailSenderHits: {} as Record<string, number[]>,
     emailDeadLetters: [] as EmailDeadLetter[],
+    emailLastWebhookAt: 0,
     bot: { lastSeen: 0, tag: "" },
   };
 }
