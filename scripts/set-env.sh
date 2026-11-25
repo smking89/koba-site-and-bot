@@ -105,6 +105,10 @@ ask STRIPE_PRICE_MAX "Stripe Max monthly price ID" "$ENV_FILE" plain '^price_[A-
 ask STRIPE_PRICE_PRO_ANNUAL "Stripe Pro yearly price ID (optional)" "$ENV_FILE" plain '^price_[A-Za-z0-9_]{6,}$' "Use the price_… ID of the recurring yearly Pro price"
 ask STRIPE_PRICE_MAX_ANNUAL "Stripe Max yearly price ID (optional)" "$ENV_FILE" plain '^price_[A-Za-z0-9_]{6,}$' "Use the price_… ID of the recurring yearly Max price"
 
+printf '\nResend inbound email\n'
+printf 'Create a Webhooks endpoint for email.received at <APP_ORIGIN>/api/email/inbound first.\n'
+ask RESEND_WEBHOOK_SECRET "Resend webhook signing secret" "$ENV_FILE" secret '^whsec_[A-Za-z0-9+/=_-]{8,}$' "Copy the whsec_… signing secret from the webhook details"
+
 printf '\nXbox sign-in (set both or neither)\n'
 ask XBOX_CLIENT_ID "Xbox client ID" "$ENV_FILE" plain '' ""
 ask XBOX_CLIENT_SECRET "Xbox client secret" "$ENV_FILE" secret '' ""

@@ -133,6 +133,18 @@ export const BOX_TYPES = ["Ore Nodes", "Wood Box", "Icy Box", "Lockdown Box", "L
 export const SIGN_MATERIALS = ["Stone", "Metal", "Sulfur", "Wood", "Icy Box", "Lockdown Box", "Love Box"] as const;
 export const BUILD_KINDS = ["bridge", "house", "apache", "nodeSign", "colosseum"] as const;
 
+export type EmailDeadLetter = {
+  id: string;
+  emailId: string;
+  from: string;
+  to: string[];
+  alias: string;
+  target: string;
+  subject: string;
+  reason: string;
+  at: number;
+};
+
 export type EntityCatalogEntry = { name: string; group: string };
 export type LiveEntityCatalog = { source: "live"; syncedAt: number; entities: EntityCatalogEntry[]; vehicles: string[] };
 
@@ -502,6 +514,8 @@ export function createSeed() {
     accounts: [] as Account[],
     publicPages: [] as PublicPageRecord[],
     profileImages: {} as Record<string, { avatar?: string; banner?: string }>,
+    emailForwards: {} as Record<string, number>,
+    emailDeadLetters: [] as EmailDeadLetter[],
     bot: { lastSeen: 0, tag: "" },
   };
 }

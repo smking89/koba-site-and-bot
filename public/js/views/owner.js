@@ -1,5 +1,5 @@
 import { esc, fmt, icon, toast } from "../ui.js";
-import { botStatus, botOverview, bridgeSend, checkoutPlan, getPlan, openBillingPortal, saveGuild, startTrial, unlinkGuild } from "../api.js";
+import { botStatus, botOverview, bridgeSend, checkoutPlan, emailDeadLetters, getPlan, openBillingPortal, saveGuild, startTrial, unlinkGuild } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
 
@@ -27,6 +27,16 @@ export function render(state, ctx) {
       <span class="tag" data-plan-badge>checking</span>
     </div>
     <div data-plan-body><p class="hint">Loading plan status…</p></div>
+  </section>
+  <section class="card" data-email-deadletters>
+    <div class="card-head">
+      <div><h3>Email relay</h3><p>Failed or rate-limited inbound messages. Owner-only; latest 50 shown.</p></div>
+      <div class="card-head__actions">
+        <span class="tag" data-email-deadletters-count>checking</span>
+        <button class="btn btn--sm btn--ghost" type="button" data-email-deadletters-refresh>Refresh</button>
+      </div>
+    </div>
+    <div data-email-deadletters-body><p class="hint">Loading dead letters…</p></div>
   </section>
   <div data-bot-body></div>`;
 }
@@ -79,6 +89,48 @@ export function mount(root, ctx) {
   const planEl = root.querySelector("[data-plan-card]");
   const planBody = planEl?.querySelector("[data-plan-body]");
   const planBadge = planEl?.querySelector("[data-plan-badge]");
+  const emailCard = root.querySelector("[data-email-deadletters]");
+  const emailBody = emailCard?.querySelector("[data-email-deadletters-body]");
+  const emailCount = emailCard?.querySelector("[data-email-deadletters-count]");
+
+  const loadEmailDeadLetters = async () => {
+    if (!emailBody) return;
+    emailBody.innerHTML = `<p class="hint">Loading dead letters…</p>`;
+    const result = await emailDeadLetters();
+    if (!result.ok) {
+      if (emailCount) {
+        emailCount.textContent = "unavailable";
+        emailCount.className = "tag tag--red";
+      }
+      emailBody.innerHTML = `<div class="note note--warn"><span>${icon("bolt")}</span><div><strong>Could not load the email relay log</strong><p class="hint" style="margin-top:4px">${esc(result.error || "The dashboard did not answer.")}</p></div></div>`;
+      return;
+    }
+    const entries = Array.isArray(result.deadLetters) ? result.deadLetters : [];
+    if (emailCount) {
+      emailCount.textContent = entries.length ? `${entries.length} recent` : "clear";
+      emailCount.className = `tag ${entries.length ? "tag--amber" : "tag--green"}`;
+    }
+    if (!entries.length) {
+      emailBody.innerHTML = `<div class="empty">No failed inbound messages.</div>`;
+      return;
+    }
+    const when = (value) => {
+      const date = new Date(Number(value));
+      return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+    };
+    emailBody.innerHTML = `<div class="table-wrap" style="max-height:360px;overflow:auto">
+      <table><thead><tr><th>Received</th><th>Alias</th><th>From</th><th>Failure</th></tr></thead><tbody>
+        ${entries.map((entry) => `<tr>
+          <td class="dim nowrap">${esc(when(entry.at))}</td>
+          <td><span class="tag tag--mono">${esc(entry.alias || "unknown")}</span>${entry.target ? `<span class="hint"> → ${esc(entry.target)}</span>` : ""}</td>
+          <td>${esc(entry.from || "—")}</td>
+          <td><strong>${esc(entry.subject || "(no subject)")}</strong><p class="hint" style="margin:3px 0 0">${esc(entry.reason || "unknown error")}</p></td>
+        </tr>`).join("")}
+      </tbody></table></div>`;
+  };
+
+  emailCard?.querySelector("[data-email-deadletters-refresh]")?.addEventListener("click", loadEmailDeadLetters);
+  void loadEmailDeadLetters();
   let guild = ctx.session?.guildId || "";
   const checkoutParams = new URLSearchParams(location.search);
   const checkoutState = checkoutParams.get("checkout");

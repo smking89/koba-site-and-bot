@@ -111,6 +111,11 @@ export function getPublicPageBySlug(slug) {
   return request(`/api/public-pages/${encodeURIComponent(slug)}`);
 }
 
+// ── email relay ───────────────────────────────────────────────────────────
+export function emailDeadLetters() {
+  return request("/api/email/dead-letters");
+}
+
 // ── KOBAbot bridge (server-side secret) ────────────────────────────────────
 export function botStatus(guild) {
   return request(`/api/bot/status${guild ? `?guild=${encodeURIComponent(guild)}` : ""}`);

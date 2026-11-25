@@ -16,6 +16,7 @@ import {
   type ConsoleLink,
   type ConsolePlatform,
   type DB,
+  type EmailDeadLetter,
   type PublicPageContent,
   type PublicPageRecord,
 } from "./seed.ts";
@@ -54,6 +55,12 @@ function loadDB(): DB {
       // Merge over fresh defaults so an older db.json never misses a top-level key.
       const saved = JSON.parse(readFileSync(DB_FILE, "utf8")) as Partial<DB>;
       const merged = { ...fresh, ...saved } as DB;
+      // Inbound email persistence landed after the first databases were written;
+      // keep older files compatible without losing any saved ledger entries.
+      merged.emailForwards = saved.emailForwards && typeof saved.emailForwards === "object" && !Array.isArray(saved.emailForwards) ? saved.emailForwards : {};
+      merged.emailDeadLetters = Array.isArray(saved.emailDeadLetters)
+        ? saved.emailDeadLetters.map((entry: any) => ({ ...entry, alias: String(entry?.alias ?? ""), target: String(entry?.target ?? "") }))
+        : [];
       // Older databases predate the VIP kit flag. Keep the seeded VIP kit
       // restricted after an upgrade instead of quietly making it public.
       const vipKit = merged.kits.find((kit) => kit.id === "kit4");
@@ -3025,12 +3032,120 @@ function servePublicPage(req: any, res: any, record?: PublicPageRecord | null) {
 }
 
 // ── Resend inbound alias forwarding ───────────────────────────────────────
-const forwardedInbound = new Map<string, number>();
-const EMAIL_FORWARD_DEDUPE_MS = 24 * 60 * 60_000;
+function emailEnvNumber(name: string, fallback: number) {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : fallback;
+}
 
-function pruneForwardedInbound(now = Date.now()) {
-  for (const [key, at] of forwardedInbound) {
-    if (now - at > EMAIL_FORWARD_DEDUPE_MS) forwardedInbound.delete(key);
+const EMAIL_FORWARD_DEDUPE_MS = 24 * 60 * 60_000;
+const EMAIL_FORWARD_MAX_ENTRIES = 2_000;
+const EMAIL_FORWARD_MAX_ALIASES = 10;
+const EMAIL_DEAD_LETTER_LIMIT = 100;
+const EMAIL_SENDER_WINDOW_MS = 10 * 60_000;
+const EMAIL_SENDER_LIMIT = Math.min(100, Math.max(1, emailEnvNumber("KOBA_EMAIL_SENDER_LIMIT", 20)));
+const EMAIL_ALERT_COOLDOWN_MS = Math.max(0, emailEnvNumber("KOBA_EMAIL_ALERT_COOLDOWN_SECONDS", 900)) * 1000;
+const emailSenderHits = new Map<string, number[]>();
+let lastEmailAlertAt = 0;
+
+function recentlyForwarded(key: string) {
+  const at = Number(db.emailForwards?.[key] ?? 0);
+  return at > 0 && Date.now() - at < EMAIL_FORWARD_DEDUPE_MS;
+}
+
+function rememberForwarded(key: string) {
+  const now = Date.now();
+  if (!db.emailForwards) db.emailForwards = {};
+  db.emailForwards[key] = now;
+  const cutoff = now - EMAIL_FORWARD_DEDUPE_MS;
+  for (const [entry, at] of Object.entries(db.emailForwards)) {
+    if (Number(at) < cutoff) delete db.emailForwards[entry];
+  }
+  const entries = Object.entries(db.emailForwards);
+  if (entries.length > EMAIL_FORWARD_MAX_ENTRIES) {
+    entries.sort((a, b) => Number(a[1]) - Number(b[1]));
+    for (const [entry] of entries.slice(0, entries.length - EMAIL_FORWARD_MAX_ENTRIES)) delete db.emailForwards[entry];
+  }
+  save();
+}
+
+function senderWithinLimit(sender: string) {
+  const now = Date.now();
+  const recent = (emailSenderHits.get(sender) ?? []).filter((at) => now - at < EMAIL_SENDER_WINDOW_MS);
+  if (recent.length >= EMAIL_SENDER_LIMIT) {
+    emailSenderHits.set(sender, recent);
+    return false;
+  }
+  recent.push(now);
+  emailSenderHits.set(sender, recent);
+  if (emailSenderHits.size > 2_000) {
+    for (const [key, hits] of emailSenderHits) {
+      if (!hits.some((at) => now - at < EMAIL_SENDER_WINDOW_MS)) emailSenderHits.delete(key);
+    }
+  }
+  return true;
+}
+
+function aliasesFor(data: any) {
+  const recipients = [data?.to, data?.cc, data?.bcc].flatMap((value: any) =>
+    Array.isArray(value) ? value : value ? [value] : [],
+  );
+  const aliases = new Set<string>();
+  for (const recipient of recipients) {
+    const address = normalizeEmailAddress(recipient);
+    const target = routeEmail(address);
+    if (target && target !== address) aliases.add(address);
+  }
+  return [...aliases].sort();
+}
+
+function recordEmailDeadLetter(data: any, reason: string, alias = "", target = "") {
+  const recipients = Array.isArray(data?.to) ? data.to : data?.to ? [data.to] : [];
+  const entry: EmailDeadLetter = {
+    id: randomUUID(),
+    emailId: String(data?.email_id ?? ""),
+    from: normalizeEmailAddress(data?.from),
+    to: recipients.map(normalizeEmailAddress).filter(Boolean),
+    alias,
+    target,
+    subject: String(data?.subject ?? "").slice(0, 200),
+    reason: String(reason || "unknown error").slice(0, 300),
+    at: Date.now(),
+  };
+  if (!db.emailDeadLetters) db.emailDeadLetters = [];
+  const existing = entry.emailId ? db.emailDeadLetters.find((item) => item.emailId === entry.emailId) : undefined;
+  if (existing) {
+    existing.reason = entry.reason;
+    existing.at = entry.at;
+    if (entry.alias) existing.alias = entry.alias;
+    if (entry.target) existing.target = entry.target;
+  } else {
+    db.emailDeadLetters.push(entry);
+    if (db.emailDeadLetters.length > EMAIL_DEAD_LETTER_LIMIT) {
+      db.emailDeadLetters.splice(0, db.emailDeadLetters.length - EMAIL_DEAD_LETTER_LIMIT);
+    }
+  }
+  save();
+  void alertEmailDeadLetter(existing ?? entry);
+}
+
+async function alertEmailDeadLetter(entry: EmailDeadLetter) {
+  const webhook = String(process.env.KOBA_ALERT_WEBHOOK || "").trim();
+  if (!webhook) return;
+  const now = Date.now();
+  if (now - lastEmailAlertAt < EMAIL_ALERT_COOLDOWN_MS) return;
+  lastEmailAlertAt = now;
+  const text = `KOBA email forwarding failed (${entry.reason}) for ${entry.alias || entry.target || "an alias"}. ${db.emailDeadLetters?.length ?? 0} dead letter(s) waiting.`;
+  try {
+    await fetch(webhook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: text, text }),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    console.error("Email failure alert could not be delivered:", err instanceof Error ? err.message : err);
   }
 }
 
@@ -3062,7 +3177,7 @@ async function resendRequest(pathname: string, init: { method?: string; body?: u
 }
 
 /** Fetch a received message and re-send it to the routed inbox with the original sender as Reply-To. */
-async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ignored: number }> {
+async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ignored: number; rateLimited?: number; rejected?: number }> {
   const data = event?.data;
   if (!data) return { forwarded: 0, ignored: 1 };
   const emailId = String(data.email_id ?? "");
@@ -3075,13 +3190,30 @@ async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ign
   const recipients = [data.to, data.cc, data.bcc].flatMap((value: any) =>
     Array.isArray(value) ? value : value ? [value] : [],
   );
-  const targets = new Set<string>();
+  const routes = new Map<string, string>();
   for (const recipient of recipients) {
-    const address = normalizeEmailAddress(recipient);
-    const target = routeEmail(address);
-    if (target && target !== address) targets.add(target);
+    const alias = normalizeEmailAddress(recipient);
+    const target = routeEmail(alias);
+    if (target && target !== alias) routes.set(alias, target);
   }
-  if (!targets.size) return { forwarded: 0, ignored: 1 };
+  if (!routes.size) return { forwarded: 0, ignored: 1 };
+  // A single message may name many aliases. Cap the fan-out so one webhook cannot
+  // turn into an unbounded number of sends, and count the attempt against the sender.
+  if (routes.size > EMAIL_FORWARD_MAX_ALIASES) {
+    if (!senderWithinLimit(sender)) return { forwarded: 0, ignored: 0, rateLimited: 1 };
+    recordEmailDeadLetter(data, `Too many recipient aliases (${routes.size})`, [...routes.keys()].slice(0, EMAIL_FORWARD_MAX_ALIASES).join(", "));
+    return { forwarded: 0, ignored: 0, rejected: 1 };
+  }
+  // Check dedupe before the sender limit: a Resend retry of an already-forwarded
+  // message must stay an ignore, not consume quota or create a false dead letter.
+  const aliases = [...routes.keys()].sort();
+  const pending = aliases.filter((alias) => !recentlyForwarded(`${emailId}:${alias}`));
+  const ignored = aliases.length - pending.length;
+  if (!pending.length) return { forwarded: 0, ignored };
+  if (!senderWithinLimit(sender)) {
+    recordEmailDeadLetter(data, "Sender rate limit exceeded", pending.join(", "));
+    return { forwarded: 0, ignored, rateLimited: 1 };
+  }
 
   const receivedResponse = await resendRequest(`/emails/receiving/${encodeURIComponent(emailId)}`);
   const email = receivedResponse?.data ?? receivedResponse;
@@ -3141,29 +3273,33 @@ async function forwardInboundEmail(event: any): Promise<{ forwarded: number; ign
     ? `\n\n[${omitted} attachment${omitted === 1 ? "" : "s"} omitted: the message exceeded the forwarding size limit.]`
     : "";
   const fallbackText = text || html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "(No message body.)";
-  const forwardSubject = /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`;
+  const baseSubject = subject.replace(/^fwd:\s*/i, "");
 
-  pruneForwardedInbound();
   let forwarded = 0;
-  let ignored = 0;
-  for (const target of [...targets].sort()) {
-    const key = `${emailId}:${target}`;
-    if (forwardedInbound.has(key)) {
-      ignored += 1;
-      continue;
-    }
+  for (const alias of pending) {
+    const target = routes.get(alias) as string;
+    const key = `${emailId}:${alias}`;
     const payload: Record<string, unknown> = {
       from: `KOBA <${target}>`,
       to: [target],
-      subject: forwardSubject,
+      subject: `Fwd: [${alias.split("@")[0]}] ${baseSubject}`,
       reply_to: sender,
-      text: fallbackText + note,
+      text: `Received at ${alias}; routed to ${target}.\n\n${fallbackText}${note}`,
+      headers: { "X-KOBA-Alias": alias, ...(messageId ? { "In-Reply-To": messageId, "References": messageId } : {}) },
     };
     if (html) payload.html = html;
     if (attachments.length) payload.attachments = attachments;
-    if (messageId) payload.headers = { "In-Reply-To": messageId, "References": messageId };
-    await resendRequest("/emails", { method: "POST", body: payload });
-    forwardedInbound.set(key, Date.now());
+    try {
+      await resendRequest("/emails", { method: "POST", body: payload });
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "Resend send failed.";
+      recordEmailDeadLetter(data, reason, alias, target);
+      throw err;
+    }
+    if (db.emailDeadLetters?.length) {
+      db.emailDeadLetters = db.emailDeadLetters.filter((entry) => entry.emailId !== emailId);
+    }
+    rememberForwarded(key);
     forwarded += 1;
   }
   return { forwarded, ignored };
@@ -3220,9 +3356,19 @@ const server = createServer(async (req, res) => {
       const result = await forwardInboundEmail(event);
       return json(res, 200, { ok: true, ...result });
     } catch (err) {
-      console.error("Resend inbound forward failed:", err instanceof Error ? err.message : err);
+      const reason = err instanceof Error ? err.message : "Inbound email could not be forwarded.";
+      const emailId = String(event?.data?.email_id ?? "");
+      const alreadyRecorded = emailId && db.emailDeadLetters?.some((entry) => entry.emailId === emailId && entry.alias);
+      if (!alreadyRecorded) recordEmailDeadLetter(event?.data, reason, aliasesFor(event?.data).join(", "));
+      console.error("Resend inbound forward failed:", reason);
       return json(res, 502, { ok: false, error: "Inbound email could not be forwarded." });
     }
+  }
+
+  if (path === "/api/email/dead-letters" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    return json(res, 200, { ok: true, deadLetters: [...(db.emailDeadLetters ?? [])].slice(-50).reverse() });
   }
 
   if (path === "/api/stripe/webhook" && req.method === "POST") {

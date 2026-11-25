@@ -301,6 +301,10 @@ sender as `Reply-To`:
 | `safety@`, `admin@` | `support@` |
 | any other `@koba.games` address | `support@` |
 
+Every forward keeps the original alias in the subject (`Fwd: [creator] …`) and
+the `X-KOBA-Alias` header, and dedupe is keyed per alias. Creator and partner
+messages therefore stay distinguishable even though both land in `biz@`.
+
 Set up the webhook after deploying:
 
 1. Add `RESEND_WEBHOOK_SECRET=whsec_…` to `.env`.
@@ -313,6 +317,23 @@ stop all three inboxes from receiving. The relay skips senders at `koba.games`,
 deduplicates deliveries by email ID for 24 hours, caps attachments at 10 MB,
 and sends from the destination inbox so SPF, DKIM and DMARC still align. Inbound
 and forwarded messages both count toward the Resend quota.
+
+The dedupe ledger and any failed messages persist in `data/db.json`
+(`emailForwards`, `emailDeadLetters`), so restarting the dashboard cannot
+double-forward the same message. Senders are limited to
+`KOBA_EMAIL_SENDER_LIMIT` messages per ten minutes (default 20). Failures and
+rate-limit drops become dead letters (with the original alias), are exposed to
+owners at `GET /api/email/dead-letters`, and raise one alert per
+`KOBA_EMAIL_ALERT_COOLDOWN_SECONDS` (default 900) through `KOBA_ALERT_WEBHOOK`.
+A message naming more than 10 routed aliases is rejected instead of fanned out.
+Owners also see the latest 50 failures in the **Email relay** card on the
+business dashboard. `npm run env:setup` also prompts for the Resend webhook
+secret.
+
+`npm run relay:check` starts a throwaway dashboard and fake Resend API to test
+the signature check, per-alias labels, persisted dedupe across a restart, the
+sender limit, dead letters and alerts. It uses no real keys and never touches
+`data/db.json`.
 
 `npm run emails:check` fails when a public page advertises an unrouted address,
 when `biz@` is published next to `business@`, when an alias points outside the

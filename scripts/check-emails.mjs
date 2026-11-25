@@ -107,7 +107,21 @@ for (const needle of ["/api/email/inbound", "verifyResendSignature", "forwardInb
   ok(server.includes(needle), `server.ts must contain ${needle}`);
 }
 ok(read(".env.example").includes("RESEND_WEBHOOK_SECRET"), ".env.example must document RESEND_WEBHOOK_SECRET");
+ok(read(".env.example").includes("KOBA_EMAIL_SENDER_LIMIT"), ".env.example must document the sender limit");
 ok(read("README.md").includes("## Email routing"), "README must document email routing");
+ok(read("README.md").includes("emailDeadLetters"), "README must document persisted dead letters");
+ok(read("scripts/set-env.sh").includes("RESEND_WEBHOOK_SECRET"), "env:setup must prompt for RESEND_WEBHOOK_SECRET");
+
+const seed = read("seed.ts");
+ok(seed.includes("emailForwards") && seed.includes("emailDeadLetters"), "seed must initialize the email ledger and dead letters");
+for (const needle of ["recentlyForwarded", "rememberForwarded", "recordEmailDeadLetter", "EMAIL_SENDER_LIMIT", "EMAIL_FORWARD_MAX_ALIASES", "/api/email/dead-letters", "X-KOBA-Alias", "${emailId}:${alias}"]) {
+  ok(server.includes(needle), `server.ts must contain ${needle}`);
+}
+ok(seed.includes("alias: string"), "dead letters must keep the original alias distinct");
+ok(read("README.md").includes("X-KOBA-Alias"), "README must document per-alias labels");
+ok(read("public/js/api.js").includes("/api/email/dead-letters"), "the dashboard client must expose dead letters");
+ok(read("public/js/views/owner.js").includes("data-email-deadletters"), "the owner view must render dead letters");
+ok(read("package.json").includes("\"relay:check\""), "package.json must expose relay:check");
 
 console.log(
   `Email check passed: ${published.size} public files, ${checks} assertions, ${EMAIL_INBOXES.length} inboxes and ${Object.keys(EMAIL_ALIASES).length} aliases.`,
