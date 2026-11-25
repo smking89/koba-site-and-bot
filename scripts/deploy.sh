@@ -36,7 +36,7 @@ Examples:
   ./scripts/deploy.sh --target user@host:/var/www/koba
   ./scripts/deploy.sh --target user@host:/var/www/koba --release --apply \
     --restart 'systemctl --user restart koba-app.service' \
-    --health http://127.0.0.1:8787/api/health
+    --health "http://127.0.0.1:${KOBA_PORT:-8787}/api/health"
   ./scripts/deploy.sh --target user@host:/var/www/koba --list
   ./scripts/deploy.sh --target user@host:/var/www/koba --rollback --apply
 

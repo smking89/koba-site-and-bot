@@ -94,6 +94,53 @@ export function addMembershipSeats({ userId, seats = 1, tier = 'pro', expiresAt 
   return getMembership(userId);
 }
 
+const TIER_RANK = { basic: 0, pro: 1, max: 2 };
+
+/**
+ * Mirrors a koba.games subscription onto the buyer's membership, so the plan's
+ * included Discord seats exist for `/plan` without anyone buying a seat. Extra
+ * game servers do not change this allowance.
+ */
+export function syncSiteMembership({ userId, tier = 'pro', expiresAt = null, grantedBy = 'site' }) {
+  if (!userId) return null;
+  const tierId = normalizePlanId(tier);
+  const current = getMembership(userId);
+  if (!current) {
+    getDb()
+      .prepare(
+        `INSERT INTO memberships (user_id, tier, granted_by, granted_at, expires_at, server_limit)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(userId, tierId, grantedBy, Date.now(), expiresAt, baseSeatLimit(tierId));
+    return getMembership(userId);
+  }
+
+  const currentTier = normalizePlanId(current.tier);
+  const nextTier = (TIER_RANK[tierId] ?? 0) >= (TIER_RANK[currentTier] ?? 0) ? tierId : currentTier;
+  // A lifetime row stays lifetime, and another channel's longer expiry wins.
+  const currentExpiry = current.expires_at ? Number(current.expires_at) : null;
+  const nextExpiry = currentExpiry === null ? null : Math.max(currentExpiry, Number(expiresAt) || 0) || null;
+  // When the site granted the row, it also owns the base allowance, so a Pro to Max
+  // upgrade has to move server_limit from 1 to 2. Seats granted by a license stay.
+  const siteOwned = String(current.granted_by) === 'site';
+  const nextServerLimit = siteOwned
+    ? baseSeatLimit(nextTier)
+    : Math.max(1, Number(current.server_limit) || baseSeatLimit(currentTier));
+  getDb()
+    .prepare('UPDATE memberships SET tier = ?, expires_at = ?, server_limit = ? WHERE user_id = ?')
+    .run(nextTier, nextExpiry, nextServerLimit, userId);
+  return getMembership(userId);
+}
+
+/** The site no longer entitles this account: drop the membership it created. */
+export function releaseSiteMembership(userId) {
+  const current = getMembership(userId);
+  if (!current) return null;
+  if (String(current.granted_by) !== 'site') return current;
+  revokeMembership(userId);
+  return null;
+}
+
 export function revokeMembership(userId) {
   return getDb().prepare('DELETE FROM memberships WHERE user_id = ?').run(userId).changes > 0;
 }

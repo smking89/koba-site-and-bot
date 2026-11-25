@@ -15,6 +15,7 @@ tmp/
 *.log
 *.zip
 *.db
+dist/
 *.db-*
 
 # Local verification copies and host handoff artifacts

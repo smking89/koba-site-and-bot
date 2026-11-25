@@ -7,7 +7,10 @@
  */
 
 export const DAY_MS = 86_400_000;
-export const TRIAL_DAYS = 30;
+// Pro and Max trials run for two months (60 days), once per Discord owner.
+export const TRIAL_DAYS = 60;
+/** A trial is one Discord server and one game server, on Pro and on Max alike. */
+export const TRIAL_LIMITS = Object.freeze({ discordServers: 1, rconServers: 1 });
 export const ANNUAL_FREE_MONTHS = 2;
 
 /**
@@ -65,7 +68,7 @@ export const PLAN_CATALOG = Object.freeze({
       backupRestore: false,
       autoBackups: false,
     }),
-    branding: 'KOBAbot branding',
+    branding: 'Powered by KOBA badge on hosted pages',
     games: 'Core set: blackjack, dice, wheel, slots, crash, mines',
     rcon: 'Basic live stats and killfeed',
     includes: Object.freeze([
@@ -77,7 +80,7 @@ export const PLAN_CATALOG = Object.freeze({
       '3 scheduled tasks',
       '1 saved server template',
       'Manual config export',
-      'KOBAbot branding',
+      'Powered by KOBA badge on hosted pages',
     ]),
   }),
 
@@ -116,7 +119,7 @@ export const PLAN_CATALOG = Object.freeze({
       backupRestore: true,
       autoBackups: false,
     }),
-    branding: 'Your logo, colours, FAQ and page styling',
+    branding: 'Custom giveaway page branding: logo, colours, subdomain',
     games: 'Full suite + progressive jackpot and raffle',
     rcon: 'Full analytics, protection and advanced filters',
     includes: Object.freeze([
@@ -165,11 +168,12 @@ export const PLAN_CATALOG = Object.freeze({
       csvExports: true,
       networkDashboard: true,
       customTemplates: true,
-      whiteLabel: true,
+      // White-label is an installation-wide superadmin tool (/white-label), never a plan feature.
+      whiteLabel: false,
       backupRestore: true,
       autoBackups: true,
     }),
-    branding: 'Full tenant white-label',
+    branding: 'Custom giveaway page branding on every server',
     games: 'Full suite + network events',
     rcon: 'Full analytics across the network',
     includes: Object.freeze([
@@ -180,7 +184,7 @@ export const PLAN_CATALOG = Object.freeze({
       'Automatic scheduled backups',
       '15 active Discord giveaways',
       'Up to 5 hosted giveaway pages with 25,000 entrants each',
-      'Full tenant white-label',
+      'One dashboard for every server in your network',
       '365 days of analytics + combined dashboard',
       '100 scheduled tasks',
       'Every template plus the custom template builder',
@@ -219,17 +223,12 @@ export function planPriceLine(planId) {
 
 /** Rows for the pricing comparison table and the landing page. */
 export const PLAN_COMPARISON = Object.freeze([
-  { label: 'Discord servers', values: ['1', '1', '2'] },
-  { label: 'Rust/RCON servers', values: ['1', '1', '3'] },
-  { label: 'Extra servers', values: ['—', '$4.99/mo each', '$4.99/mo each'] },
-  { label: 'Core bot', values: ['Included', 'Included', 'Included'] },
-  { label: 'Games', values: ['Core set', 'Full suite + jackpot/raffle', 'Full suite + network events'] },
-  { label: 'WebRCON/killfeed', values: ['Basic live stats', 'Full analytics + filters', 'Across your servers'] },
-  { label: 'Discord giveaways', values: ['1 active', '5 active', '15 active'] },
-  { label: 'Hosted giveaway pages', values: ['Not included', '1 page · 5k entrants', '5 pages · 25k entrants'] },
-  { label: 'Branding', values: ['KOBAbot', 'Logo, colours & FAQ', 'Full white-label'] },
-  { label: 'Analytics', values: ['14 days', '90 days + CSV', '365 days + combined'] },
-  { label: 'Scheduled tasks', values: ['3', '25', '100'] },
-  { label: 'Server templates', values: ['1', 'All templates', 'All + custom'] },
-  { label: 'Backups', values: ['Manual export', '1-click backup + restore', 'Automatic scheduled'] },
+  { label: 'Servers included', values: ['1 Discord + 1 game server', '1 Discord + 1 game server', '2 Discord + 3 game servers'] },
+  { label: 'Core bot & feed', values: ['Full core bot, live stats & killfeed', 'Everything in Basic', 'Everything in Pro'] },
+  { label: 'Mini-games', values: ['6 core games', 'Full game suite + jackpot & raffle', 'Full game suite + jackpot & raffle'] },
+  { label: 'Giveaways', values: ['1 active giveaway', '5 active + 1 custom giveaway page (5k entrants)', '15 active + 5 custom giveaway pages (25k entrants each)'] },
+  { label: 'Stats & exports', values: ['14-day history', '90-day history + CSV export', '365-day history + cross-server view'] },
+  { label: 'Automation & templates', values: ['3 scheduled tasks · 1 saved template', '25 scheduled tasks · all templates + 1-click backup', '100 scheduled tasks · custom template builder + auto-backups'] },
+  { label: 'Protection & filters', values: ['Standard', 'Full protection & advanced filters', 'Full protection & network-wide filters'] },
+  { label: 'Branding', values: ['Powered by KOBA badge', 'Giveaway page logo, colours & subdomain', 'Same on every server'] },
 ]);

@@ -2,10 +2,14 @@ import { env } from '../config/env.js';
 import { createLogger } from '../core/logger.js';
 import { getDb } from '../db/index.js';
 import { getGuild, setGuildExtraServers, setGuildPlan } from '../db/repositories/guilds.js';
+import { releaseSiteMembership, syncSiteMembership } from '../db/repositories/memberships.js';
 import { normalizePlanId } from '../config/plans.js';
 
 const log = createLogger('plan-sync');
 const RANK = { basic: 0, pro: 1, max: 2 };
+// A server that gave its seat up must not be upgraded again by the next poll,
+// whatever wording the seat action used.
+const RELEASED_SEAT_SOURCES = new Set(['detached', 'transferred', 'seat-released']);
 
 /**
  * Keeps each Discord server's plan the same as the KOBA business account it is
@@ -60,6 +64,12 @@ export async function syncGuildPlan(guildId, { fetchImpl = fetch, client = null 
   }
   if (body.auto) log.info(`Guild ${guildId} was connected to its owner's KOBA account automatically.`);
   const guild = getGuild(guildId);
+  // A server released from the seat list on purpose stays on Basic until it is
+  // attached again; the site must not re-apply the plan behind the owner's back.
+  if (RELEASED_SEAT_SOURCES.has(String(guild?.plan_source ?? '')) && normalizePlanId(body.plan) !== 'basic') {
+    if (Number(guild?.extra_servers ?? 0) !== 0) setGuildExtraServers(guildId, 0);
+    return { ok: true, linked: true, plan: 'basic', changed: false, detached: true, extraServers: 0 };
+  }
   const next = decidePlan(guild, body.plan);
   // A trial on the site is capped at 1 Discord server and 1 game server, the same as a trial started in Discord.
   const source = body.trial ? 'site-trial' : 'site';
@@ -79,6 +89,25 @@ export async function syncGuildPlan(guildId, { fetchImpl = fetch, client = null 
   const paid = normalizePlanId(body.plan) !== 'basic' && !body.trial;
   const extra = paid ? Math.max(0, Number(body.extraServers) || 0) : 0;
   if (Number(guild?.extra_servers ?? 0) !== extra) setGuildExtraServers(guildId, extra);
+  // The plan's included Discord seats live on the buyer's membership so `/plan`
+  // works without a purchase step. Extra servers are game servers only.
+  const seatOwner = String(body.ownerDiscordId || '').trim();
+  if (seatOwner) {
+    try {
+      if (paid) {
+        syncSiteMembership({
+          userId: seatOwner,
+          tier: body.plan,
+          expiresAt: Number(body.planExpiresAt) || null,
+          grantedBy: 'site',
+        });
+      } else {
+        releaseSiteMembership(seatOwner);
+      }
+    } catch (error) {
+      log.warn(`Could not sync Discord seats for ${seatOwner}`, error);
+    }
+  }
   return { ok: true, linked: true, plan: next ?? normalizePlanId(guild?.plan), changed: Boolean(next), extraServers: extra };
 }
 

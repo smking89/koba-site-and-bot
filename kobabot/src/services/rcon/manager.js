@@ -45,14 +45,23 @@ export class RconManager extends EventEmitter {
   }
 
   async pollServerInfo() {
-    const connections = [...this.connections.values()].filter((connection) => connection.connected && !connection.game);
-    await Promise.allSettled(
-      connections.map(async (connection) => {
-        const message = await connection.request('serverinfo', 4000);
-        const info = parseServerInfo(message);
-        if (info) this.info.set(connection.serverId, { ...info, at: Date.now() });
-      }),
-    );
+    // One pass at a time: with a large network a few unreachable servers can keep
+    // a pass busy for the whole interval, and overlapping passes would multiply
+    // the sockets against every server in the estate.
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      const connections = [...this.connections.values()].filter((connection) => connection.connected && !connection.game);
+      await Promise.allSettled(
+        connections.map(async (connection) => {
+          const message = await connection.request('serverinfo', 4000);
+          const info = parseServerInfo(message);
+          if (info) this.info.set(connection.serverId, { ...info, at: Date.now() });
+        }),
+      );
+    } finally {
+      this.polling = false;
+    }
   }
 
   serverInfo(serverId) {

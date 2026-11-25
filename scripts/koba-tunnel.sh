@@ -21,7 +21,7 @@ PROXY_HEALTH_TIMEOUT="${KOBA_PROXY_HEALTH_TIMEOUT:-15}"
 TUNNEL_URL_TIMEOUT="${KOBA_TUNNEL_URL_TIMEOUT:-30}"
 TUNNEL_HEALTH_TIMEOUT="${KOBA_TUNNEL_HEALTH_TIMEOUT:-90}"
 
-APP_URL="${KOBA_APP_URL:-http://127.0.0.1:8787}"
+APP_URL="${KOBA_APP_URL:-http://127.0.0.1:${KOBA_PORT:-8787}}"
 APP_URL="${APP_URL%/}"
 PROXY_HOST="${KOBA_PROXY_HOST:-127.0.0.1}"
 PROXY_PORT="${KOBA_PROXY_PORT:-8788}"
@@ -60,6 +60,7 @@ Stable URL:
 
 Environment overrides:
   KOBA_APP_URL          Upstream app URL       (default http://127.0.0.1:8787)
+  KOBA_PORT             Upstream app port      (used when KOBA_APP_URL is unset; default 8787)
   KOBA_PROXY_HOST       Proxy listen address   (default 127.0.0.1)
   KOBA_PROXY_PORT       Proxy listen port      (default 8788)
   KOBA_TUNNEL_STATE_DIR Runtime state directory (default .run/koba-tunnel)

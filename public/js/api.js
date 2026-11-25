@@ -89,6 +89,58 @@ export function checkoutPlan(tier, interval = "month") {
   return request("/api/plan/checkout", { method: "POST", body: { tier, interval } });
 }
 
+// One id per click: the server puts it in the Stripe idempotency key, so a retry
+// of the same click is replayed instead of buying a second server.
+const clickId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+export function planChanges() {
+  return request("/api/plan/changes");
+}
+
+// Emails the six-digit code a paid change needs; the address comes from the account.
+export function planStepUp() {
+  return request("/api/plan/step-up", { method: "POST", body: {} });
+}
+
+export function previewPlanServer(payload = {}) {
+  return request("/api/plan/addon/preview", { method: "POST", body: { quantity: 1, op: "add", ...payload } });
+}
+
+// prorationDate comes back from the preview and is reused here, so the invoice
+// charges exactly the amount the customer was shown.
+export function addPlanServer(quantity = 1, interval = "month", prorationDate = null, quotedAmount = null, stepUp = "") {
+  return request("/api/plan/addon", {
+    method: "POST",
+    body: {
+      quantity,
+      interval,
+      op: "add",
+      requestId: clickId(),
+      ...(prorationDate ? { prorationDate } : {}),
+      ...(quotedAmount === null || quotedAmount === undefined ? {} : { quotedAmount }),
+      ...(stepUp ? { stepUp } : {}),
+    },
+  });
+}
+
+export function removePlanServer(quantity = 1, prorationDate = null, quotedAmount = null) {
+  return request("/api/plan/addon", {
+    method: "POST",
+    body: {
+      quantity,
+      op: "remove",
+      requestId: clickId(),
+      ...(prorationDate ? { prorationDate } : {}),
+      ...(quotedAmount === null || quotedAmount === undefined ? {} : { quotedAmount }),
+    },
+  });
+}
+
+export function planSeat(action, payload = {}) {
+  return request("/api/plan/seat", { method: "POST", body: { action, ...payload } });
+}
+
 export function openBillingPortal() {
   return request("/api/plan/portal", { method: "POST", body: {} });
 }
@@ -122,6 +174,14 @@ export function emailWebhookDeliveries() {
 
 export function retryEmailDeadLetter(id) {
   return request(`/api/email/dead-letters/${encodeURIComponent(id)}/retry`, { method: "POST", body: {} });
+}
+
+export function quoteLeads() {
+  return request("/api/owner/quotes");
+}
+
+export function setQuoteContacted(id, contacted) {
+  return request("/api/owner/quotes", { method: "POST", body: { id, contacted } });
 }
 
 export function deleteEmailDeadLetter(id) {

@@ -7,6 +7,11 @@ ENV_FILE="$ROOT_DIR/.env"
 AUTH_FILE="$ROOT_DIR/.run/koba-tunnel/auth.env"
 REQUIRE_STABLE=0
 FAILED=0
+APP_PORT="${KOBA_PORT:-8787}"
+APP_URL="${KOBA_APP_URL:-http://127.0.0.1:${APP_PORT}}"
+APP_URL="${APP_URL%/}"
+APP_HOSTPORT="${APP_URL#*://}"
+APP_HOSTPORT="${APP_HOSTPORT%%/*}"
 
 for arg in "$@"; do
   case "$arg" in
@@ -52,18 +57,25 @@ else
   bad "user linger is disabled; services will not start without a login"
 fi
 
-if [[ "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/health 2>/dev/null || true)" == "200" ]]; then
+if [[ "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$APP_URL/api/health" 2>/dev/null || true)" == "200" ]]; then
   pass "app health is 200"
 else
-  bad "app health is not 200 at http://127.0.0.1:8787/api/health"
+  bad "app health is not 200 at $APP_URL/api/health"
 fi
 
 if command -v ss >/dev/null 2>&1; then
-  if ss -ltn 2>/dev/null | awk '$4 == "127.0.0.1:8787" { found = 1 } END { exit !found }'; then
-    pass "app is bound to 127.0.0.1:8787"
-  else
-    bad "app is not bound to 127.0.0.1:8787"
-  fi
+  case "$APP_HOSTPORT" in
+    127.0.0.1:*|localhost:*)
+      if ss -ltn 2>/dev/null | awk -v hp="$APP_HOSTPORT" '$4 == hp { found = 1 } END { exit !found }'; then
+        pass "app is bound to $APP_HOSTPORT"
+      else
+        bad "app is not bound to $APP_HOSTPORT"
+      fi
+      ;;
+    *)
+      warn "skipping local bind check for $APP_URL"
+      ;;
+  esac
 fi
 
 if [[ -f "$STABLE_FILE" ]]; then
@@ -174,16 +186,16 @@ fi
 
 # Verify the access boundaries that do not need an account. These requests are
 # rejected before any mutation, so the validation is safe to run against live.
-state_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/state 2>/dev/null || true)
+state_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$APP_URL/api/state" 2>/dev/null || true)
 [[ "$state_code" == "401" ]] && pass "unauthenticated state is 401" || bad "unauthenticated state returned ${state_code:-000}; expected 401"
 
 csrf_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' -H 'Origin: https://evil.invalid' \
-  --data '{"type":"serverControl"}' http://127.0.0.1:8787/api/action 2>/dev/null || true)
+  --data '{"type":"serverControl"}' "$APP_URL/api/action" 2>/dev/null || true)
 [[ "$csrf_code" == "403" ]] && pass "cross-origin action is 403" || bad "cross-origin action returned ${csrf_code:-000}; expected 403"
 
 heartbeat_code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' -X POST \
-  -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:8787/api/bot/heartbeat 2>/dev/null || true)
+  -H 'Content-Type: application/json' --data '{}' "$APP_URL/api/bot/heartbeat" 2>/dev/null || true)
 case "$heartbeat_code" in
   401|503) pass "unauthenticated heartbeat is rejected" ;;
   *) bad "unauthenticated heartbeat returned ${heartbeat_code:-000}; expected 401 or 503" ;;

@@ -6,7 +6,7 @@ const USER = process.env.TUNNEL_USER || "";
 const PASS = process.env.TUNNEL_PASS || "";
 const listenHost = process.env.KOBA_PROXY_HOST || "127.0.0.1";
 const listenPort = Number(process.env.KOBA_PROXY_PORT || 8788);
-const upstreamUrl = new URL(process.env.KOBA_APP_URL || "http://127.0.0.1:8787");
+const upstreamUrl = new URL(process.env.KOBA_APP_URL || `http://127.0.0.1:${process.env.KOBA_PORT || "8787"}`);
 
 if (!USER || !PASS) {
   console.error("TUNNEL_USER and TUNNEL_PASS are required");

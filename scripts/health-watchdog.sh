@@ -2,7 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_URL="${KOBA_APP_URL:-http://127.0.0.1:8787}"
+APP_PORT="${KOBA_PORT:-8787}"
+APP_URL="${KOBA_APP_URL:-http://127.0.0.1:${APP_PORT}}"
+APP_URL="${APP_URL%/}"
 AUTH_FILE="$ROOT_DIR/.run/koba-tunnel/auth.env"
 STABLE_FILE="$ROOT_DIR/.run/koba-tunnel/stable.env"
 PROXY_URL="${KOBA_PROXY_URL:-http://127.0.0.1:8788}"

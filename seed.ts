@@ -518,6 +518,9 @@ export function createSeed() {
     emailSenderHits: {} as Record<string, number[]>,
     emailDeadLetters: [] as EmailDeadLetter[],
     emailLastWebhookAt: 0,
+    quotes: [] as QuoteRequest[],
+    billingChanges: [] as BillingChange[],
+    blacklist: { guilds: [] as BlacklistEntry[], users: [] as BlacklistEntry[] },
     bot: { lastSeen: 0, tag: "" },
   };
 }
@@ -557,6 +560,54 @@ export type Account = {
   createdAt: number;
 };
 
+/**
+ * One add-on change as Stripe accepted it. Kept so support can answer "why was I
+ * charged $3.12" without opening the Stripe dashboard, and so an owner can see
+ * the credits their removals produced.
+ */
+export type BillingChange = {
+  id: string;
+  at: number;
+  accountId: string;
+  email?: string;
+  op: "add" | "remove" | "plan" | "cancel";
+  quantity: number;
+  interval: "month" | "year";
+  /** Set for `plan` entries: which tier was bought. */
+  plan?: "pro" | "max";
+  /** Extra servers after the change. */
+  target: number;
+  /** The single proration instant the change was priced at. */
+  proratedAt: number;
+  /** Change to the next invoice in minor units; null when Stripe could not price it. */
+  amountDue: number | null;
+  currency: string;
+  status: string;
+  /** Stripe's own id for this event, so a replayed webhook cannot log twice. */
+  sourceId?: string;
+  /** The invoice the proration will land on, once Stripe has priced it. */
+  invoiceId?: string | null;
+  /** Epoch seconds a scheduled cancellation takes effect. */
+  endsAt?: number | null;
+  /** What that invoice line actually says; may differ from the quote by tax or discounts. */
+  settledAmount?: number | null;
+  settledCurrency?: string | null;
+};
+
+/** Bulk-network quote request from the public pricing page. */
+export type QuoteRequest = {
+  id: string;
+  name: string;
+  email: string;
+  network: string;
+  servers: number;
+  note: string;
+  at: number;
+  emailed: boolean;
+  /** Staff flagged this lead as answered from the dashboard. */
+  contacted?: boolean;
+};
+
 export type PublicPageContent = {
   slug: string;
   name: string;
@@ -565,6 +616,15 @@ export type PublicPageContent = {
   banner?: string;
   socials: Record<string, string>;
   show: { shop: boolean; marketplace: boolean; clans: boolean };
+};
+
+export type BlacklistEntry = {
+  /** Discord snowflake of the blocked server or user. */
+  id: string;
+  reason: string;
+  at: number;
+  /** Staff email that added the entry. */
+  by: string;
 };
 
 export type PublicPageRecord = {

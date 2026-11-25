@@ -1093,6 +1093,21 @@ button:focus-visible,
 .plan-list li { position: relative; padding-left: 15px; color: #525a65; font-size: 10.5px; line-height: 1.5; }
 .plan-list li::before { position: absolute; top: .45em; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--brand); content: ""; }
 .plan-cta { width: 100%; margin-top: auto; min-height: 40px; }
+.plan-addon { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-top: 20px; padding: 18px 22px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.plan-addon-text { max-width: 640px; }
+.plan-addon-text strong { display: block; color: var(--ink); font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
+.plan-addon-text p { margin: 6px 0 0; color: var(--soft); font-size: 10.5px; line-height: 1.6; }
+.plan-addon-cta { flex: none; min-height: 38px; }
+.plan-addon-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.plan-compare { margin-top: 26px; }
+.plan-compare h3 { margin: 0 0 12px; color: var(--ink); font-size: 15px; font-weight: 720; letter-spacing: -.03em; }
+.plan-compare-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--white); }
+.plan-compare table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+.plan-compare caption { padding: 0; }
+.plan-compare thead th { padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-align: left; text-transform: uppercase; }
+.plan-compare tbody th { padding: 9px 12px; color: var(--ink); font-weight: 650; text-align: left; white-space: nowrap; }
+.plan-compare tbody td { padding: 9px 12px; border-top: 1px solid var(--line); color: #525a65; }
+.plan-compare tbody tr:first-child th, .plan-compare tbody tr:first-child td { border-top: 0; }
 .plan-note { max-width: 890px; margin: 18px auto 0; color: var(--soft); font-size: 10px; line-height: 1.6; text-align: center; }
 @media (max-width: 980px) {
   .plans-grid { grid-template-columns: 1fr; max-width: 560px; margin: 0 auto; }
@@ -1370,4 +1385,25 @@ button:focus-visible,
   }
   .hero-anim, .reveal { opacity: 1 !important; transform: none !important; }
   .terminal-cursor { animation: none; }
+}
+
+/* Bulk quote form inside the extra-server panel */
+.plan-quote { flex-basis: 100%; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); }
+.plan-quote summary { cursor: pointer; color: var(--brand); font-size: 10.5px; font-weight: 700; letter-spacing: .05em; list-style: none; text-transform: uppercase; }
+.plan-quote summary::-webkit-details-marker { display: none; }
+.plan-quote summary::after { content: "+"; margin-left: 7px; }
+.plan-quote[open] summary::after { content: "–"; }
+.quote-form { display: grid; gap: 10px; margin-top: 12px; }
+.quote-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.quote-field { display: grid; gap: 4px; }
+.quote-field span { color: var(--soft); font-size: 9.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.quote-field input, .quote-field textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--ink); font: inherit; font-size: 12px; }
+.quote-field input:focus-visible, .quote-field textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.quote-honeypot { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.quote-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.quote-status { margin: 0; color: var(--soft); font-size: 10.5px; }
+.quote-status[data-state="ok"] { color: var(--green, #2f9e64); }
+.quote-status[data-state="error"] { color: var(--red, #c0392b); }
+@media (max-width: 640px) {
+  .quote-grid { grid-template-columns: 1fr; }
 }

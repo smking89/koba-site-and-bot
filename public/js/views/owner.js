@@ -1,7 +1,45 @@
-import { esc, fmt, icon, toast } from "../ui.js";
-import { botStatus, botOverview, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getPlan, openBillingPortal, retryEmailDeadLetter, saveGuild, startTrial, unlinkGuild } from "../api.js";
+import { esc, fmt, icon, timeAgo, toast } from "../ui.js";
+import { addPlanServer, botStatus, botOverview, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, quoteLeads, removePlanServer, retryEmailDeadLetter, saveGuild, setQuoteContacted, startTrial, unlinkGuild } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
+
+// A network with 20+ game servers should not render one long table per page load.
+const SERVER_PAGE_SIZE = 8;
+let serverPage = 0;
+
+const clampServerPage = (count, page) => {
+  const last = Math.max(0, Math.ceil(count / SERVER_PAGE_SIZE) - 1);
+  return Math.max(0, Math.min(Math.trunc(Number(page) || 0), last));
+};
+
+const serverRowsMarkup = (servers, page) => {
+  const start = clampServerPage(servers.length, page) * SERVER_PAGE_SIZE;
+  const visible = servers.slice(start, start + SERVER_PAGE_SIZE);
+  if (!visible.length) {
+    return `<tr><td colspan="4"><div class="empty">No game servers yet — add one with <span class="mono">/setup</span>.</div></td></tr>`;
+  }
+  return visible
+    .map(
+      (s) =>
+        `<tr><td><strong>${esc(s.label)}</strong></td><td class="num">${s.players ?? "—"}${s.maxPlayers ? `/${s.maxPlayers}` : ""}</td><td class="dim">${s.wipes?.length ?? 0}</td><td><span class="tag ${s.connected ? "tag--green" : "tag--red"}">${s.connected ? "connected" : "offline"}</span></td></tr>`,
+    )
+    .join("");
+};
+
+const serverPagerMarkup = (servers, page) => {
+  if (servers.length <= SERVER_PAGE_SIZE) return "";
+  const current = clampServerPage(servers.length, page);
+  const last = Math.max(0, Math.ceil(servers.length / SERVER_PAGE_SIZE) - 1);
+  const start = current * SERVER_PAGE_SIZE;
+  const shown = Math.min(servers.length, start + SERVER_PAGE_SIZE);
+  return `<div class="row row--between" style="padding:10px 16px 12px;gap:8px">
+          <span class="hint">Showing ${start + 1}–${shown} of ${servers.length} game servers</span>
+          <div class="row" style="gap:6px">
+            <button class="btn btn--xs btn--ghost" type="button" data-servers-page="${current - 1}" ${current === 0 ? "disabled" : ""}>Previous</button>
+            <button class="btn btn--xs btn--ghost" type="button" data-servers-page="${current + 1}" ${current >= last ? "disabled" : ""}>Next</button>
+          </div>
+        </div>`;
+};
 
 export const title = "Business dashboard";
 export function subtitle() {
@@ -9,6 +47,7 @@ export function subtitle() {
 }
 
 export function render(state, ctx) {
+  serverPage = 0;
   const hero = profileHero({
     session: ctx?.session,
     displayName: ctx?.session?.name ?? "Business account",
@@ -23,10 +62,20 @@ export function render(state, ctx) {
   </section>
   <section class="card" data-plan-card>
     <div class="card-head">
-      <div><h3>Plan &amp; trial</h3><p>Start your 30-day Pro or Max trial from here — no card required.</p></div>
+      <div><h3>Plan &amp; trial</h3><p>Start your 2-month Pro or Max trial from here — no card required.</p></div>
       <span class="tag" data-plan-badge>checking</span>
     </div>
     <div data-plan-body><p class="hint">Loading plan status…</p></div>
+  </section>
+  <section class="card" data-quote-leads hidden>
+    <div class="card-head">
+      <div><h3>Bulk quote leads</h3><p>Requests from the pricing page. Visible to staff accounts only.</p></div>
+      <div class="card-head__actions">
+        <span class="tag" data-quote-leads-count>—</span>
+        <button class="btn btn--sm btn--ghost" type="button" data-quote-leads-refresh>Refresh</button>
+      </div>
+    </div>
+    <div data-quote-leads-body><p class="hint">Loading leads…</p></div>
   </section>
   <section class="card" data-email-deadletters>
     <div class="card-head">
@@ -45,6 +94,16 @@ export function render(state, ctx) {
 }
 
 const tagFor = (status) => (status === "ok" ? "tag--green" : status === "warn" ? "tag--amber" : "tag--red");
+
+/** Stripe amounts are minor units; the sign is shown by the word "credit" instead. */
+const fmtMoney = (minor, currency = "usd") => {
+  const units = Math.abs(Number(minor) || 0) / 100;
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase() }).format(units);
+  } catch {
+    return `$${units.toFixed(2)}`;
+  }
+};
 
 function control(field) {
   const attrs = `data-path="${esc(field.path)}" data-type="${esc(field.type)}" data-multiple="${field.multiple ? "1" : "0"}"`;
@@ -187,6 +246,64 @@ export function mount(root, ctx) {
     }
   });
   void refreshEmail();
+
+  const leadsCard = root.querySelector("[data-quote-leads]");
+  const leadsBody = leadsCard?.querySelector("[data-quote-leads-body]");
+  const leadsCount = leadsCard?.querySelector("[data-quote-leads-count]");
+
+  const loadLeads = async () => {
+    if (!leadsCard || !leadsBody) return;
+    const result = await quoteLeads();
+    // 403 is the normal case for every customer account: no card at all.
+    if (result.status === 403 || result.status === 401) {
+      leadsCard.hidden = true;
+      return;
+    }
+    leadsCard.hidden = false;
+    if (!result.ok) {
+      leadsBody.innerHTML = `<div class="note note--warn"><span>${icon("bolt")}</span><div><strong>Could not load quote leads</strong><p class="hint" style="margin-top:4px">${esc(result.error || "The dashboard did not answer.")}</p></div></div>`;
+      return;
+    }
+    const leads = Array.isArray(result.quotes) ? result.quotes : [];
+    if (leadsCount) {
+      leadsCount.textContent = leads.length ? `${leads.length} lead${leads.length === 1 ? "" : "s"}` : "none";
+      leadsCount.className = `tag ${leads.length ? "tag--green" : ""}`;
+    }
+    if (!leads.length) {
+      leadsBody.innerHTML = `<div class="empty">No bulk quote requests yet.</div>`;
+      return;
+    }
+    leadsBody.innerHTML = `<div class="table-wrap" style="max-height:420px;overflow:auto">
+      <table><thead><tr><th>When</th><th>Contact</th><th class="num">Servers</th><th>Network</th><th>Note</th><th></th></tr></thead><tbody>
+        ${leads
+          .slice(0, 50)
+          .map(
+            (lead) => `<tr>
+          <td class="dim nowrap">${timeAgo(lead.at)}</td>
+          <td><strong>${esc(lead.name || "—")}</strong><p class="hint" style="margin:3px 0 0"><a href="mailto:${esc(lead.email)}">${esc(lead.email)}</a></p></td>
+          <td class="num">${fmt(lead.servers)}</td>
+          <td class="dim">${esc(lead.network || "—")}</td>
+          <td><span class="hint">${esc((lead.note || "").slice(0, 140) || "—")}</span>${lead.emailed === false ? `<p class="hint" style="margin:3px 0 0">notification not sent</p>` : ""}</td>
+          <td class="nowrap"><button class="btn btn--xs ${lead.contacted ? "btn--ghost" : ""}" type="button" data-quote-contact="${esc(lead.id)}" data-quote-contacted="${lead.contacted ? "1" : "0"}">${lead.contacted ? "Contacted ✓" : "Mark contacted"}</button></td>
+        </tr>`,
+          )
+          .join("")}
+      </tbody></table></div>`;
+  };
+
+  leadsCard?.querySelector("[data-quote-leads-refresh]")?.addEventListener("click", loadLeads);
+  leadsBody?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const button = target?.closest("[data-quote-contact]");
+    if (!button || button.disabled) return;
+    const contacted = button.dataset.quoteContacted !== "1";
+    button.disabled = true;
+    const result = await setQuoteContacted(button.dataset.quoteContact, contacted);
+    toast(result.ok ? (contacted ? "Marked contacted." : "Marked as new again.") : result.error || "Could not update that lead.", result.ok ? "ok" : "error");
+    await loadLeads();
+  });
+  void loadLeads();
+
   let guild = ctx.session?.guildId || "";
   const checkoutParams = new URLSearchParams(location.search);
   const checkoutState = checkoutParams.get("checkout");
@@ -264,7 +381,7 @@ export function mount(root, ctx) {
       : "";
     if (!guild) {
       planBadge.textContent = "waiting for server";
-      planBody.innerHTML = `<div class="note"><span>${icon("discord")}</span><div><strong>Connect your Discord server to start a trial</strong><p class="hint" style="margin-top:4px">KOBAbot must be in the server, and you must be its owner or have Manage Server. The trial gives you Pro or Max access for 30 days on one Discord server and one game server.</p></div></div>`;
+      planBody.innerHTML = `<div class="note"><span>${icon("discord")}</span><div><strong>Connect your Discord server to start a trial</strong><p class="hint" style="margin-top:4px">KOBAbot must be in the server, and you must be its owner or have Manage Server. The trial gives you Pro or Max access for 60 days on one Discord server and one game server.</p></div></div>`;
       return;
     }
     if (!ctx.session?.discordId) {
@@ -281,13 +398,58 @@ export function mount(root, ctx) {
     }
     const plan = result.plan ?? { id: "basic", label: "Basic" };
     const limits = plan.limits ?? {};
+    const addon = result.addon ?? {};
+    const extraServers = Math.max(0, Number(addon.extraServers) || 0);
+    const addonMax = Number(addon.max) || 10;
+    const addonTag = extraServers > 0
+      ? `<span class="tag tag--green">${extraServers} extra server${extraServers === 1 ? "" : "s"}</span>`
+      : "";
+    // Both intervals are offered when the site has a price for each. Stripe cannot
+    // mix them on one subscription, so a mismatch is the server's 409 to answer.
+    const addServerButtons = addon.available && extraServers < addonMax
+      ? [
+          addon.monthly ? `<button class="btn btn--sm btn--ghost" type="button" data-add-server="month">Add a game server · $4.99/mo</button>` : "",
+          addon.yearly ? `<button class="btn btn--sm btn--ghost" type="button" data-add-server="year">Add a game server · $49.90/yr</button>` : "",
+        ].filter(Boolean).join("")
+      : "";
+    // Removing is the other half of the proration story: the unused time comes
+    // back as a credit on the next invoice instead of billing forever.
+    const removeServerButton = addon.available && extraServers > 0
+      ? `<button class="btn btn--sm btn--ghost" type="button" data-remove-server>Remove a game server</button>`
+      : "";
+    const seats = result.seats ?? null;
+    const seatTag = seats?.active
+      ? `<span class="tag" title="Discord-server seats included with your plan">${seats.used}/${seats.limit} seats · ${seats.included} included</span>`
+      : "";
+    const seatHistory = (seats?.history ?? []).slice(0, 3);
+    const seatHistoryLine = seatHistory.length
+      ? `<p class="hint" style="margin-top:8px">Recent seat moves: ${seatHistory
+          .map((entry) => `${entry.action === "attach" ? "Attached" : entry.action === "detach" ? "Released" : "Moved"} ${esc(entry.name || entry.guildId)} · ${timeAgo(entry.at)}`)
+          .join(" · ")}</p>`
+      : "";
+    const attachedHere = Boolean(seats?.active && seats.servers?.some((seat) => String(seat.id) === String(guild)));
+    const seatButton = seats?.active
+      ? attachedHere
+        ? `<button class="btn btn--sm btn--ghost" type="button" data-seat="detach">Release this server</button>`
+        : seats.used < seats.limit
+          ? `<button class="btn btn--sm btn--ghost" type="button" data-seat="attach">Use a seat here</button>`
+          : `<span class="hint">All ${seats.limit} seats are in use.</span>`
+      : "";
+    // Swap: move the seat from another attached server straight onto this one.
+    const otherSeats = (seats?.servers ?? []).filter((seat) => String(seat.id) !== String(guild));
+    const seatSwap = seats?.active && !attachedHere && otherSeats.length
+      ? `<select data-seat-from aria-label="Server to move the seat from" style="min-height:32px;max-width:210px">${otherSeats.map((seat) => `<option value="${esc(seat.id)}">${esc(seat.name || seat.id)}</option>`).join("")}</select><button class="btn btn--sm btn--ghost" type="button" data-seat="transfer">Move that seat here</button>`
+      : "";
+    const linkHint = addon.linkRequired
+      ? `<span class="hint">Link Discord to add game servers. <a href="#/link">Link now</a></span>`
+      : "";
     const requested = String(ctx.session?.requestedPlan || "").toLowerCase();
     planBadge.textContent = plan.trial ? "trial active" : plan.id === "basic" ? "free plan" : "active";
     planBadge.className = `tag ${plan.trial ? "tag--green" : plan.id === "basic" ? "" : "tag--green"}`;
     const trialEnds = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString() : "";
     const summary = `<div class="row row--wrap" style="gap:8px"><span class="tag tag--mono">${esc(plan.label || plan.id || "Basic")}</span>
-      ${plan.trial ? `<span class="tag tag--green">30-day trial${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : plan.id !== "basic" ? `<span class="tag tag--green">${esc(plan.source || "active")}${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : `<span class="tag">no card required</span>`}
-      <span class="hint">${fmt(limits.discordServers ?? 1)} Discord · ${fmt(limits.rconServers ?? 1)} game server${Number(limits.rconServers) === 1 ? "" : "s"}</span></div>`;
+      ${plan.trial ? `<span class="tag tag--green">2-month trial${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : plan.id !== "basic" ? `<span class="tag tag--green">${esc(plan.source || "active")}${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : `<span class="tag">no card required</span>`}
+      <span class="hint">${fmt(limits.discordServers ?? 1)} Discord · ${fmt(limits.rconServers ?? 1)} game server${Number(limits.rconServers) === 1 ? "" : "s"}</span>${addonTag}${seatTag}</div>`;
     const portalButton = result.portalAvailable
       ? `<button class="btn btn--sm btn--ghost" type="button" data-billing-portal>Manage billing</button>`
       : "";
@@ -313,8 +475,163 @@ export function mount(root, ctx) {
         : portalButton
           ? "Use Manage billing to update payment details, switch plans or cancel."
           : "Manage seats, billing and server limits from KOBAbot's <span class=\"mono\">/checkout</span> panel.";
-      planBody.innerHTML = `${summary}<p class="hint" style="margin-top:10px">Your ${esc(plan.trial ? "trial" : "plan")} is active. ${copy}</p>
-        <div class="row row--wrap" style="margin-top:10px;gap:8px">${canBuy ? buyChoices : ""}${portalButton}${disconnectButton}</div>`;
+      planBody.innerHTML = `${summary}<p class="hint" style="margin-top:10px">Your ${esc(plan.trial ? "trial" : "plan")} is active. ${copy}</p>${seatHistoryLine}
+        <div class="row row--wrap" style="margin-top:10px;gap:8px">${canBuy ? buyChoices : ""}${addServerButtons}${removeServerButton}${seatButton}${seatSwap}${portalButton}${disconnectButton}${linkHint}</div>`;
+      planBody.querySelectorAll("[data-seat]").forEach((button) =>
+        button.addEventListener("click", async () => {
+          const action = button.dataset.seat;
+          const fromGuildId = planBody.querySelector("[data-seat-from]")?.value || "";
+          if (action === "transfer" && !fromGuildId) return toast("Choose the server to move the seat from.", "error");
+          button.disabled = true;
+          const moved = await planSeat(action, { guildId: guild, ...(action === "transfer" ? { fromGuildId } : {}) });
+          button.disabled = false;
+          if (!moved.ok) return toast(moved.error || "Could not move that seat.", "error");
+          toast(
+            action === "detach"
+              ? "Seat released — this server is back on Basic."
+              : action === "transfer"
+                ? "Seat moved to this server."
+                : "Seat attached to this server.",
+            "ok",
+          );
+          await loadPlan();
+        }),
+      );
+      // A confirmed change can still be refused: the quote expired while the
+      // dialog was open, or Stripe now prices it differently. Ask again with the
+      // new figure rather than charging something the customer never saw.
+      // An inline field rather than a browser prompt: the code arrives by email
+      // and the customer types it without leaving the card they are reading.
+      const askCode = (sentTo) =>
+        new Promise((resolve) => {
+          const form = document.createElement("form");
+          form.className = "row row--wrap seat-stepup";
+          form.style.cssText = "margin-top:10px;gap:8px;align-items:center";
+          form.innerHTML = `<span class="hint">Code sent to ${esc(sentTo)}</span>
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required aria-label="6-digit confirmation code" style="max-width:120px;min-height:32px;letter-spacing:2px">
+            <button class="btn btn--sm btn--primary" type="submit">Confirm charge</button>
+            <button class="btn btn--sm btn--ghost" type="button" data-stepup-cancel>Cancel</button>`;
+          const finish = (value) => {
+            form.remove();
+            resolve(value);
+          };
+          form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            const code = String(form.elements.code?.value || "").trim();
+            if (!/^\d{6}$/.test(code)) return toast("Enter the six-digit code from the email.", "error");
+            finish(code);
+          });
+          form.querySelector("[data-stepup-cancel]")?.addEventListener("click", () => finish(null));
+          planBody.appendChild(form);
+          form.elements.code?.focus();
+        });
+      const runSeatChange = async (button, op, interval) => {
+        button.disabled = true;
+        try {
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            const preview = await previewPlanServer({ op, quantity: 1, ...(interval ? { interval } : {}) });
+            if (!preview.ok) return toast(preview.error || "Could not price that change.", "error");
+            const amount =
+              preview.amountDue === 0
+                ? "No additional charge today."
+                : preview.credit
+                  ? `About ${preview.formatted} will be credited to your next invoice.`
+                  : `About ${preview.formatted} will be added to your next invoice.`;
+            const question = op === "remove" ? "Remove one game server?" : "Add one game server?";
+            if (!confirm(`${question}\n\n${amount}`)) return;
+            const apply = (code) =>
+              op === "remove"
+                ? removePlanServer(1, preview.proratedAt, preview.amountDue)
+                : addPlanServer(1, interval, preview.proratedAt, preview.amountDue, code);
+            let result = await apply();
+            // Email confirmation: a paid change comes back needing a code. Send
+            // one, ask for it, then replay the same quote once.
+            if (!result.ok && ["stepup_required", "stepup_expired", "stepup_invalid"].includes(result.code)) {
+              const sent = await planStepUp();
+              if (!sent.ok) return toast(sent.error || "Could not send a confirmation code.", "error");
+              const code = await askCode(sent.sentTo || "your address");
+              if (code === null) return toast("No code entered — the change was not made.", "error");
+              result = await apply(code);
+            }
+            if (result.ok) {
+              toast(
+                op === "remove"
+                  ? result.extraServers
+                    ? `Extra server removed — ${result.extraServers} left. The unused time is credited to your next invoice.`
+                    : "Extra server removed. The unused time is credited to your next invoice."
+                  : result.pending
+                    ? "Your bank needs to confirm the new charge — finish it under Manage billing."
+                    : `Game server added${result.extraServers ? ` (${result.extraServers} extra)` : ""}. KOBAbot applies it within a few minutes.`,
+                "ok",
+              );
+              await loadPlan();
+              return;
+            }
+            // Anything other than a stale or moved quote is a real failure.
+            if (result.code !== "quote_expired" && result.code !== "quote_changed") {
+              return toast(result.error || "Could not change your servers.", "error");
+            }
+          }
+          toast("The price kept changing. Please try again in a moment.", "error");
+        } finally {
+          button.disabled = false;
+        }
+      };
+      planBody.querySelectorAll("[data-remove-server]").forEach((button) =>
+        button.addEventListener("click", () => runSeatChange(button, "remove")),
+      );
+      planBody.querySelectorAll("[data-add-server]").forEach((button) =>
+        button.addEventListener("click", () => runSeatChange(button, "add", button.dataset.addServer === "year" ? "year" : "month")),
+      );
+      // The audit log: what each change actually did to the next invoice, so a
+      // charge is explainable without opening Stripe.
+      const changes = await planChanges();
+      if (changes.ok && Array.isArray(changes.changes) && changes.changes.length) {
+        const line = document.createElement("p");
+        line.className = "hint";
+        line.dataset.planChanges = "";
+        line.style.marginTop = "10px";
+        line.textContent = `Billing changes: ${changes.changes
+          .slice(0, 4)
+          .map((entry) => {
+            const when = timeAgo(entry.at);
+            if (entry.op === "cancel") {
+              if (entry.status === "scheduled") {
+                return `Plan ends ${entry.endsAt ? new Date(entry.endsAt * 1000).toLocaleDateString() : "at period end"} · ${when}`;
+              }
+              if (entry.status === "resumed") return `Cancellation undone · ${when}`;
+              const label = entry.status === "unpaid" ? "Plan unpaid" : entry.status === "incomplete_expired" ? "Checkout expired" : "Plan cancelled";
+              return `${label} · ${when}`;
+            }
+            // A settled line is what Stripe will bill; before that the stored
+            // amount is only the projection the customer was shown.
+            const settled = entry.settledAmount !== null && entry.settledAmount !== undefined;
+            const value = settled ? entry.settledAmount : entry.amountDue;
+            if (value === null || value === undefined) {
+              return `${entry.op === "plan" ? "Plan" : entry.op === "remove" ? "−" : "+"} · amount pending · ${when}`;
+            }
+            const money = `${settled ? "" : "≈"}${fmtMoney(value, entry.settledCurrency || entry.currency)}`;
+            if (entry.op === "plan") {
+              return `${entry.plan === "max" ? "Max" : "Pro"} ${entry.interval === "year" ? "yearly" : "monthly"} · ${money} · ${when}`;
+            }
+            return `${entry.op === "remove" ? "−" : "+"}${entry.quantity} server${entry.quantity === 1 ? "" : "s"} · ${money}${Number(value) < 0 ? " credit" : ""} · ${when}`;
+          })
+          .join(" · ")}`;
+        const exportLink = document.createElement("a");
+        exportLink.href = "/api/plan/changes/export";
+        exportLink.download = "";
+        exportLink.textContent = "Export CSV";
+        exportLink.style.marginLeft = "8px";
+        line.append(" ");
+        line.appendChild(exportLink);
+        if (Number(changes.total) > 1000) {
+          const note = document.createElement("span");
+          note.className = "hint";
+          note.textContent = ` (newest 1000 of ${Number(changes.total).toLocaleString()})`;
+          line.appendChild(note);
+        }
+        planBody.appendChild(line);
+      }
       return;
     }
     const choices = ["pro", "max"].map((tier) => {
@@ -400,6 +717,9 @@ export function mount(root, ctx) {
     }
     const guildInfo = overview.guildInfo?.data;
     const servers = overview.servers?.data?.servers ?? [];
+    // Pages render from the response already in hand: changing page must not
+    // re-query the bridge for telemetry the view already has.
+    serverPage = clampServerPage(servers.length, serverPage);
     const checks = overview.health?.data?.report?.checks ?? [];
     const sections = overview.config?.data?.sections ?? [];
     const setup = overview.setup?.data ?? null;
@@ -427,17 +747,10 @@ export function mount(root, ctx) {
           <div class="card-head" style="padding:16px 16px 0"><div><h3>Game servers</h3><p>RCON connections and wipe schedules</p></div></div>
           <div class="table-wrap" style="margin-top:10px">
             <table><thead><tr><th>Server</th><th class="num">Players</th><th>Wipes</th><th>Status</th></tr></thead>
-              <tbody>${
-                servers.length
-                  ? servers
-                      .map(
-                        (s) => `<tr><td><strong>${esc(s.label)}</strong></td><td class="num">${s.players ?? "—"}${s.maxPlayers ? `/${s.maxPlayers}` : ""}</td><td class="dim">${s.wipes?.length ?? 0}</td><td><span class="tag ${s.connected ? "tag--green" : "tag--red"}">${s.connected ? "connected" : "offline"}</span></td></tr>`,
-                      )
-                      .join("")
-                  : `<tr><td colspan="4"><div class="empty">No game servers yet — add one with <span class="mono">/setup</span>.</div></td></tr>`
-              }</tbody>
+              <tbody data-servers-body>${serverRowsMarkup(servers, serverPage)}</tbody>
             </table>
           </div>
+          <div data-servers-pager>${serverPagerMarkup(servers, serverPage)}</div>
         </section>
 
         <section class="card">
@@ -578,6 +891,26 @@ export function mount(root, ctx) {
         pollJob();
       }
     }
+
+    // Both the table body and the pager are replaced in place, so paging is a
+    // local re-render with no network round trip and no scroll jump.
+    const paintServers = () => {
+      const tbody = bodyEl.querySelector("[data-servers-body]");
+      const pager = bodyEl.querySelector("[data-servers-pager]");
+      if (tbody) tbody.innerHTML = serverRowsMarkup(servers, serverPage);
+      if (pager) pager.innerHTML = serverPagerMarkup(servers, serverPage);
+      bodyEl.querySelectorAll("[data-servers-page]").forEach(bindServerPager);
+    };
+    const bindServerPager = (btn) =>
+      btn.addEventListener("click", () => {
+        const next = Number(btn.dataset.serversPage);
+        if (!Number.isFinite(next)) return;
+        const clamped = clampServerPage(servers.length, next);
+        if (clamped === serverPage) return;
+        serverPage = clamped;
+        paintServers();
+      });
+    bodyEl.querySelectorAll("[data-servers-page]").forEach(bindServerPager);
 
     bodyEl.querySelectorAll("[data-fix]").forEach((btn) =>
       btn.addEventListener("click", async () => {

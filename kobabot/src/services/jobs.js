@@ -26,6 +26,7 @@ import { startPlanSyncLoop } from './site-plan-sync.js';
 import { startBlacklistLoop } from './site-blacklist.js';
 import { startOfficialUpdatesLoop } from './official-updates.js';
 import { startAutoBackupLoop } from './auto-backup-service.js';
+import { pruneSeatMoves, SEAT_MOVE_RETENTION_DAYS } from './seat-service.js';
 const log = createLogger('jobs');
 
 /**
@@ -173,6 +174,21 @@ export function startJobs(client) {
   }, 5 * 60_000);
   statusLoop.unref?.();
 
+  // Seat moves are an audit trail for the dashboard plus the 5-minute/daily rate
+  // limit, so old rows are dropped by age instead of accumulating.
+  const sweepSeatMoves = () => {
+    try {
+      const pruned = pruneSeatMoves();
+      if (pruned > 0) log.info(`Pruned ${pruned} seat move(s) older than ${SEAT_MOVE_RETENTION_DAYS} days.`);
+    } catch (error) {
+      log.warn('Seat move retention sweep failed', error);
+    }
+  };
+  const seatMoveLoop = setInterval(sweepSeatMoves, 6 * 3_600_000);
+  seatMoveLoop.unref?.();
+  const firstSeatMoveSweep = setTimeout(sweepSeatMoves, 90_000);
+  firstSeatMoveSweep.unref?.();
+
   // The dashboard writes guild_settings directly. Reload the in-memory settings
   // cache when the newest write timestamp changes so edits apply without a restart.
   let settingsStamp = '';
@@ -205,6 +221,8 @@ export function startJobs(client) {
       clearInterval(circulationLoop);
       clearTimeout(firstCirculationCheck);
       clearInterval(statusLoop);
+      clearInterval(seatMoveLoop);
+      clearTimeout(firstSeatMoveSweep);
       clearInterval(settingsWatch);
       clearInterval(marketLoop);
       stopOnboarding();

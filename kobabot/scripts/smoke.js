@@ -195,7 +195,8 @@ import { leaderboardRows } from '../src/services/leaderboard-service.js';
 import { acceptCallout, callOut, concede, deckFor, expireMatches, matchOf, recordRivalKill, updateCard as updateRivalCard } from '../src/services/rivals-service.js';
 import { getAccount as getRivalAccount } from '../src/db/repositories/players.js';
 import { listAutoBackups, runAutoBackups } from '../src/services/auto-backup-service.js';
-import { getMembership, revokeMembership } from '../src/db/repositories/memberships.js';
+import { getMembership, releaseSiteMembership, revokeMembership, syncSiteMembership } from '../src/db/repositories/memberships.js';
+import { SEAT_MOVE_COOLDOWN_MS, assertSeatMoveAllowed, recordSeatMove, seatView } from '../src/services/seat-service.js';
 import { issueLicense } from '../src/db/repositories/licenses.js';
 import { activateUserLicense, revokeUserLicense, transferUserLicense } from '../src/services/license-service.js';
 import { keywordSearch } from '../src/utils/keyword-search.js';
@@ -533,6 +534,55 @@ async function main() {
       throw new Error(`second subscription did not add a seat: ${JSON.stringify(afterSecondAddon)}`);
     }
     revokeMembership(seatUser);
+  });
+
+  await okAsync('a site plan grants only its included seats', async () => {
+    const siteUser = '200000000000000012';
+    const expiresAt = Date.now() + 30 * 86_400_000;
+    revokeMembership(siteUser);
+    const none = seatSummary(siteUser);
+    syncSiteMembership({ userId: siteUser, tier: 'pro', expiresAt });
+    const pro = seatSummary(siteUser);
+    syncSiteMembership({ userId: siteUser, tier: 'max', expiresAt });
+    const max = seatSummary(siteUser);
+    syncSiteMembership({ userId: siteUser, tier: 'max', expiresAt });
+    const renewed = seatSummary(siteUser);
+    releaseSiteMembership(siteUser);
+    const released = seatSummary(siteUser);
+    if (none.active || none.seatLimit !== 0) throw new Error(`a plan-less user already had seats: ${JSON.stringify(none)}`);
+    if (!pro.active || pro.seatLimit !== 1) throw new Error(`a site Pro plan did not include one seat: ${JSON.stringify(pro)}`);
+    if (max.seatLimit !== 2) throw new Error(`a site Max plan did not include two seats: ${JSON.stringify(max)}`);
+    if (renewed.seatLimit !== 2) throw new Error(`a renewal changed the seat allowance: ${JSON.stringify(renewed)}`);
+    if (released.active) throw new Error(`a released site plan kept its membership: ${JSON.stringify(released)}`);
+  });
+
+  await okAsync('the seat view reports included seats and recent moves', async () => {
+    const viewUser = '200000000000000014';
+    revokeMembership(viewUser);
+    syncSiteMembership({ userId: viewUser, tier: 'max', expiresAt: Date.now() + 30 * 86_400_000 });
+    recordSeatMove({ userId: viewUser, guildId: GUILD, action: 'attach' });
+    const view = seatView(viewUser);
+    if (!view.active || view.limit !== 2 || view.included !== 2) {
+      throw new Error(`a paid plan did not grant its included seats: ${JSON.stringify(view)}`);
+    }
+    if (!view.history.length || view.history[0].action !== 'attach') {
+      throw new Error(`the audit trail lost the move: ${JSON.stringify(view.history)}`);
+    }
+    releaseSiteMembership(viewUser);
+  });
+
+  await okAsync('dashboard seat moves are rate limited', async () => {
+    const mover = '200000000000000015';
+    assertSeatMoveAllowed(mover);
+    recordSeatMove({ userId: mover, guildId: GUILD, action: 'attach' });
+    let blocked = false;
+    try {
+      assertSeatMoveAllowed(mover);
+    } catch {
+      blocked = true;
+    }
+    if (!blocked) throw new Error('a second seat move was allowed inside the cooldown');
+    assertSeatMoveAllowed(mover, Date.now() + SEAT_MOVE_COOLDOWN_MS + 1000);
   });
 
   await okAsync('license ownership moves with the Discord account', async () => {
@@ -2722,7 +2772,7 @@ async function main() {
     });
   }
 
-  // --- plans: prices, one or two servers, 30-day trial, backups ----------
+  // --- plans: prices, one or two servers, 2-month trial, backups ----------
   ok(
     'plans are Basic $0, Pro $9.99 / $99 and Max $17.99 / $179 for one or two servers',
     PLAN_CATALOG.basic.prices.monthly === 0 &&
@@ -2732,7 +2782,8 @@ async function main() {
       PLAN_CATALOG.max.limits.discordServers === 2 && PLAN_CATALOG.max.limits.rconServers === 3 &&
       PLAN_CATALOG.pro.features.backupRestore && !PLAN_CATALOG.basic.features.backupRestore &&
       PLAN_CATALOG.max.features.autoBackups && !PLAN_CATALOG.pro.features.autoBackups &&
-      TRIAL_DAYS === 30,
+      // Pro and Max trials run two months, not the old 30 days.
+      TRIAL_DAYS === 60,
   );
   {
     const trialGuild = '300000000000000001';
@@ -2744,7 +2795,7 @@ async function main() {
     try { startTrial({ guildId: trialGuild, tier: 'basic', ownerId: owner }); } catch { basicRefused = true; }
     const started = startTrial({ guildId: trialGuild, tier: 'max', actorId: owner, ownerId: owner });
     const days = Math.round((started.expiresAt - Date.now()) / 86_400_000);
-    ok('a Max trial lasts 30 days, is marked as a trial and covers 1 Discord + 1 game server', basicRefused && started.id === 'max' && started.trial && days === 30 && started.limits.discordServers === 1 && started.limits.rconServers === 1 && started.features.autoBackups, JSON.stringify({ id: started.id, days, limits: started.limits }));
+    ok('a Max trial lasts 60 days, is marked as a trial and covers 1 Discord + 1 game server', basicRefused && started.id === 'max' && started.trial && days === 60 && started.limits.discordServers === 1 && started.limits.rconServers === 1 && started.features.autoBackups, JSON.stringify({ id: started.id, days, limits: started.limits }));
     let sameGuild = false; let sameOwner = false;
     try { startTrial({ guildId: trialGuild, tier: 'pro', ownerId: owner }); } catch { sameGuild = true; }
     try { startTrial({ guildId: secondGuild, tier: 'pro', ownerId: owner }); } catch { sameOwner = true; }

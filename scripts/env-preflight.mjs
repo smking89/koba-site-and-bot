@@ -150,6 +150,7 @@ if (stripeKey) {
       add("warn", `STRIPE_PRICE_${tier}_ANNUAL is not set; yearly ${tier.toLowerCase()} checkout stays hidden`);
     }
   }
+  if (!env.map.get("STRIPE_PRICE_SEAT")) add("note", "STRIPE_PRICE_SEAT is not set; the dashboard hides the extra-server add-on");
 }
 
 // ── Origin, bridge and OAuth pairs ────────────────────────────────────────

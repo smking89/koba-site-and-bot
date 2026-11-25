@@ -15,7 +15,7 @@ const planLabel = (plan) => (plan === "max" ? "Max" : plan === "pro" ? "Pro" : "
 const registerSub = (plan) => {
   const label = planLabel(plan);
   return label
-    ? `${label} selected. Create a Business account, then connect Discord and your server to start the 30-day trial from your dashboard.`
+    ? `${label} selected. Create a Business account, then connect Discord and your server to start the 2-month trial from your dashboard.`
     : "Start free, then switch to Business whenever you link a server.";
 };
 
@@ -68,10 +68,10 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
         </div>
 
         <div class="auth-providers">
-          <button class="provider ${providers.discord ? "" : "is-off"}" type="button" data-provider="discord" ${providers.discord ? "" : "disabled aria-disabled=\"true\""} title="${providers.discord ? "" : "Discord sign-in is not configured on this server yet."}">
+          <button class="provider ${providers.discord ? "" : "is-off"}" type="button" data-provider="discord" ${providers.discord ? "" : "aria-disabled=\"true\""} title="${providers.discord ? "" : "Discord sign-in is not configured on this server yet."}">
             <span class="provider__logo social-mark social-mark--discord" aria-hidden="true"></span><span>Continue with Discord</span>
           </button>
-          <button class="provider ${providers.xbox ? "" : "is-off"}" type="button" data-provider="xbox" ${providers.xbox ? "" : "disabled aria-disabled=\"true\""} title="${providers.xbox ? "" : "Xbox sign-in is not configured on this server yet."}">
+          <button class="provider ${providers.xbox ? "" : "is-off"}" type="button" data-provider="xbox" ${providers.xbox ? "" : "aria-disabled=\"true\""} title="${providers.xbox ? "" : "Xbox sign-in is not configured on this server yet."}">
             <span class="provider__logo social-mark social-mark--xbox" aria-hidden="true"></span><span>Continue with Xbox</span>
           </button>
         </div>
@@ -97,7 +97,7 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
   </div>`;
 }
 
-export function mountAuth(root, { providers = {}, initialRegister = false, initialType = "player", initialPlan = "" } = {}) {
+export function mountAuth(root, { providers = {}, redirects = {}, initialRegister = false, initialType = "player", initialPlan = "" } = {}) {
   const form = root.querySelector("[data-auth-form]");
   const error = root.querySelector("[data-auth-error]");
   const submit = form.querySelector("[data-submit]");
@@ -149,7 +149,14 @@ export function mountAuth(root, { providers = {}, initialRegister = false, initi
     button.addEventListener("click", () => {
       const provider = button.dataset.provider;
       if (!providers[provider]) {
-        showError(`${provider === "discord" ? "Discord" : "Xbox"} sign-in is not configured on this server yet.`);
+        // Tell the operator exactly what to set and where the callback must be
+        // registered: a disabled button with no feedback reads as broken.
+        const label = provider === "discord" ? "Discord" : "Xbox";
+        const env = provider === "discord" ? "DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET" : "XBOX_CLIENT_ID and XBOX_CLIENT_SECRET";
+        const callback = redirects?.[provider];
+        showError(
+          `${label} sign-in is not configured yet. Set ${env} in the server environment${callback ? ` and register ${callback} as a redirect URI in the ${label} developer portal` : ""}, then restart the dashboard.`,
+        );
         return;
       }
       const planQuery = initialPlan ? `&plan=${encodeURIComponent(initialPlan)}` : "";

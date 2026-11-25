@@ -249,6 +249,9 @@ function chrome() {
 }
 
 let providers = { discord: false, xbox: false };
+// Exact callback URLs this deployment sends, so a failed provider button can say
+// which URI to register instead of just "not configured".
+let oauthRedirects = { discord: "", xbox: "" };
 
 function renderLogin(message = "") {
   document.getElementById("app").classList.add("auth-mode");
@@ -264,7 +267,7 @@ function renderLogin(message = "") {
   const requestedPlan = params.get("plan") === "pro" || params.get("plan") === "max" ? params.get("plan") : "";
   const startType = params.get("role") === "business" || requestedPlan ? "business" : "player";
   root.innerHTML = authMarkup({ providers, message: note, startRegister, startType, startPlan: requestedPlan });
-  mountAuth(root, { providers, initialRegister: startRegister, initialType: startType, initialPlan: requestedPlan });
+  mountAuth(root, { providers, redirects: oauthRedirects, initialRegister: startRegister, initialType: startType, initialPlan: requestedPlan });
 }
 
 function render() {
@@ -346,6 +349,7 @@ async function boot() {
     const result = await getSession();
     session = result.session ?? null;
     providers = result.providers ?? providers;
+    oauthRedirects = result.redirects ?? oauthRedirects;
   } catch {
     session = null;
   }

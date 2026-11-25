@@ -25,8 +25,8 @@ export default {
     const site = env.site.url;
     const purchaseButtons = [];
     if (open) {
-      purchaseButtons.push(linkButton({ label: 'See plans & buy', url: `${site}/#pricing` }));
-      purchaseButtons.push(linkButton({ label: 'Manage your plan', url: `${site}/business/plans` }));
+      purchaseButtons.push(linkButton({ label: 'See plans & buy', url: `${site}/#plans` }));
+      purchaseButtons.push(linkButton({ label: 'Manage your plan', url: `${site}/app/#/owner` }));
       if (config.portalUrl) purchaseButtons.push(linkButton({ label: 'Giveaway portal', url: config.portalUrl }));
       if (config.supportUrl) purchaseButtons.push(linkButton({ label: 'Support', url: config.supportUrl }));
     }
@@ -42,18 +42,18 @@ export default {
       { name: 'Your membership', value: memberActive ? `**${String(membership?.tier ?? 'pro').toUpperCase()}**` : 'No personal membership. Server plans do not require one.', inline: true },
       { name: 'Support', value: 'Identical on every plan. Everyone gets the same support.', inline: true },
       {
-        name: `Basic · ${PLAN_CATALOG.basic.priceLabels.monthly}`,
+        name: `Basic · ${PLAN_CATALOG.basic.priceLabels.monthly} · this server`,
         value: '1 Discord + 1 game server · core bot and 6 core games · 1 giveaway · 14-day analytics · 3 tasks · 1 template · manual export',
         inline: false,
       },
       {
-        name: `Pro · ${PLAN_CATALOG.pro.priceLabels.monthly} or ${PLAN_CATALOG.pro.priceLabels.yearly}`,
+        name: `Pro · ${PLAN_CATALOG.pro.priceLabels.monthly} per server or ${PLAN_CATALOG.pro.priceLabels.yearly}`,
         value: '1 Discord + 1 game server · full games + jackpot/raffle · full telemetry · 5 giveaways · 1 branded hosted page (5k entrants) · 90-day analytics + CSV · 25 tasks · all templates · 1-click backup and restore',
         inline: false,
       },
       {
-        name: `Max · ${PLAN_CATALOG.max.priceLabels.monthly} or ${PLAN_CATALOG.max.priceLabels.yearly}`,
-        value: '2 Discord + 3 game servers · everything in Pro · network events · 15 giveaways · 5 hosted pages (25k entrants) · white-label · 365-day analytics · 100 tasks · custom templates · automatic backups',
+        name: `Max · ${PLAN_CATALOG.max.priceLabels.monthly} for 2 servers or ${PLAN_CATALOG.max.priceLabels.yearly}`,
+        value: '2 Discord + 3 game servers · everything in Pro · network events · 15 giveaways · 5 hosted pages (25k entrants) · 365-day analytics · one dashboard for every server · 100 tasks · custom templates · automatic backups',
         inline: false,
       },
       {
@@ -80,7 +80,7 @@ export default {
         params.notice ??
         (open
           ? config.note ||
-            `Basic is free forever. Pro is ${PLAN_CATALOG.pro.priceLabels.monthly} and Max is ${PLAN_CATALOG.max.priceLabels.monthly}, each with a ${TRIAL_DAYS}-day free trial. Extra servers are ${EXTRA_SERVER_PRICING.label}. Support is the same on every plan.`
+            `Basic is free forever. Pro is ${PLAN_CATALOG.pro.priceLabels.monthly} and Max is ${PLAN_CATALOG.max.priceLabels.monthly}, each with a ${TRIAL_DAYS}-day free trial. Extra Discord or game servers are ${EXTRA_SERVER_PRICING.label} each. Support is the same on every plan.`
           : 'Checkout is closed right now. Ask a server administrator for access.'),
       fields,
       footer: plan.expiresAt

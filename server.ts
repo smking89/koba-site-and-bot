@@ -13,6 +13,8 @@ import {
   SIGN_MATERIALS,
   BUILD_KINDS,
   type Account,
+  type BillingChange,
+  type BlacklistEntry,
   type ConsoleLink,
   type ConsolePlatform,
   type DB,
@@ -25,7 +27,7 @@ import { pageMarkup } from "./public/js/public-page-view.js";
 import { esc } from "./public/js/ui.js";
 import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./email-routing.mjs";
 import { createServer } from "node:http";
-import { createHash, createHmac, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -63,6 +65,25 @@ function loadDB(): DB {
         ? saved.emailDeadLetters.map((entry: any) => ({ ...entry, alias: String(entry?.alias ?? ""), target: String(entry?.target ?? "") }))
         : [];
       merged.emailLastWebhookAt = Number(saved.emailLastWebhookAt) || 0;
+      // Bulk quote leads arrived after the first databases were written.
+      merged.quotes = Array.isArray(saved.quotes) ? saved.quotes : [];
+      // The billing change log arrived later still; older files simply have none.
+      merged.billingChanges = Array.isArray(saved.billingChanges) ? saved.billingChanges : [];
+      // The bot blacklist arrived with the internal route. Older files have no
+      // list, and a malformed entry must never block (or unblock) anyone.
+      const uniqueBlacklist = (list: unknown): BlacklistEntry[] => {
+        const seen = new Set<string>();
+        return (Array.isArray(list) ? list : []).flatMap((entry: any) => {
+          const id = String(entry?.id ?? "").trim();
+          if (!/^\d{15,25}$/.test(id) || seen.has(id)) return [];
+          seen.add(id);
+          return [{ id, reason: String(entry?.reason ?? "").slice(0, 200), at: Number(entry?.at) || 0, by: String(entry?.by ?? "").slice(0, 80) }];
+        });
+      };
+      merged.blacklist = {
+        guilds: uniqueBlacklist((saved as any).blacklist?.guilds),
+        users: uniqueBlacklist((saved as any).blacklist?.users),
+      };
       // Older databases predate the VIP kit flag. Keep the seeded VIP kit
       // restricted after an upgrade instead of quietly making it public.
       const vipKit = merged.kits.find((kit) => kit.id === "kit4");
@@ -289,6 +310,174 @@ const STRIPE_PRICES: Record<BillingTier, Record<BillingInterval, string>> = {
   },
 };
 const stripePrice = (tier: BillingTier, interval: BillingInterval) => STRIPE_PRICES[tier][interval];
+
+// Extra Discord or game servers are sold as one more recurring item on the
+// account's existing plan subscription, so a single subscription always
+// describes one account's tier and its extra servers. The item quantity is the
+// number of extra servers (one extra game server per seat).
+type SeatInterval = "month" | "year";
+const STRIPE_SEAT_PRICES: Record<SeatInterval, string> = {
+  month: String(process.env.STRIPE_PRICE_SEAT || "").trim(),
+  year: String(process.env.STRIPE_PRICE_SEAT_ANNUAL || process.env.STRIPE_PRICE_SEAT_YEARLY || "").trim(),
+};
+const seatPrice = (interval: SeatInterval) => STRIPE_SEAT_PRICES[interval];
+const seatPriceIds = () => Object.values(STRIPE_SEAT_PRICES).filter(Boolean);
+// A hard ceiling keeps a mistyped quantity from creating a large charge.
+const MAX_EXTRA_SERVERS = 10;
+
+type SeatChange = { seatItem: any | null; usedSeats: number; target: number; updateItems: any[] };
+type SeatChangeError = { error: string; code?: string };
+type SeatRequest = { op: "add" | "remove"; interval: SeatInterval; price: string; quantity: number };
+type SeatRequestError = { status: number; code?: string; error: string };
+const isSeatChange = (value: SeatChange | SeatChangeError): value is SeatChange => "updateItems" in value;
+
+/**
+ * Pure: the item list a seat change would send and the resulting seat count, so
+ * the preview and the mutation can never disagree about what is being bought.
+ */
+function buildSeatChange(items: any[], op: "add" | "remove", quantity: number, price: string): SeatChange | SeatChangeError {
+  const seatIds = seatPriceIds();
+  const seatItem = items.find((item) => seatIds.includes(String(item?.price?.id || ""))) ?? null;
+  const usedSeats = seatItem ? Math.max(0, Math.trunc(Number(seatItem.quantity) || 0)) : 0;
+  if (op === "remove" && usedSeats === 0) {
+    return { error: "This plan has no extra game servers to remove.", code: "no_extra_servers" };
+  }
+  if (op === "remove" && quantity > usedSeats) {
+    return { error: `This plan has ${usedSeats} extra server${usedSeats === 1 ? "" : "s"}, so ${quantity} cannot be removed.` };
+  }
+  const target = op === "remove" ? usedSeats - quantity : usedSeats + quantity;
+  if (target > MAX_EXTRA_SERVERS) {
+    return { error: `You can have at most ${MAX_EXTRA_SERVERS} extra servers. You already have ${usedSeats}.` };
+  }
+  // Stripe replaces the item list, so every existing item goes back with its
+  // current quantity; an item without an id is left out rather than risk Stripe
+  // changing a price by accident.
+  const updateItems = items
+    .filter((item) => item?.id)
+    .map((item) => ({ id: String(item.id), quantity: Math.max(1, Math.trunc(Number(item.quantity) || 1)) }));
+  if (seatItem) {
+    const index = updateItems.findIndex((item) => item.id === String(seatItem.id));
+    // A zero target means the add-on is gone: omitting the item deletes it.
+    if (index >= 0 && target === 0) updateItems.splice(index, 1);
+    else if (index >= 0) updateItems[index].quantity = target;
+  } else if (op === "add") {
+    updateItems.push({ price, quantity });
+  }
+  // An empty list would ask Stripe to strip the plan itself.
+  if (!updateItems.length) return { error: "Stripe returned a subscription without item ids." };
+  return { seatItem, usedSeats, target, updateItems };
+}
+
+/**
+ * A preview's date, reused by the change, only while the quote is still fresh.
+ * A stale date is refused rather than quietly replaced by "now": the customer
+ * confirmed an amount, and repricing behind their back breaks that promise.
+ */
+const QUOTE_MAX_AGE_SECONDS = 600;
+function prorationDateFrom(value: unknown): { ok: true; date: number } | { ok: false } {
+  const now = Math.floor(Date.now() / 1000);
+  if (value === undefined || value === null || value === "") return { ok: true, date: now };
+  const seconds = Math.trunc(Number(value) || 0);
+  if (!Number.isFinite(seconds) || seconds <= 0) return { ok: true, date: now };
+  return seconds <= now + 5 && now - seconds <= QUOTE_MAX_AGE_SECONDS ? { ok: true, date: seconds } : { ok: false };
+}
+
+/** Which billing interval a subscription actually uses, for the log's wording. */
+function intervalForSubscription(subscription: any): "month" | "year" {
+  const items: any[] = Array.isArray(subscription?.items?.data) ? subscription.items.data : [];
+  for (const item of items) {
+    const recurring = String(item?.price?.recurring?.interval || "");
+    if (recurring === "year" || recurring === "month") return recurring;
+    const priceId = String(item?.price?.id || "");
+    if (priceId && (Object.values(STRIPE_PRICES).some((prices) => prices.year === priceId) || seatPrice("year") === priceId)) return "year";
+  }
+  return "month";
+}
+
+/** The invoice line the change will be billed on, so the log can match Stripe. */
+async function reconciledLine(subscriptionId: string, prorationDate: number) {
+  try {
+    // The date is what identifies this change's proration line among any others
+    // already sitting on the same upcoming invoice.
+    const params = new URLSearchParams({ subscription: subscriptionId, subscription_proration_date: String(prorationDate) });
+    const invoice = await stripeRequest<any>(`invoices/upcoming?${params.toString()}`, { method: "GET" });
+    const lines: any[] = Array.isArray(invoice?.lines?.data) ? invoice.lines.data : [];
+    const mine = lines.filter((line) => Number(line?.period?.start) === prorationDate);
+    const invoiceId = invoice?.id ? String(invoice.id) : null;
+    if (!mine.length) return { invoiceId, settledAmount: null, settledCurrency: null };
+    return {
+      invoiceId,
+      settledAmount: mine.reduce((total, line) => total + (Number(line?.amount) || 0), 0),
+      settledCurrency: String(mine[0]?.currency || invoice?.currency || "usd"),
+    };
+  } catch (err) {
+    console.error("Stripe invoice reconciliation failed:", err instanceof Error ? err.message : err);
+    return { invoiceId: null, settledAmount: null, settledCurrency: null };
+  }
+}
+
+const BILLING_CHANGE_LIMIT = 2000;
+/** Appends one accepted change to the audit log, keeping the newest entries. */
+function logBillingChange(entry: Omit<BillingChange, "id" | "at">) {
+  // Stripe retries webhooks; the same session must not appear twice.
+  if (entry.sourceId && db.billingChanges.some((row) => row.sourceId === entry.sourceId)) return;
+  db.billingChanges.unshift({
+    ...entry,
+    id: `bill_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    at: Date.now(),
+  });
+  if (db.billingChanges.length > BILLING_CHANGE_LIMIT) db.billingChanges.length = BILLING_CHANGE_LIMIT;
+  save();
+}
+
+/** Shared by the preview and the change, so the two can never validate differently. */
+function seatRequestFrom(body: any): SeatRequest | SeatRequestError {
+  const op: "add" | "remove" = body?.op === "remove" ? "remove" : "add";
+  const interval: SeatInterval = body?.interval === "year" ? "year" : "month";
+  const price = seatPrice(interval);
+  // Removing keeps the price already on the item, so only an add needs one.
+  if (op === "add" && !price) {
+    return {
+      status: 501,
+      code: "interval_unavailable",
+      error: "Extra servers are billed monthly on this site. Contact business@koba.games for a yearly seat.",
+    };
+  }
+  const quantity = Math.trunc(Number(body?.quantity ?? 1) || 0);
+  if (!Number.isFinite(quantity) || quantity < 1 || quantity > MAX_EXTRA_SERVERS) {
+    return { status: 400, error: `Choose between 1 and ${MAX_EXTRA_SERVERS} servers.` };
+  }
+  return { op, interval, price, quantity };
+}
+const isSeatRequest = (value: SeatRequest | SeatRequestError): value is SeatRequest => "quantity" in value;
+
+function formatMoneyMinor(amount: number, currency: string) {
+  const units = Math.abs(Number(amount) || 0) / 100;
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: String(currency || "usd").toUpperCase() }).format(units);
+  } catch {
+    return `$${units.toFixed(2)}`;
+  }
+}
+
+/** The difference the change makes to the upcoming invoice, in minor units. */
+async function seatChangeAmount(subscriptionId: string, updateItems: any[], prorationDate: number) {
+  const params = new URLSearchParams({ subscription: subscriptionId, subscription_proration_date: String(prorationDate) });
+  updateItems.forEach((item, index) => {
+    // A new item has no id yet, so the preview prices it by its price id.
+    if (item.id) params.set(`subscription_items[${index}][id]`, String(item.id));
+    else if (item.price) params.set(`subscription_items[${index}][price]`, String(item.price));
+    params.set(`subscription_items[${index}][quantity]`, String(item.quantity));
+  });
+  const [baseline, projected] = await Promise.all([
+    stripeRequest<any>(`invoices/upcoming?${new URLSearchParams({ subscription: subscriptionId }).toString()}`, { method: "GET" }),
+    stripeRequest<any>(`invoices/upcoming?${params.toString()}`, { method: "GET" }),
+  ]);
+  return {
+    amountDue: (Number(projected?.amount_due) || 0) - (Number(baseline?.amount_due) || 0),
+    currency: String(projected?.currency || baseline?.currency || "usd"),
+  };
+}
 const stripeConfigured = Boolean(STRIPE_SECRET_KEY);
 // Taking a card payment without a verified webhook would leave the account
 // unentitled, so checkout stays off until the signing secret is present too.
@@ -309,23 +498,93 @@ const EMAIL_FORWARD_ATTACHMENT_LIMIT = 10_000_000;
 // because the dashboard runs as a single process and sessions are already in memory.
 const BILLING_ATTEMPT_WINDOW_MS = 10 * 60_000;
 const BILLING_MAX_ATTEMPTS = 5;
+// Price checks write nothing, so they get their own, larger budget: enough for a
+// customer to look at monthly and yearly before deciding.
+const ADDON_PREVIEW_MAX_ATTEMPTS = 20;
 const billingAttempts = new Map<string, number[]>();
 const billingLocks = new Set<string>();
-function allowBillingAttempt(key: string) {
+/** Checks the window without spending a slot. */
+function allowBillingAttempt(key: string, max: number = BILLING_MAX_ATTEMPTS) {
   const now = Date.now();
   const recent = (billingAttempts.get(key) ?? []).filter((time) => now - time < BILLING_ATTEMPT_WINDOW_MS);
-  if (recent.length >= BILLING_MAX_ATTEMPTS) {
+  if (recent.length >= max) {
     billingAttempts.set(key, recent);
     return false;
   }
-  recent.push(now);
-  billingAttempts.set(key, recent);
   return true;
 }
+
+/**
+ * Spends one slot, called only once Stripe accepted a change. A rejected request
+ * (over-quantity, interval mismatch, declined card) costs nothing, so a customer
+ * fixing an error cannot lock themselves out of billing for ten minutes.
+ */
+function recordBillingAttempt(key: string) {
+  const now = Date.now();
+  const recent = (billingAttempts.get(key) ?? []).filter((time) => now - time < BILLING_ATTEMPT_WINDOW_MS);
+  recent.push(now);
+  billingAttempts.set(key, recent);
+}
+// The public bulk-quote form is unauthenticated, so it gets its own small
+// per-address window; three an hour is far above any real network owner.
+const QUOTE_WINDOW_MS = 60 * 60_000;
+const QUOTE_MAX_REQUESTS = 3;
+const quoteRequests = new Map<string, number[]>();
+
+/**
+ * The dashboard runs behind Plesk nginx, so every request arrives from loopback
+ * and a socket-address bucket would throttle all visitors as one client. Only a
+ * loopback peer may name the client, and only a well-formed address is trusted,
+ * so a forged header cannot fill the map with arbitrary keys.
+ */
+function clientAddress(req: any): string {
+  const socket = String(req.socket?.remoteAddress ?? "").replace(/^::ffff:/, "");
+  const loopback = socket === "127.0.0.1" || socket === "::1";
+  if (loopback) {
+    const forwarded = String(req.headers?.["x-forwarded-for"] ?? "").split(",")[0].trim();
+    const candidate = (forwarded || String(req.headers?.["x-real-ip"] ?? "").trim()).replace(/^::ffff:/, "");
+    if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(candidate) || /^[0-9a-f:]{2,45}$/i.test(candidate)) return candidate;
+  }
+  return socket || "?";
+}
+
+function allowQuoteRequest(address: string) {
+  const now = Date.now();
+  const recent = (quoteRequests.get(address) ?? []).filter((time) => now - time < QUOTE_WINDOW_MS);
+  if (recent.length >= QUOTE_MAX_REQUESTS) {
+    quoteRequests.set(address, recent);
+    return false;
+  }
+  recent.push(now);
+  quoteRequests.set(address, recent);
+  // The endpoint is public, so one map entry per visitor would grow forever.
+  if (quoteRequests.size > 5_000) {
+    for (const [key, times] of quoteRequests) {
+      if (!times.some((time) => now - time < QUOTE_WINDOW_MS)) quoteRequests.delete(key);
+    }
+  }
+  return true;
+}
+
+// Quote leads are sales data, so the dashboard card is limited to staff. It
+// defaults to OWNER_EMAILS, the list that already grants the privileged role, and
+// LEADS_ADMIN_EMAILS can widen it (for example to a shared sales address).
+const LEADS_ADMIN_EMAILS = process.env.LEADS_ADMIN_EMAILS
+  ? String(process.env.LEADS_ADMIN_EMAILS)
+      .split(",")
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean)
+  : OWNER_EMAILS;
+const isLeadsAdmin = (session: any) =>
+  Boolean(session?.email) && LEADS_ADMIN_EMAILS.includes(String(session.email).trim().toLowerCase());
+
 const activeSubscription = (account: Account) =>
   Boolean(account.stripeSubscriptionId) && ["active", "trialing", "past_due"].includes(String(account.planStatus ?? ""));
 
 const BOT_API_SECRET = process.env.BOT_API_SECRET || "";
+// A block list larger than this is almost certainly a mistake; it also bounds
+// the payload KOBAbot parses every three minutes.
+const BLACKLIST_MAX = 1000;
 // Same alphabet KOBAbot uses: no 0/1/I/L/O; ids start with P or B.
 const KOBA_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const PLAY_REGION_IDS = ["na", "eu", "oce", "asia-sa"] as const;
@@ -585,6 +844,9 @@ type Provider = keyof typeof OAUTH;
 type OAuthMode = "login" | "link";
 const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max" }>();
 const providerReady = (provider: Provider) => Boolean(OAUTH[provider].clientId && OAUTH[provider].clientSecret);
+
+/** The callback URL this deployment sends. It must be registered verbatim at the provider. */
+const oauthRedirect = (provider: Provider, req: any) => `${requestOrigin(req)}/api/auth/oauth/${provider}/callback`;
 
 const OAUTH_STATE_COOKIE = "koba_oauth_state";
 function oauthStateCookie(req: any, value: string, maxAge = 600) {
@@ -2871,11 +3133,25 @@ function stripeTierForPrice(priceId: unknown): BillingTier | null {
   return null;
 }
 
+/** The tier is whichever item carries a plan price: Stripe's item order is not ours to rely on. */
+function stripeTierForItems(items: unknown): BillingTier | null {
+  if (!Array.isArray(items)) return null;
+  for (const item of items) {
+    const tier = stripeTierForPrice(item?.price?.id);
+    if (tier) return tier;
+  }
+  return null;
+}
+
 /** Mirrors Stripe's subscription state onto the account; KOBAbot polls it through the guild-plan endpoint. */
 function applyStripeSubscription(account: Account, subscription: any, fallbackTier: BillingTier | null = null) {
   const status = String(subscription?.status || "").toLowerCase();
-  const tier = billingTier(subscription?.metadata?.tier) ?? stripeTierForPrice(subscription?.items?.data?.[0]?.price?.id) ?? fallbackTier ?? account.plan ?? "pro";
-  const periodEnd = Number(subscription?.current_period_end) || Number(subscription?.items?.data?.[0]?.current_period_end) || 0;
+  const items: any[] = Array.isArray(subscription?.items?.data) ? subscription.items.data : [];
+  const tier = billingTier(subscription?.metadata?.tier) ?? stripeTierForItems(items) ?? fallbackTier ?? account.plan ?? "pro";
+  // A seat item can outlive the plan period, so the latest item wins over item 0.
+  const periodEnd =
+    Number(subscription?.current_period_end) ||
+    items.reduce((latest: number, item: any) => Math.max(latest, Number(item?.current_period_end) || 0), 0);
   // An incomplete subscription is not paid yet, and paused/unpaid/canceled
   // subscriptions are not entitled either. past_due keeps access during Stripe's
   // dunning window, matching the existing account status model.
@@ -2886,6 +3162,17 @@ function applyStripeSubscription(account: Account, subscription: any, fallbackTi
   account.planExpiresAt = entitled && periodEnd ? periodEnd * 1000 : null;
   account.plan = entitled ? tier : "basic";
   account.planTrial = status === "trialing";
+  // Extra servers are read from the subscription itself, so a seat removed or
+  // refunded in Stripe (or the billing portal) disappears here on the next event.
+  const seatIds = seatPriceIds();
+  const itemSeats = seatIds.length
+    ? (Array.isArray(subscription?.items?.data) ? subscription.items.data : []).reduce((total: number, item: any) => {
+        if (!seatIds.includes(String(item?.price?.id || ""))) return total;
+        const quantity = Math.trunc(Number(item?.quantity) || 0);
+        return total + (quantity > 0 ? quantity : 0);
+      }, 0)
+    : 0;
+  account.extraServers = entitled ? Math.min(MAX_EXTRA_SERVERS, itemSeats) : 0;
   save();
 }
 
@@ -2898,6 +3185,28 @@ async function handleStripeEvent(event: any) {
       db.accounts.find((entry) => entry.stripeCustomerId && entry.stripeCustomerId === String(object.customer || ""));
     if (!account) return;
     const tier = billingTier(object.metadata?.tier);
+    // A completed session is a plan purchase (or an upgrade). Log the amount Stripe
+    // actually charged, not the price list, so refunds and coupons stay visible.
+    if (object.payment_status !== "unpaid") {
+      const total = Number(object.amount_total);
+      logBillingChange({
+        accountId: account.id,
+        email: account.email,
+        op: "plan",
+        quantity: 1,
+        interval: object.metadata?.interval === "year" ? "year" : "month",
+        target: Math.max(0, Number(account.extraServers) || 0),
+        proratedAt: Math.floor(Number(object.created) || Date.now() / 1000),
+        amountDue: Number.isFinite(total) ? total : null,
+        currency: String(object.currency || "usd"),
+        status: String(object.payment_status || object.status || "paid"),
+        plan: tier ?? undefined,
+        sourceId: object.id ? `checkout:${object.id}` : undefined,
+        invoiceId: object.invoice ? String(object.invoice) : null,
+        settledAmount: Number.isFinite(total) ? total : null,
+        settledCurrency: String(object.currency || "usd"),
+      });
+    }
     if (object.customer) account.stripeCustomerId = String(object.customer);
     if (object.subscription) account.stripeSubscriptionId = String(object.subscription);
     if (object.subscription) {
@@ -2923,7 +3232,86 @@ async function handleStripeEvent(event: any) {
       db.accounts.find((entry) => entry.stripeSubscriptionId && entry.stripeSubscriptionId === String(subscription.id || "")) ??
       db.accounts.find((entry) => entry.id === String(subscription.metadata?.accountId || "")) ??
       db.accounts.find((entry) => entry.stripeCustomerId && entry.stripeCustomerId === String(subscription.customer || ""));
-    if (account) applyStripeSubscription(account, subscription);
+    if (!account) return;
+    const beforeStatus = String(account.planStatus || "");
+    applyStripeSubscription(account, subscription);
+    const afterStatus = String(account.planStatus || "");
+    const entitled = ["active", "trialing", "past_due"].includes(afterStatus);
+    const endsAt = Number(subscription?.cancel_at) || Number(subscription?.current_period_end) || 0;
+    // Cancelling in Stripe leaves the subscription alive until the period ends,
+    // so record the date now instead of waiting weeks for `deleted`.
+    if (subscription?.cancel_at_period_end && entitled && endsAt) {
+      logBillingChange({
+        accountId: account.id,
+        email: account.email,
+        op: "cancel",
+        quantity: 1,
+        interval: intervalForSubscription(subscription),
+        target: 0,
+        proratedAt: Math.floor(endsAt),
+        amountDue: null,
+        currency: "usd",
+        status: "scheduled",
+        plan: billingTier(subscription?.metadata?.tier) ?? (account.plan === "max" ? "max" : "pro"),
+        sourceId: `sub-end-scheduled:${String(subscription.id || "")}:${endsAt}`,
+        invoiceId: null,
+        settledAmount: null,
+        settledCurrency: null,
+        endsAt: Math.floor(endsAt),
+      });
+    }
+    // An undone cancellation must not leave a "plan ends" line that never happens,
+    // but a normal renewal has nothing to undo — only answer a real schedule.
+    const subId = String(subscription?.id || "");
+    const scheduled = db.billingChanges.find(
+      (row) => String(row.sourceId || "").startsWith(`sub-end-scheduled:${subId}:`) && row.status === "scheduled",
+    );
+    const alreadyResumed = Boolean(
+      scheduled && db.billingChanges.some((row) => row.status === "resumed" && row.at > scheduled.at && String(row.sourceId || "").startsWith(`sub-end-resumed:${subId}:`)),
+    );
+    if (!subscription?.cancel_at_period_end && entitled && scheduled && !alreadyResumed) {
+      logBillingChange({
+        accountId: account.id,
+        email: account.email,
+        op: "cancel",
+        quantity: 1,
+        interval: intervalForSubscription(subscription),
+        target: 0,
+        proratedAt: Math.floor(Date.now() / 1000),
+        amountDue: null,
+        currency: "usd",
+        status: "resumed",
+        plan: billingTier(subscription?.metadata?.tier) ?? (account.plan === "max" ? "max" : "pro"),
+        sourceId: `sub-end-resumed:${subId}:${scheduled.endsAt ?? endsAt ?? ""}`,
+        invoiceId: null,
+        settledAmount: null,
+        settledCurrency: null,
+      });
+    }
+    // Losing access is worth a line, including a checkout that expired or lapsed
+    // unpaid and never granted anything — that is what support gets asked about.
+    // Stripe resends `updated` constantly, so only a change of terminal state writes.
+    if (["canceled", "unpaid", "incomplete_expired"].includes(afterStatus) && beforeStatus !== afterStatus) {
+      const tier = billingTier(subscription?.metadata?.tier) ?? (account.plan === "max" ? "max" : "pro");
+      logBillingChange({
+        accountId: account.id,
+        email: account.email,
+        op: "cancel",
+        quantity: 1,
+        interval: intervalForSubscription(subscription),
+        target: 0,
+        proratedAt: Math.floor(Number(event.created) || Date.now() / 1000),
+        amountDue: null,
+        currency: "usd",
+        status: String(account.planStatus || "canceled"),
+        plan: tier,
+        // One line per subscription per cancellation event, however often Stripe retries.
+        sourceId: `sub-end:${String(subscription.id || "")}:${afterStatus}`,
+        invoiceId: null,
+        settledAmount: null,
+        settledCurrency: null,
+      });
+    }
   }
 }
 
@@ -3203,6 +3591,78 @@ async function alertEmailDeadLetter(entry: EmailDeadLetter) {
     if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
   }
   console.error("Email failure alert exhausted its retries.");
+}
+
+// ── Step-up challenge ─────────────────────────────────────────────────────
+// A paid change asks for a code sent to the account's own address, so a
+// hijacked session alone cannot add billable servers. The code is stored as a
+// hash, works once and expires in ten minutes.
+const STEPUP_TTL_MS = 10 * 60_000;
+const STEPUP_MAX_TRIES = 3;
+const STEPUP_RESEND_MS = 60_000;
+const STEPUP_FROM = "KOBA Billing <billing@koba.games>";
+// One pending code per account: a hash, an expiry, wrong tries and when it went out.
+const stepUpCodes = new Map<string, { hash: string; expiresAt: number; tries: number; sentAt: number }>();
+
+const stepUpEnabled = () => Boolean(RESEND_API_KEY);
+
+function stepUpHash(accountId: string, code: string) {
+  return createHash("sha256").update(`${accountId}:${code}:${BOT_API_SECRET || "koba-step-up"}`).digest("hex");
+}
+
+function maskEmail(address: string) {
+  const [name, domain] = String(address || "").split("@");
+  if (!name || !domain) return "your email";
+  return `${name.slice(0, 1)}***@${domain}`;
+}
+
+async function sendStepUpCode(account: Account) {
+  const now = Date.now();
+  for (const [id, record] of stepUpCodes) {
+    if (record.expiresAt <= now) stepUpCodes.delete(id);
+  }
+  const previous = stepUpCodes.get(account.id);
+  // While a fresh code is in the inbox, sending another only confuses things.
+  if (previous && now - previous.sentAt < STEPUP_RESEND_MS) {
+    return { ok: false as const, status: 429, code: "stepup_cooldown", error: "A code was just sent — check your inbox." };
+  }
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await resendRequest("/emails", {
+    method: "POST",
+    body: {
+      from: STEPUP_FROM,
+      to: [account.email],
+      subject: `KOBA confirmation code ${code}`,
+      text: `Confirm your KOBA billing change with this code: ${code}\n\nIt expires in 10 minutes and works once. If you did not ask for a billing change, ignore this email — nothing changes without the code.`,
+    },
+  });
+  stepUpCodes.set(account.id, {
+    hash: stepUpHash(account.id, code),
+    expiresAt: now + STEPUP_TTL_MS,
+    tries: 0,
+    sentAt: now,
+  });
+  return { ok: true as const };
+}
+
+function consumeStepUpCode(accountId: string, raw: string) {
+  const record = stepUpCodes.get(accountId);
+  if (!record || record.expiresAt <= Date.now()) {
+    return { ok: false as const, code: "stepup_expired", error: "That code expired. Request a new one." };
+  }
+  // Out of tries: drop the code so a new one can be sent straight away.
+  if (record.tries >= STEPUP_MAX_TRIES) {
+    stepUpCodes.delete(accountId);
+    return { ok: false as const, code: "stepup_expired", error: "Too many wrong codes. Request a new one." };
+  }
+  const given = Buffer.from(stepUpHash(accountId, String(raw || "").trim()), "hex");
+  const expected = Buffer.from(record.hash, "hex");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    record.tries += 1;
+    return { ok: false as const, code: "stepup_invalid", error: "That code is not right — check the email and try again." };
+  }
+  stepUpCodes.delete(accountId);
+  return { ok: true as const };
 }
 
 async function resendRequest(pathname: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<any> {
@@ -3561,6 +4021,9 @@ const server = createServer(async (req, res) => {
       ok: true,
       session: current ? { ...current, profile: profileFor(current) } : null,
       providers: { discord: providerReady("discord"), xbox: providerReady("xbox") },
+      // Shown on the sign-in screen when a provider is not configured, so the
+      // exact callback URL can be copied into the Discord or Entra app.
+      redirects: { discord: oauthRedirect("discord", req), xbox: oauthRedirect("xbox", req) },
     });
   }
 
@@ -3652,7 +4115,7 @@ const server = createServer(async (req, res) => {
     }
     if (!providerReady(provider)) {
       const names = provider === "discord" ? "DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET" : "XBOX_CLIENT_ID and XBOX_CLIENT_SECRET";
-      const error = `${provider === "discord" ? "Discord" : "Xbox"} sign-in is not configured. Set ${names} and restart the dashboard.`;
+      const error = `${provider === "discord" ? "Discord" : "Xbox"} sign-in is not configured. Set ${names}, add ${oauthRedirect(provider, req)} as a redirect URI, then restart the dashboard.`;
       if (linkMode) {
         res.writeHead(302, { Location: `/app/?link_error=${encodeURIComponent(error)}#/link` });
         return res.end();
@@ -3662,7 +4125,7 @@ const server = createServer(async (req, res) => {
     for (const [key, entry] of oauthStates) if (Date.now() - entry.at > 10 * 60_000) oauthStates.delete(key);
     const state = randomUUID();
     oauthStates.set(state, { provider, at: Date.now(), mode: linkMode ? "link" : "login", accountId: account?.id, accountType, requestedPlan });
-    const redirect = `${requestOrigin(req)}/api/auth/oauth/${provider}/callback`;
+    const redirect = oauthRedirect(provider, req);
     const target = new URL(OAUTH[provider].authorize);
     target.searchParams.set("client_id", OAUTH[provider].clientId);
     target.searchParams.set("redirect_uri", redirect);
@@ -3698,7 +4161,7 @@ const server = createServer(async (req, res) => {
     const code = url.searchParams.get("code");
     if (!code) return fail("Sign-in was cancelled.");
     try {
-      const redirect = `${requestOrigin(req)}/api/auth/oauth/${provider}/callback`;
+      const redirect = oauthRedirect(provider, req);
       const tokenRes = await fetch(OAUTH[provider].token, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -3799,6 +4262,90 @@ const server = createServer(async (req, res) => {
     return json(res, 200, { ok: true, guildId, guildIds: account.guildIds });
   }
 
+  // Bulk-network quote requests from the public pricing page. The lead is stored
+  // first so a failed notification cannot lose it, then emailed to business@.
+  if (path === "/api/quote" && req.method === "POST") {
+    const body = await readBody(req);
+    const name = String(body.name ?? "").trim();
+    const email = String(body.email ?? "").trim().toLowerCase();
+    const network = String(body.network ?? "").trim();
+    const note = String(body.note ?? "").trim();
+    const servers = Math.trunc(Number(body.servers) || 0);
+    if (name.length < 2 || name.length > 80) return json(res, 400, { ok: false, error: "Tell us the name we should reply to." });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 160) {
+      return json(res, 400, { ok: false, error: "That email address does not look right." });
+    }
+    if (network.length > 120) return json(res, 400, { ok: false, error: "Keep the server or network name under 120 characters." });
+    if (note.length > 1200) return json(res, 400, { ok: false, error: "Keep the note under 1200 characters." });
+    if (!Number.isFinite(servers) || servers < 10 || servers > 500) {
+      return json(res, 400, { ok: false, error: "Bulk rates start at 10 game servers. Use the dashboard add-on below that." });
+    }
+    if (!allowQuoteRequest(clientAddress(req))) {
+      return json(res, 429, { ok: false, error: "Too many quote requests from this connection. Try again in an hour." });
+    }
+    // Honeypot: people never see this field, so a filled one is a bot. It is
+    // checked after the limiter so a bot cannot skip its budget, and answered as
+    // if it worked so the bot does not learn to retry.
+    if (String(body.company ?? "").trim()) return json(res, 200, { ok: true, emailed: false });
+    const lead = {
+      id: `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      email,
+      network,
+      servers,
+      note,
+      at: Date.now(),
+      emailed: false,
+    };
+    db.quotes.unshift(lead);
+    // Only the newest leads are kept in the JSON database; the mailbox is the
+    // long-term record.
+    db.quotes = db.quotes.slice(0, 500);
+    save();
+    if (RESEND_API_KEY) {
+      try {
+        await resendRequest("/emails", {
+          method: "POST",
+          body: {
+            from: "KOBA <business@koba.games>",
+            to: ["business@koba.games"],
+            reply_to: email,
+            subject: `Bulk quote: ${servers} game servers · ${name}`,
+            text: [
+              `Servers needed: ${servers}`,
+              `Name: ${name}`,
+              `Email: ${email}`,
+              `Server/network: ${network || "(not given)"}`,
+              note ? `\n${note}` : "",
+            ].join("\n"),
+          },
+        });
+        lead.emailed = true;
+        save();
+      } catch (err) {
+        // The lead is already stored; the founder can still read it in db.json.
+        console.error("Bulk quote email failed:", err instanceof Error ? err.message : err);
+      }
+    }
+    return json(res, 200, { ok: true, emailed: lead.emailed });
+  }
+
+  // Bulk quote leads for the staff dashboard card. The address allowlist keeps
+  // customer accounts from reading other people's contact details.
+  if (path === "/api/owner/quotes" && (req.method === "GET" || req.method === "POST")) {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!isLeadsAdmin(session)) return json(res, 403, { ok: false, error: "Quote leads are restricted to KOBA staff." });
+    if (req.method === "GET") return json(res, 200, { ok: true, quotes: db.quotes.slice(0, 100), total: db.quotes.length });
+    const body = await readBody(req);
+    const id = String(body.id ?? "").trim();
+    const lead = db.quotes.find((entry) => entry.id === id);
+    if (!lead) return json(res, 404, { ok: false, error: "That lead is no longer stored." });
+    lead.contacted = Boolean(body.contacted);
+    save();
+    return json(res, 200, { ok: true, id: lead.id, contacted: lead.contacted });
+  }
+
   if (path === "/api/plan" && req.method === "GET") {
     const session = sessionOf(req);
     if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
@@ -3806,14 +4353,26 @@ const server = createServer(async (req, res) => {
     const guildId = requested || session.guildId || "";
     if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "Connect a Discord server first." });
     try {
-      const result = await callBridge(`/v1/guilds/${guildId}/plan`);
       const account = accountForSession(session);
+      const actor = account?.discordId ? `?actor=${encodeURIComponent(account.discordId)}` : "";
+      const result = await callBridge(`/v1/guilds/${guildId}/plan${actor}`);
       const checkoutOptions = {
         pro: { month: checkoutOption("pro", "month"), year: checkoutOption("pro", "year") },
         max: { month: checkoutOption("max", "month"), year: checkoutOption("max", "year") },
       };
+      const addon = {
+        available: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account)),
+        // The game server half works without Discord; attaching the seat half needs a
+        // linked Discord account, so the dashboard asks for one instead of blocking the sale.
+        linkRequired: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account) && !account.discordId),
+        extraServers: Math.max(0, Number(account?.extraServers) || 0),
+        max: MAX_EXTRA_SERVERS,
+        monthly: Boolean(seatPrice("month")),
+        yearly: Boolean(seatPrice("year")),
+      };
       return json(res, 200, {
         ...result,
+        addon,
         checkoutAvailable: checkoutReady,
         checkoutProvider: stripeReady ? "stripe" : legacyCheckoutUrl ? "external" : null,
         checkoutOptions,
@@ -3911,6 +4470,7 @@ const server = createServer(async (req, res) => {
             idempotencyKey: `koba-checkout-${account.id}-${tier}-${interval}-${Math.floor(Date.now() / 300_000)}`,
           });
           if (!checkout?.url) throw new Error("Stripe did not return a checkout URL.");
+          recordBillingAttempt(lockKey);
           return json(res, 200, { ok: true, url: checkout.url, tier, interval, provider: "stripe" });
         } catch (err) {
           console.error("Stripe checkout failed:", err instanceof Error ? err.message : err);
@@ -3921,15 +4481,336 @@ const server = createServer(async (req, res) => {
         const target = new URL(legacyCheckoutUrl);
         target.searchParams.set("plan", tier);
         if (session.guildId) target.searchParams.set("guild", session.guildId);
+        recordBillingAttempt(lockKey);
         return json(res, 200, { ok: true, url: target.toString(), tier, interval, provider: "external" });
       }
       return json(res, 501, {
         ok: false,
         code: interval === "year" ? "interval_unavailable" : "checkout_unavailable",
-        error: interval === "year" ? "Annual card checkout is not connected yet. Choose monthly or start the trial." : "Card checkout is not connected on this site yet. Start the 30-day trial or contact business@koba.games.",
+        error: interval === "year" ? "Annual card checkout is not connected yet. Choose monthly or start the trial." : "Card checkout is not connected on this site yet. Start the 60-day trial or contact business@koba.games.",
       });
     } finally {
       billingLocks.delete(lockKey);
+    }
+  }
+
+  // Sends the code a paid change needs. The address comes from the account, never
+  // from the request, so a hijacked session cannot have it sent somewhere else.
+  if (path === "/api/plan/step-up" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!stepUpEnabled()) {
+      return json(res, 501, {
+        ok: false,
+        code: "stepup_unavailable",
+        error: "Email confirmation is not configured on this dashboard. Contact business@koba.games to change your plan.",
+      });
+    }
+    if (!account.email) return json(res, 400, { ok: false, error: "This account has no email address to confirm with." });
+    try {
+      const sent = await sendStepUpCode(account);
+      if (!sent.ok) return json(res, sent.status, { ok: false, code: sent.code, error: sent.error });
+      return json(res, 200, { ok: true, sentTo: maskEmail(account.email), expiresIn: Math.round(STEPUP_TTL_MS / 1000) });
+    } catch (err) {
+      console.error("Step-up code send failed:", err instanceof Error ? err.message : err);
+      return json(res, 502, { ok: false, code: "stepup_send_failed", error: "Could not send the confirmation email. Please try again." });
+    }
+  }
+
+  if (path === "/api/plan/addon" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!stripeReady) {
+      return json(res, 501, {
+        ok: false,
+        code: "addon_unavailable",
+        error: "Extra servers are not sold on this site yet. Contact business@koba.games and we'll add one to your plan.",
+      });
+    }
+    const subscriptionId = account.stripeSubscriptionId;
+    if (!subscriptionId || !activeSubscription(account)) {
+      return json(res, 409, { ok: false, code: "no_subscription", error: "Start or buy a Pro or Max plan first, then add servers to it." });
+    }
+    const body = await readBody(req);
+    const request = seatRequestFrom(body);
+    if (!isSeatRequest(request)) return json(res, request.status, { ok: false, code: request.code, error: request.error });
+    const { op, interval, price, quantity } = request;
+    // One id per click, reused on a retry: a request that timed out after Stripe
+    // applied it is replayed instead of buying the server twice.
+    const requestId = String(body.requestId ?? "").trim();
+    const replayId = /^[A-Za-z0-9_-]{8,64}$/.test(requestId) ? requestId : "";
+    const lockKey = `addon:${account.id}`;
+    if (billingLocks.has(lockKey)) {
+      return json(res, 409, { ok: false, code: "checkout_in_progress", error: "A billing change is already in progress. Please wait a moment." });
+    }
+    if (!allowBillingAttempt(lockKey)) {
+      return json(res, 429, {
+        ok: false,
+        code: "rate_limited",
+        error: "Too many billing changes. Please wait a few minutes before trying again.",
+        retryAfter: Math.ceil(BILLING_ATTEMPT_WINDOW_MS / 1000),
+      });
+    }
+    billingLocks.add(lockKey);
+    try {
+      try {
+        const subscription = await stripeRequest<any>(`subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "GET" });
+        const items: any[] = Array.isArray(subscription?.items?.data) ? subscription.items.data : [];
+        const seatIds = seatPriceIds();
+        const seatItem = items.find((item) => seatIds.includes(String(item?.price?.id || "")));
+        // One interval per subscription keeps Stripe from mixing a monthly and a
+        // yearly seat item on the same plan. Removing keeps whatever interval the
+        // item already has, so only an add can mismatch.
+        if (op === "add" && seatItem && String(seatItem?.price?.id || "") !== price) {
+          return json(res, 409, {
+            ok: false,
+            code: "interval_mismatch",
+            error: "Your extra servers are already billed on the other interval. Change them in Manage billing, or contact business@koba.games.",
+          });
+        }
+        const change = buildSeatChange(items, op, quantity, price);
+        if (!isSeatChange(change)) return json(res, 409, { ok: false, code: change.code, error: change.error });
+        // A preview's date is reused so the invoice matches the amount quoted.
+        const proration = prorationDateFrom(body.prorationDate);
+        if (!proration.ok) {
+          return json(res, 409, {
+            ok: false,
+            code: "quote_expired",
+            error: "That price quote is too old to rely on. Check the new amount and confirm again.",
+          });
+        }
+        const prorationDate = proration.date;
+        // A change that carries a quote must carry the amount too: a timestamp
+        // alone cannot prove the customer ever saw a figure, and would let a stale
+        // page through the check below.
+        const blank = (value: unknown) => value === undefined || value === null || value === "";
+        if (!blank(body.prorationDate) && (blank(body.quotedAmount) || !Number.isFinite(Number(body.quotedAmount)))) {
+          return json(res, 400, {
+            ok: false,
+            code: "quote_incomplete",
+            error: "Reload the dashboard and confirm the price again before this change is applied.",
+          });
+        }
+        // Best effort: the same two reads the preview does, so the log records what
+        // this change did to the next invoice instead of a guess. A failure here
+        // must not block a change the customer already confirmed.
+        let quoted: { amountDue: number; currency: string } | null = null;
+        try {
+          quoted = await seatChangeAmount(subscriptionId, change.updateItems, prorationDate);
+        } catch (err) {
+          console.error("Stripe add-on quote failed:", err instanceof Error ? err.message : err);
+        }
+        // The customer confirmed a figure. If Stripe now prices the same instant
+        // differently, refuse and hand back the real number instead of charging
+        // something they never saw.
+        const confirmedAmount = Number(body.quotedAmount);
+        if (quoted && Number.isFinite(confirmedAmount) && confirmedAmount !== quoted.amountDue) {
+          return json(res, 409, {
+            ok: false,
+            code: "quote_changed",
+            error: `The price is now ${formatMoneyMinor(quoted.amountDue, quoted.currency)}${quoted.amountDue < 0 ? " as a credit" : ""}. Review it and confirm again.`,
+            amountDue: quoted.amountDue,
+            credit: quoted.amountDue < 0,
+            currency: quoted.currency,
+            formatted: formatMoneyMinor(quoted.amountDue, quoted.currency),
+            proratedAt: prorationDate,
+          });
+        }
+        // Past every quote check, adding servers costs money: ask for the code that
+        // proves the person at the keyboard owns the account, not just the cookie.
+        if (op === "add" && stepUpEnabled()) {
+          if (!String(body.stepUp ?? "").trim()) {
+            return json(res, 403, { ok: false, code: "stepup_required", error: "Confirm this charge with the code we email you." });
+          }
+          const verified = consumeStepUpCode(account.id, String(body.stepUp));
+          if (!verified.ok) return json(res, 403, { ok: false, code: verified.code, error: verified.error });
+        }
+        const updated = await stripeRequest<any>(`subscriptions/${encodeURIComponent(subscriptionId)}`, {
+          body: { items: change.updateItems, proration_behavior: "create_prorations", proration_date: prorationDate },
+          // The click id is what makes a retry replayable. Without one (older
+          // clients) the target quantity is used, which at least makes two
+          // identical repeats of the same final count one Stripe request.
+          idempotencyKey: `koba-seat-${account.id}-${op}-${replayId || change.target}`,
+        });
+        recordBillingAttempt(lockKey);
+        applyStripeSubscription(account, updated);
+        // Reconcile with the invoice Stripe will actually send, so the log stops
+        // being a projection as soon as the proration line exists.
+        const settled = await reconciledLine(subscriptionId, prorationDate);
+        logBillingChange({
+          accountId: account.id,
+          email: account.email,
+          op,
+          quantity,
+          interval,
+          target: change.target,
+          proratedAt: prorationDate,
+          amountDue: quoted ? quoted.amountDue : null,
+          currency: quoted?.currency ?? "usd",
+          status: String(updated?.status || ""),
+          ...settled,
+        });
+        return json(res, 200, {
+          ok: true,
+          extraServers: Math.max(0, Number(account.extraServers) || 0),
+          removed: op === "remove" ? quantity : 0,
+          interval,
+          proratedAt: prorationDate,
+          pending: Boolean(updated?.pending_update),
+        });
+      } catch (err) {
+        console.error("Stripe add-on failed:", err instanceof Error ? err.message : err);
+        return json(res, 502, { ok: false, error: "Could not update your extra servers right now. Please try again or contact business@koba.games." });
+      }
+    } finally {
+      billingLocks.delete(lockKey);
+    }
+  }
+
+  // Why was I charged? The add-on audit log, scoped to the signed-in account.
+  if (path === "/api/plan/changes" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in to see billing changes." });
+    const mine = db.billingChanges.filter((entry) => entry.accountId === account.id);
+    return json(res, 200, { ok: true, changes: mine.slice(0, 25), total: mine.length });
+  }
+
+  // The same log as a file, for support and bookkeeping.
+  if (path === "/api/plan/changes/export" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in to export billing changes." });
+    const mine = db.billingChanges.filter((entry) => entry.accountId === account.id);
+    const rows = mine.slice(0, 1000);
+    const money = (value: number | null | undefined) =>
+      value === null || value === undefined ? "" : (Number(value) / 100).toFixed(2);
+    // A leading =, +, - or @ makes a spreadsheet treat a text cell as a formula.
+    // Strings that are just numbers (amounts, counts) are left alone.
+    const cell = (value: unknown) => {
+      if (value === null || value === undefined) return "";
+      const text = String(value);
+      const numeric = text !== "" && Number.isFinite(Number(text));
+      const safe = !numeric && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+      return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+    };
+    const header = ["changed_at", "kind", "plan", "servers", "interval", "extra_servers_after", "quoted", "settled", "currency", "invoice", "status", "ends_at"];
+    const lines = rows.map((entry) =>
+      [
+        new Date(entry.at).toISOString(),
+        entry.op,
+        entry.plan ?? "",
+        entry.quantity,
+        entry.interval,
+        entry.target,
+        money(entry.amountDue),
+        money(entry.settledAmount),
+        entry.settledCurrency || entry.currency,
+        entry.invoiceId ?? "",
+        entry.status,
+        entry.endsAt ? new Date(entry.endsAt * 1000).toISOString() : "",
+      ]
+        .map(cell)
+        .join(","),
+    );
+    res.writeHead(200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="koba-billing-${account.id}.csv"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      // A capped export says so in the response, not only in the dashboard.
+      "X-Export-Rows": String(rows.length),
+      "X-Export-Total": String(mine.length),
+      "X-Export-Truncated": rows.length < mine.length ? "1" : "0",
+    });
+    res.end(`${[header.join(","), ...lines].join("\n")}\n`);
+    return;
+  }
+
+  // Prices a seat change without applying it, so the confirm step can name the
+  // amount. A preview writes nothing, so it never spends a billing slot.
+  if (path === "/api/plan/addon/preview" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!stripeReady) return json(res, 501, { ok: false, code: "addon_unavailable", error: "Extra servers are not sold on this site yet." });
+    const subscriptionId = account.stripeSubscriptionId;
+    if (!subscriptionId || !activeSubscription(account)) {
+      return json(res, 409, { ok: false, code: "no_subscription", error: "Start or buy a Pro or Max plan first, then add servers to it." });
+    }
+    const body = await readBody(req);
+    const request = seatRequestFrom(body);
+    if (!isSeatRequest(request)) return json(res, request.status, { ok: false, code: request.code, error: request.error });
+    const { op, interval, price, quantity } = request;
+    // Price checks never queue behind a change, and never lock a customer out of
+    // one; they only stop a loop from spending somebody's Stripe quota.
+    const previewKey = `addon-preview:${account.id}`;
+    if (!allowBillingAttempt(previewKey, ADDON_PREVIEW_MAX_ATTEMPTS)) {
+      return json(res, 429, {
+        ok: false,
+        code: "rate_limited",
+        error: "Too many price checks. Please wait a few minutes before trying again.",
+        retryAfter: Math.ceil(BILLING_ATTEMPT_WINDOW_MS / 1000),
+      });
+    }
+    recordBillingAttempt(previewKey);
+    const lockKey = `addon:${account.id}`;
+    if (billingLocks.has(lockKey)) {
+      return json(res, 409, { ok: false, code: "checkout_in_progress", error: "A billing change is already in progress. Please wait a moment." });
+    }
+    try {
+      const subscription = await stripeRequest<any>(`subscriptions/${encodeURIComponent(subscriptionId)}`, { method: "GET" });
+      const items: any[] = Array.isArray(subscription?.items?.data) ? subscription.items.data : [];
+      const seatItem = items.find((item) => seatPriceIds().includes(String(item?.price?.id || "")));
+      if (op === "add" && seatItem && String(seatItem?.price?.id || "") !== price) {
+        return json(res, 409, { ok: false, code: "interval_mismatch", error: "Your extra servers are already billed on the other interval." });
+      }
+      const change = buildSeatChange(items, op, quantity, price);
+      if (!isSeatChange(change)) return json(res, 409, { ok: false, code: change.code, error: change.error });
+      const prorationDate = Math.floor(Date.now() / 1000);
+      const { amountDue, currency } = await seatChangeAmount(subscriptionId, change.updateItems, prorationDate);
+      return json(res, 200, {
+        ok: true,
+        op,
+        target: change.target,
+        amountDue,
+        credit: amountDue < 0,
+        currency,
+        formatted: formatMoneyMinor(amountDue, currency),
+        proratedAt: prorationDate,
+      });
+    } catch (err) {
+      console.error("Stripe add-on preview failed:", err instanceof Error ? err.message : err);
+      return json(res, 502, { ok: false, error: "Could not price that change right now. Please try again." });
+    }
+  }
+
+  // Self-serve Discord-server seats from the dashboard: attach this server,
+  // release it, or move a seat here from another one. The bridge re-checks that
+  // the caller owns or manages the Discord server before anything changes.
+  if (path === "/api/plan/seat" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!account.discordId) return json(res, 409, { ok: false, code: "discord_required", error: "Link your Discord account before moving seats." });
+    const body = await readBody(req);
+    const action = String(body.action ?? "").trim();
+    if (!["attach", "detach", "transfer"].includes(action)) return json(res, 400, { ok: false, error: "Unknown seat action." });
+    const guildId = String(body.guildId ?? session.guildId ?? "").trim();
+    if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "Connect a Discord server first." });
+    const payload: Record<string, unknown> = { actorId: account.discordId };
+    if (action === "transfer") {
+      const fromGuildId = String(body.fromGuildId ?? "").trim();
+      if (!SNOWFLAKE.test(fromGuildId)) return json(res, 400, { ok: false, error: "Choose the server to move the seat from." });
+      payload.fromGuildId = fromGuildId;
+    }
+    try {
+      const result = await callBridge(`/v1/guilds/${guildId}/plan/${action}`, { method: "POST", body: payload });
+      return json(res, 200, result);
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not move that seat." });
     }
   }
 
@@ -3961,6 +4842,7 @@ const server = createServer(async (req, res) => {
         },
       });
       if (!portal?.url) throw new Error("Stripe did not return a billing portal URL.");
+      recordBillingAttempt(lockKey);
       return json(res, 200, { ok: true, url: portal.url, provider: "stripe" });
     } catch (err) {
       console.error("Stripe billing portal failed:", err instanceof Error ? err.message : err);
@@ -3968,6 +4850,47 @@ const server = createServer(async (req, res) => {
     } finally {
       billingLocks.delete(lockKey);
     }
+  }
+
+  // Staff block a Discord server or user here; KOBAbot polls the internal route
+  // below and leaves/refuses anything on the list. Same address allowlist as the
+  // quote leads, because both expose moderation decisions.
+  if (path === "/api/owner/blacklist" && (req.method === "GET" || req.method === "POST")) {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!isLeadsAdmin(session)) return json(res, 403, { ok: false, error: "The blacklist is restricted to KOBA staff." });
+    if (req.method === "POST") {
+      const body = await readBody(req);
+      const kind = body.kind === "guild" || body.kind === "user" ? body.kind : null;
+      if (!kind) return json(res, 400, { ok: false, error: "Choose whether to block a server or a user." });
+      const id = String(body.id ?? "").trim();
+      if (!SNOWFLAKE.test(id)) return json(res, 400, { ok: false, error: "Enter a Discord server or user ID." });
+      const list = kind === "guild" ? db.blacklist.guilds : db.blacklist.users;
+      const index = list.findIndex((entry) => entry.id === id);
+      if (body.blocked === false) {
+        if (index >= 0) {
+          list.splice(index, 1);
+          save();
+        }
+      } else if (index < 0) {
+        if (list.length >= BLACKLIST_MAX) return json(res, 409, { ok: false, error: "The blacklist is full. Remove an entry first." });
+        list.unshift({ id, reason: String(body.reason ?? "").trim().slice(0, 200), at: Date.now(), by: session.email ?? session.name });
+        save();
+      }
+    }
+    return json(res, 200, { ok: true, ...db.blacklist });
+  }
+
+  // KOBAbot polls this every three minutes with BOT_API_SECRET. Only IDs are
+  // listed: reasons and staff emails stay on the dashboard.
+  if (path === "/api/internal/blacklist" && req.method === "GET") {
+    if (!BOT_API_SECRET) return json(res, 503, { ok: false, error: "BOT_API_SECRET is not set on the dashboard." });
+    if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
+    return json(res, 200, {
+      ok: true,
+      guilds: db.blacklist.guilds.map((entry) => entry.id),
+      users: db.blacklist.users.map((entry) => entry.id),
+    });
   }
 
   // KOBAbot polls this with BOT_API_SECRET. It is the source of truth for the
@@ -4008,6 +4931,8 @@ const server = createServer(async (req, res) => {
       planStatus: planExpired ? "expired" : account.planStatus ?? null,
       planExpiresAt: planExpired ? null : account.planExpiresAt ?? null,
       extraServers: plan === "basic" ? 0 : Math.max(0, Number(account.extraServers) || 0),
+      // KOBAbot turns each extra server into a Discord-server seat for this account.
+      ownerDiscordId: account.discordId ?? null,
     });
   }
 

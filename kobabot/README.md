@@ -528,20 +528,20 @@ add a numbered `.sql` file there for any column or table added to an existing de
 KOBAbot is sold per guild. Basic is free forever, Pro is **$9.99/month or $99/year** (1 Discord +
 1 game server) and Max is **$17.99/month or $179/year** (2 Discord + 3 game servers). Extra Discord
 or game servers are $4.99/month each. Yearly billing includes two months free. Pro and Max start
-with a **30-day free trial for 1 Discord server and 1 game server**, no card, once per server and
+with a **60-day free trial for 1 Discord server and 1 game server**, no card, once per server and
 once per Discord owner (`plan_trials`). Max also saves automatic configuration backups on a schedule
 (`/backup restore:latest`); Pro and Max can restore a backup.
 
 | Feature | Basic — Free | Pro — $9.99/mo | Max — $17.99/mo |
 | --- | --- | --- | --- |
-| Discord servers | 1 | 1 (+$6/mo each) | 5 (+$6/mo each) |
-| Rust/RCON servers | 1 | 3 | 10 |
+| Discord servers | 1 | 1 | 2 |
+| Rust/RCON servers | 1 | 1 (+$4.99/mo each) | 3 (+$4.99/mo each) |
 | Core bot | Included | Included | Included |
 | Games | Core set | Full suite + jackpot/raffle | Full suite + network events |
 | RCON/killfeed | Basic live stats | Full telemetry + filters | Network-wide telemetry |
 | Discord giveaways | 1 active | 5 active | 15 active |
 | Hosted giveaway pages | — | 1 page · 5k entrants | 5 pages · 25k entrants |
-| Branding | KOBAbot | Logo, colours & FAQ | Full white-label |
+| Branding | Powered by KOBA badge | Giveaway page logo, colours & subdomain | Same on every server |
 | Analytics | 14 days | 90 days + CSV | 365 days + network |
 | Scheduled tasks | 3 | 25 | 100 |
 | Server templates | 1 | All templates | All + custom |
@@ -553,8 +553,9 @@ template, creating a Discord giveaway, creating or reactivating a hosted giveawa
 page entries, opening the jackpot/raffle, and exporting CSV. The dashboard reports the guild's plan
 and analytics window, and the hosted-page routes return 403 once a guild no longer has Pro or Max.
 
-Each Pro/Max membership carries Discord-server seats: Pro starts with 1 and Max with 5. An extra
-server is **$6/month or $60/year** on either plan, delivered as one additional seat. The server owner
+Each Pro/Max membership carries Discord-server seats: Pro starts with 1 and Max with 2. An extra
+game server is **$4.99/month or $49.90/year** on either plan, and add-ons never change the
+plan's included Discord-server seats (Pro 1, Max 2). The server owner
 attaches a server with `/plan` on that server, releases a seat from the same panel, and moves the
 subscription from another server with `/transfer` (or `/plan` → **Move a seat here**). The billing
 owner is recorded on `guilds.plan_owner_id`; the seat count lives on `memberships.server_limit`.

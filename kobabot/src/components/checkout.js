@@ -3,7 +3,7 @@ import { startTrial, trialForGuild } from '../services/plan-service.js';
 import { TRIAL_DAYS } from '../config/plans.js';
 import { relativeTimestamp } from '../utils/format.js';
 
-/** Checkout buttons: the one-time 30-day Pro or Max trial. */
+/** Checkout buttons: the one-time two-month Pro or Max trial. */
 export default {
   id: 'checkout',
   access: 'admin',

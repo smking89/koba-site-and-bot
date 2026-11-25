@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Smoke-check the public route map against a running KOBA instance.
 // Usage: KOBA_BASE_URL=https://koba.games npm run routes:check
-const base = (process.env.KOBA_BASE_URL || "http://127.0.0.1:8787").replace(/\/+$/, "");
+const base = (process.env.KOBA_BASE_URL || `http://127.0.0.1:${process.env.KOBA_PORT || "8787"}`).replace(/\/+$/, "");
 const checks = [
   { path: "/", status: 200, text: ["One dashboard for your whole server.", "84/100", "215", "Pick the size that fits your community.", "support@koba.games", "role=business&amp;plan=pro", "KOBA-PLR-7K2M9Q4X"] },
   { path: "/assets/social/playstation.svg", status: 200, type: "image/svg+xml" },
@@ -32,6 +32,9 @@ const checks = [
     json: (body) => body.ok === true && "session" in body && typeof body.providers?.discord === "boolean",
   },
   { path: "/api/state", status: 401, json: (body) => body.ok === false },
+  // 401 when BOT_API_SECRET is set, 503 when it is not; 404 means the route is missing.
+  { path: "/api/internal/blacklist", status: [401, 503], json: (body) => body.ok === false },
+  { path: "/api/owner/blacklist", status: 401, json: (body) => body.ok === false },
   { path: "/server.html", status: 404 },
   { path: "/definitely-not-a-koba-route", status: 404 },
 ];

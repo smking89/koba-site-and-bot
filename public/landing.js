@@ -203,4 +203,65 @@
       runCommand(pill.getAttribute("data-command"));
     });
   });
+
+  /* Bulk quote form: stored on the site first, emailed to business@ after */
+  var quotePanel = document.getElementById("bulk-quote");
+  var quoteOpen = document.querySelector("[data-quote-open]");
+  if (quotePanel && quoteOpen) {
+    quoteOpen.addEventListener("click", function () {
+      quotePanel.open = true;
+      var first = quotePanel.querySelector('input[name="name"]');
+      if (first) window.setTimeout(function () { first.focus(); }, 0);
+    });
+  }
+
+  var quoteForm = document.getElementById("quote-form");
+  if (quoteForm) {
+    quoteForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var status = quoteForm.querySelector("[data-quote-status]");
+      var submit = quoteForm.querySelector('button[type="submit"]');
+      var data = new FormData(quoteForm);
+      var payload = {
+        name: String(data.get("name") || "").trim(),
+        email: String(data.get("email") || "").trim(),
+        network: String(data.get("network") || "").trim(),
+        note: String(data.get("note") || "").trim(),
+        servers: Number(data.get("servers") || 0),
+        company: String(data.get("company") || "")
+      };
+
+      function say(message, state) {
+        if (!status) return;
+        status.textContent = message;
+        status.setAttribute("data-state", state || "");
+      }
+
+      if (payload.name.length < 2) return say("Add the name we should reply to.", "error");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(payload.email)) return say("That email address does not look right.", "error");
+      if (!(payload.servers >= 10)) return say("Bulk rates start at 10 game servers.", "error");
+
+      if (submit) submit.disabled = true;
+      say("Sending…", "");
+      fetch("/api/quote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      })
+        .then(function (response) {
+          return response.json().catch(function () { return { ok: false }; });
+        })
+        .then(function (result) {
+          if (!result.ok) throw new Error(result.error || "Could not send that request.");
+          quoteForm.reset();
+          say("Thanks — we'll reply by email within one business day.", "ok");
+        })
+        .catch(function (error) {
+          say((error && error.message) || "Could not send that request. Email business@koba.games instead.", "error");
+        })
+        .then(function () {
+          if (submit) submit.disabled = false;
+        });
+    });
+  }
 })();

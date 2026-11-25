@@ -1,4 +1,5 @@
 import { ButtonStyle } from 'discord.js';
+import { env } from '../config/env.js';
 import { getGuild, getGuildSettings } from '../db/repositories/guilds.js';
 import { EXTRA_SERVER_PRICING, PLAN_CATALOG, normalizePlanId } from '../config/plans.js';
 import { guildPlan, seatSummary } from '../services/plan-service.js';
@@ -24,8 +25,9 @@ export default {
     const membershipLine = summary.active
       ? `**${summary.label}**${summary.lifetime ? ' · lifetime' : summary.expiresAt ? ` · ends ${relativeTimestamp(summary.expiresAt, 'R')}` : ''}`
       : 'No active membership. Start the 14-day Pro trial or buy Pro/Max from `/checkout`.';
+    const includedSeats = summary.membership ? Math.max(1, Number(summary.membership.server_limit) || 0) : 0;
     const seatLine = summary.active
-      ? `**${summary.used}/${summary.seatLimit}** in use${summary.used < summary.seatLimit ? ` · ${summary.seatLimit - summary.used} available` : ' · all seats used'}`
+      ? `**${summary.used}/${summary.seatLimit}** in use${summary.used < summary.seatLimit ? ` · ${summary.seatLimit - summary.used} available` : ' · all seats used'}\n${includedSeats} included with your plan`
       : 'No seats until a Pro or Max membership is active.';
     const attachedLine = summary.seats.length
       ? summary.seats
@@ -52,8 +54,8 @@ export default {
       { name: 'This server', value: currentLine, inline: true },
       { name: 'Attached servers', value: attachedLine, inline: false },
       {
-        name: 'Extra Discord servers',
-        value: `**${EXTRA_SERVER_PRICING.label}** per additional server, on Pro or Max. Buy an extra seat, then attach it here.`,
+        name: 'Extra game servers',
+        value: `**${EXTRA_SERVER_PRICING.label}** per extra game server on Pro or Max. Buy it on koba.games and it is added to this plan within a few minutes.`,
         inline: false,
       },
       {
@@ -129,11 +131,24 @@ export default {
     }
 
     const addOns = [];
-    if (config.seatMonthlyUrl) {
-      addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: config.seatMonthlyUrl }));
+    const siteUrl = String(env.site?.url ?? '').replace(/\/+$/, '');
+    if (siteUrl) {
+      // Same page as the add-on button: seats, billing and the extra-server card
+      // all live in one dashboard card, so Discord lands people where the
+      // controls actually are.
+      addOns.push(linkButton({ label: 'Manage seats & billing', url: `${siteUrl}/app/#/owner` }));
     }
-    if (config.seatYearlyUrl) {
-      addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.yearlyLabel}`, url: config.seatYearlyUrl }));
+    if (siteUrl && summary.active) {
+      // The site sells the add-on on the same subscription, so the seat and the
+      // extra game server arrive together.
+      addOns.push(linkButton({ label: `Add a game server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: `${siteUrl}/app/#/owner` }));
+    } else {
+      if (config.seatMonthlyUrl) {
+        addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: config.seatMonthlyUrl }));
+      }
+      if (config.seatYearlyUrl) {
+        addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.yearlyLabel}`, url: config.seatYearlyUrl }));
+      }
     }
     if (addOns.length > 0) rows.push(row(...addOns));
 

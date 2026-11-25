@@ -2,7 +2,7 @@ import { getDb, transaction } from '../db/index.js';
 import { getGuild, setGuildPlan } from '../db/repositories/guilds.js';
 import { getMembership, membershipSeatLimit } from '../db/repositories/memberships.js';
 import { ValidationError } from '../core/errors.js';
-import { DAY_MS, PLAN_CATALOG, TRIAL_DAYS, normalizePlanId } from '../config/plans.js';
+import { DAY_MS, PLAN_CATALOG, TRIAL_DAYS, TRIAL_LIMITS, normalizePlanId } from '../config/plans.js';
 
 /**
  * Plan resolution and entitlement checks.
@@ -24,7 +24,7 @@ export function guildPlan(guildId) {
   // A trial covers one Discord server and one game server, even on Max. Paid plans add the extra servers bought on the site.
   const extra = !onTrial && id !== 'basic' ? Math.max(0, Number(guild?.extra_servers) || 0) : 0;
   const limits = onTrial
-    ? { ...definition.limits, discordServers: 1, rconServers: 1 }
+    ? { ...definition.limits, ...TRIAL_LIMITS }
     : extra > 0
       ? { ...definition.limits, rconServers: definition.limits.rconServers + extra }
       : definition.limits;
@@ -77,7 +77,7 @@ export function ownerUsedTrial(ownerId) {
 }
 
 /**
- * Starts the one-time 30-day trial of Pro or Max. Basic-only, once per server
+ * Starts the one-time two-month trial of Pro or Max. Basic-only, once per server
  * and once per Discord owner (a new server cannot start a second trial). A
  * trial covers 1 Discord server and 1 game server, whatever the plan allows.
  */

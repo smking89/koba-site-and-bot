@@ -5,6 +5,9 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 STABLE_FILE="$ROOT_DIR/.run/koba-tunnel/stable.env"
 REQUIRE_STABLE=1
 FAILED=0
+APP_PORT="${KOBA_PORT:-8787}"
+APP_URL="${KOBA_APP_URL:-http://127.0.0.1:${APP_PORT}}"
+APP_URL="${APP_URL%/}"
 
 for arg in "$@"; do
   case "$arg" in
@@ -36,7 +39,7 @@ else
 fi
 
 for path in / /app /coc /skins /kit-builder /parser-generator /rce-rgb-text /rce-random-seed-generator /rce-terrain-editor /colour-picker /kit-management /server-reference; do
-  code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:8787$path" 2>/dev/null || true)
+  code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$APP_URL$path" 2>/dev/null || true)
   [[ "$code" == "200" ]] && pass "route $path is 200" || bad "route $path is ${code:-000}"
 done
 

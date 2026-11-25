@@ -18,7 +18,17 @@ import {
 } from '../db/repositories/onboarding.js';
 import { giveawayButton, giveawayPayload } from './onboarding-service.js';
 import { announceGiveawayWinners } from './giveaway-service.js';
-import { assertPlanLimit, countActiveGiveaways, guildPlan, startTrial, trialForGuild } from './plan-service.js';
+import {
+  assertPlanLimit,
+  attachGuildSeat,
+  countActiveGiveaways,
+  detachGuildSeat,
+  guildPlan,
+  startTrial,
+  transferGuildSeat,
+  trialForGuild,
+} from './plan-service.js';
+import { assertSeatMoveAllowed, recordSeatMove, seatView } from './seat-service.js';
 import { weightedDraw } from '../utils/random.js';
 import { moderationRoute } from './bridge-mod.js';
 import { shopRoute } from './bridge-shop.js';
@@ -339,7 +349,28 @@ async function route({ method, parts, body, query }) {
   // must prove they manage this Discord server; the bridge secret alone is not
   // enough to spend an owner's trial.
   if (area === 'plan') {
-    if (method === 'GET' && !itemId) return { plan: guildPlan(guild.id), trial: trialForGuild(guild.id) };
+    const seatActor = String(body?.actorId ?? query?.get('actor') ?? '').trim();
+    const hasSeatActor = /^\d{17,20}$/.test(seatActor);
+    if (method === 'GET' && !itemId) {
+      return { plan: guildPlan(guild.id), trial: trialForGuild(guild.id), seats: hasSeatActor ? seatView(seatActor) : null };
+    }
+    if (method === 'POST' && ['attach', 'detach', 'transfer'].includes(itemId)) {
+      // Same proof the trial uses: the caller must own or manage this Discord server.
+      if (!hasSeatActor) throw new ValidationError('Link Discord before moving seats.');
+      const member = await guild.members.fetch(seatActor).catch(() => null);
+      const canManage = guild.ownerId === seatActor || Boolean(member?.permissions?.has(PermissionFlagsBits.ManageGuild));
+      if (!canManage) throw new ValidationError('Only the server owner or a manager can move seats.');
+      assertSeatMoveAllowed(seatActor);
+      if (itemId === 'attach') attachGuildSeat({ guildId: guild.id, userId: seatActor });
+      else if (itemId === 'detach') detachGuildSeat({ guildId: guild.id, userId: seatActor });
+      else {
+        const fromGuildId = String(body?.fromGuildId ?? '').trim();
+        if (!/^\d{17,20}$/.test(fromGuildId)) throw new ValidationError('Choose the server to move the seat from.');
+        transferGuildSeat({ guildId: guild.id, userId: seatActor, fromGuildId });
+      }
+      recordSeatMove({ userId: seatActor, guildId: guild.id, action: itemId });
+      return { plan: guildPlan(guild.id), seats: seatView(seatActor) };
+    }
     if (method === 'POST' && itemId === 'trial') {
       const actorId = String(body.actorId ?? '').trim();
       if (!/^\d{17,20}$/.test(actorId)) throw new ValidationError('A Discord account is required to start a trial.');

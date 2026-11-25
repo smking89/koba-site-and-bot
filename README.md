@@ -72,7 +72,7 @@ Landing plan buttons open Business sign-up with the selected plan. The choice is
 stored on the account and shown in the Business dashboard's **Plan & trial**
 card. Once Discord and a server are connected, **Start Pro trial** or **Start Max
 trial** calls `POST /api/plan/trial`; the bridge verifies the Discord account is
-the server owner or has **Manage Server**, then starts the 30-day trial
+the server owner or has **Manage Server**, then starts the 60-day trial
 immediately. `GET /api/plan` returns the live plan. `POST /api/plan/checkout`
 creates a server-side Stripe Checkout Session when `STRIPE_SECRET_KEY`,
 `STRIPE_PRICE_PRO` and `STRIPE_PRICE_MAX` are set; the secret never reaches the
@@ -82,6 +82,47 @@ clicks and rejected while an active subscription already exists, so an account
 must use **Manage billing** rather than creating a second subscription. The
 legacy `KOBA_PLAN_CHECKOUT_URL` redirect still works as a monthly fallback, and
 card checkout returns a clear setup error when neither is configured.
+
+Extra game servers are sold from the dashboard plan card as one more recurring
+item on the same subscription: set `STRIPE_PRICE_SEAT` ($4.99/month per extra
+game server) and optionally `STRIPE_PRICE_SEAT_ANNUAL` ($49.90/year).
+`POST /api/plan/addon` adds or removes that item on the account's active
+subscription and returns the new `extraServers` count; accounts without an active
+subscription get a 409 instead of a second subscription. `op: "remove"` lowers
+the quantity and deletes the item at zero, so the recurring line stops. Every
+change is sent with one `proration_date` (returned as `proratedAt`) so Stripe
+prorates against a single instant, and the browser's per-click `requestId` becomes
+the Stripe idempotency key so a retried click is replayed rather than charged
+twice. Stripe events recompute
+`extraServers` from the subscription items, so removing the seat in the billing
+portal takes it back. KOBAbot's guild-plan sync adds one game server per extra
+server and no Discord seats: a site plan grants only its included seats (Pro 1,
+Max 2) through `memberships`, so the allowance matches the public copy exactly.
+The count is capped at 10, and a lapsed site plan removes the membership the site
+created.
+
+### Bulk networks (internal)
+
+Max stays the highest self-serve plan. Extra game servers are self-serve up to
+`MAX_EXTRA_SERVERS` (10) in `server.ts`, so the largest automatic checkout is 13
+game servers on Max ($17.99 + 10 × $4.99 = $67.89/month). Above that, quote by
+hand — do not add a volume tier before there is demand.
+
+| Game servers | Standard (Max + add-ons) | Suggested discount | Quoted rate |
+| --- | --- | --- | --- |
+| 4–9 | $22.98–$47.93 | none, self-serve | standard checkout |
+| 10–19 | $52.92–$97.83 | ~20% off the add-ons ($3.99 each) | ~$45–$82/mo |
+| 20+ | $102.82+ | ~30% off the add-ons ($3.49 each) | ~$77+/mo |
+
+Bill a bulk rate without new code: the customer subscribes to Max with the extra
+quantity they need — the webhook still reads `plan` and `extraServers` normally —
+then attach a Stripe coupon or promotion code for the difference. A network that
+also needs a second Discord community should wait for the seat work to settle, or
+run two Max accounts under the same arrangement.
+
+The RCON manager polls every enabled server in parallel with a 4 s per-command
+timeout and now skips a pass while the previous one is still running, so one dead
+server in a large estate cannot stack sockets against the rest.
 
 Stripe sends signed subscription events to `POST /api/stripe/webhook`. Set
 `STRIPE_WEBHOOK_SECRET` to the endpoint signing secret and use recurring monthly
@@ -94,6 +135,15 @@ KOBAbot polls; it matches the guild to the account's connected server or Discord
 owner and returns `{ ok, linked, plan, trial, extraServers }`. A connected
 server can be disconnected with `DELETE /api/auth/guild`; the dashboard remembers
 that choice so owner auto-link cannot silently reconnect it.
+
+`GET /api/internal/blacklist` is the same-secret endpoint KOBAbot polls every
+three minutes. It returns `{ ok, guilds, users }`, each an array of Discord IDs,
+and nothing else: reasons and staff emails stay on the dashboard. On the next
+pass the bot refuses commands from those users and leaves those servers. Staff
+manage the list with `GET`/`POST /api/owner/blacklist` (same address allowlist as
+the quote leads) and a body of `{ kind: "guild" | "user", id, blocked, reason }`;
+`blocked: false` removes the entry. An unset `BOT_API_SECRET` answers 503 and a
+wrong secret 401, so a misconfigured host never looks like an empty blacklist.
 
 ```sh
 npm run billing:check   # fake Stripe API: Checkout Session, webhook, plan sync, cancellation
@@ -184,7 +234,9 @@ The smoke test now requires the stable tunnel by default. Use
 still being set up; a passing quick-tunnel run is not a stable-URL verification.
 
 The app binds to `127.0.0.1:8787` by default so only the local tunnel proxy can
-reach it. Set `HOST=0.0.0.0` explicitly if LAN access is required.
+reach it. Set `HOST=0.0.0.0` explicitly if LAN access is required. The ops
+scripts accept `KOBA_APP_URL` or `KOBA_PORT` for a non-default port; the Plesk
+deployment uses `8792` because `8787` is occupied by another service there.
 
 Daily backups of `data/db.json` and `data/uploads/` go to `backups/` with a
 14-day retention window. Install the timer with:
