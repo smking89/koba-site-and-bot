@@ -248,10 +248,21 @@ const run = async () => {
     const afterRetry = JSON.parse(readFileSync(join(temp, "data", "db.json"), "utf8"));
     expect(!afterRetry.emailDeadLetters?.some((entry) => entry.emailId === "email-relay-fail"), "a successful retry clears the dead letter");
 
+    failAlias = "creator@koba.games";
+    const firstAliasFailed = await deliver("email-relay-fail-first", ["creator@koba.games", "partner@koba.games"], "firstfail@example.com");
+    expect(firstAliasFailed.status === 502, "a failing first alias is reported");
+    expect(sent.length === 7 && sent.at(-1)?.headers?.["X-KOBA-Alias"] === "partner@koba.games", "later aliases are still forwarded when an earlier alias fails");
+    const afterFirstAliasFailure = JSON.parse(readFileSync(join(temp, "data", "db.json"), "utf8"));
+    expect(afterFirstAliasFailure.emailDeadLetters?.find((entry) => entry.emailId === "email-relay-fail-first")?.alias === "creator@koba.games", "only the failed first alias is queued");
+    failAlias = "";
+    const firstAliasRetry = await deliver("email-relay-fail-first", ["creator@koba.games", "partner@koba.games"], "firstfail@example.com");
+    expect(firstAliasRetry.body.forwarded === 1 && firstAliasRetry.body.ignored === 1, "a replay forwards only the alias that failed");
+    expect(sent.length === 8, "the alias forwarded before the failure is not sent twice");
+
     const bulkAliases = Array.from({ length: 11 }, (_, index) => `alias${index}@koba.games`);
     const bulk = await deliver("email-relay-bulk", bulkAliases, "bulk@example.com");
     expect(bulk.body.rejected === 1 && bulk.body.forwarded === 0, "an alias fan-out is rejected");
-    expect(sent.length === 6, "an alias fan-out sends nothing");
+    expect(sent.length === 8, "an alias fan-out sends nothing");
     const afterBulk = JSON.parse(readFileSync(join(temp, "data", "db.json"), "utf8"));
     expect(afterBulk.emailDeadLetters?.find((entry) => entry.emailId === "email-relay-bulk")?.reason.includes("Too many recipient aliases"), "the fan-out is recorded as a dead letter");
 
@@ -291,7 +302,7 @@ const run = async () => {
     const retriedOwner = await fetch(`${appBase}/api/email/dead-letters/${encodeURIComponent(rateLimitId)}/retry`, { method: "POST", headers: { cookie } });
     const retriedBody = await retriedOwner.json();
     expect(retriedOwner.status === 200 && retriedBody.forwarded === 1, "the owner can retry a dead letter");
-    expect(sent.length === 7, "the retried dead letter is sent once");
+    expect(sent.length === 9, "the retried dead letter is sent once");
     const afterActions = await fetch(`${appBase}/api/email/dead-letters`, { headers: { cookie } });
     const afterActionsBody = await afterActions.json();
     expect(afterActionsBody.deadLetters?.length === 0, "delete and successful retry clear the dead-letter view");
@@ -315,10 +326,10 @@ const run = async () => {
     await startApp();
     const afterRestart = await deliver("email-relay-1", ["creator@koba.games", "partner@koba.games"]);
     expect(afterRestart.body.forwarded === 0 && afterRestart.body.ignored === 2, "persisted dedupe survives a restart");
-    expect(sent.length === 7, "a restart does not resend the message");
+    expect(sent.length === 9, "a restart does not resend the message");
     const afterRestartSpam = await deliver("email-relay-5", ["creator@koba.games"], "spam@example.com");
     expect(afterRestartSpam.body.rateLimited === 1, "persisted sender limits survive a restart");
-    expect(sent.length === 7, "a persisted sender limit sends nothing");
+    expect(sent.length === 9, "a persisted sender limit sends nothing");
   } finally {
     await stopApp();
     await new Promise((resolve) => api.close(resolve));

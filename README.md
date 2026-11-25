@@ -326,7 +326,9 @@ The dedupe ledger, sender hit windows and failed messages persist in
 `data/db.json` (`emailForwards`, `emailSenderHits`, `emailDeadLetters`), so a
 restart cannot double-forward or reset the sender limit. Senders are limited to
 `KOBA_EMAIL_SENDER_LIMIT` messages per ten minutes (default 20). Failures and
-rate-limit drops become dead letters (with the original alias), are exposed to
+rate-limit drops become dead letters (with the original alias); a fan-out keeps
+sending to the remaining aliases when one fails and queues every failed alias
+for retry. They are exposed to
 owners at `GET /api/email/dead-letters`, and raise one alert per alias per
 `KOBA_EMAIL_ALERT_COOLDOWN_SECONDS` (default 900) through `KOBA_ALERT_WEBHOOK`;
 failed alert deliveries are retried three times. Each forward carries a
@@ -345,7 +347,8 @@ it the dashboard finds the webhook whose endpoint ends in `/api/email/inbound`.
 `npm run relay:check` starts a throwaway dashboard and fake Resend API to test
 the signature check, per-alias labels, partial and full dedupe replay, persisted
 dedupe and sender limits across a restart, idempotency keys, dead letters, alias
-fan-out rejection, and alert retries. It uses no real keys and never touches
+fan-out rejection and per-alias retry, and alert retries. It uses no real keys
+and never touches
 `data/db.json`.
 
 `npm run emails:check` fails when a public page advertises an unrouted address,

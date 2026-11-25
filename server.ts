@@ -3333,6 +3333,7 @@ async function forwardInboundEmail(event: any, options: { skipSenderLimit?: bool
   const baseSubject = subject.replace(/^fwd:\s*/i, "");
 
   let forwarded = 0;
+  const failures: { alias: string; target: string; reason: string }[] = [];
   for (const alias of pending) {
     const target = routes.get(alias) as string;
     const key = `${emailId}:${alias}`;
@@ -3354,15 +3355,28 @@ async function forwardInboundEmail(event: any, options: { skipSenderLimit?: bool
         headers: { "Idempotency-Key": idempotencyKey.length <= 256 ? idempotencyKey : `sha256:${createHash("sha256").update(idempotencyKey).digest("hex")}` },
       });
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "Resend send failed.";
-      recordEmailDeadLetter(data, reason, alias, target);
-      throw err;
+      // Keep going: one bad alias must not strand the rest of the fan-out.
+      failures.push({ alias, target, reason: err instanceof Error ? err.message : "Resend send failed." });
+      continue;
     }
     if (db.emailDeadLetters?.length) {
       db.emailDeadLetters = db.emailDeadLetters.filter((entry) => entry.emailId !== emailId);
     }
     rememberForwarded(key);
     forwarded += 1;
+  }
+  if (failures.length) {
+    // Queue every alias that failed so a retry covers the whole fan-out.
+    const reason = failures.length === 1
+      ? failures[0].reason
+      : `${failures.length} aliases failed: ${failures.map((failure) => `${failure.alias}: ${failure.reason}`).join("; ")}`;
+    recordEmailDeadLetter(
+      data,
+      reason,
+      failures.map((failure) => failure.alias).join(", "),
+      [...new Set(failures.map((failure) => failure.target))].join(", "),
+    );
+    throw new Error(reason);
   }
   return { forwarded, ignored };
 }
