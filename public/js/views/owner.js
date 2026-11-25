@@ -114,6 +114,7 @@ export function mount(root, ctx) {
     </div>
     <div class="row row--wrap" style="margin-top:10px;gap:6px">
       ${status.guild ? `<span class="tag">${esc(status.guild.name)}</span><span class="tag">${fmt(status.guild.members)} members</span><span class="tag">plan ${esc(status.guild.plan ?? "basic")}</span>` : ""}
+      ${Number(status.pendingDeletes) ? `<span class="tag tag--amber">${fmt(status.pendingDeletes)} delete${Number(status.pendingDeletes) === 1 ? "" : "s"} pending</span>` : ""}
       <span class="tag">bot v${esc(status.catalog?.version || "?")}</span>
       <span class="tag">${fmt(status.catalog?.commands)} command files</span>
       <span class="tag">${fmt(status.catalog?.panels)} panels</span>

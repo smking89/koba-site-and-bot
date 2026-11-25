@@ -150,6 +150,10 @@ export type EntityToolState = {
     status?: "live" | "removed";
     /** Set when the bridge did not accept entity.delete; retried automatically. */
     deletePending?: boolean;
+    /** Attempt counters, split by trigger. */
+    deleteAutoAttempts?: number;
+    deleteManualAttempts?: number;
+    /** Legacy combined counter; cleared with the row and no longer incremented. */
     deleteAttempts?: number;
     deleteError?: string;
     deleteGuildId?: string;

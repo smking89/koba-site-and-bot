@@ -110,6 +110,10 @@ expect(source.includes("result.ok === false") && source.includes("ctx.refresh()"
 expect(server.includes("retryPendingDeletes") && server.includes("DELETE_RETRY_AUTO_LIMIT"), "pending deletes need automatic and manual retries");
 expect(server.includes("deletePending") && server.includes("deleteGuildId"), "failed deletes must be persisted with their guild");
 expect(source.includes("data-spawn-retry") && source.includes("data-retry-deletes"), "the entity page has no retry controls");
+expect(server.includes("DELETE_RETRY_BATCH_LIMIT") && server.includes("KOBA_DELETE_RETRY_BATCH"), "retry batches must be capped");
+expect(server.includes("deleteAutoAttempts") && server.includes("deleteManualAttempts"), "automatic and manual attempt counts must be separate");
+expect(server.includes("retryPendingDeletesInBackground") && server.includes("bridge recovered"), "pending deletes must retry after bridge recovery");
+expect(server.includes("pendingDeletes") && file("../public/js/views/owner.js").includes("pendingDeletes"), "the owner bridge card needs a pending-delete badge");
 const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
 expect(html.includes("Local simulator") && bridgeHtml.includes("Bridge ready"), "entity page has no bridge status badge");
 

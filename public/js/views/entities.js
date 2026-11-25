@@ -397,7 +397,12 @@ export function render(state, ctx) {
               .map((spawned) => {
                 const status = spawned.status === "removed" ? "removed" : spawned.deletePending ? "delete pending" : "live";
                 const statusClass = spawned.status === "removed" ? "" : spawned.deletePending ? "tag--amber" : "tag--green";
-                const attempts = spawned.deletePending && spawned.deleteAttempts ? ` · ${spawned.deleteAttempts} attempt${spawned.deleteAttempts === 1 ? "" : "s"}` : "";
+                const autoAttempts = (spawned.deleteAutoAttempts ?? 0) + (spawned.deleteAttempts ?? 0);
+                const manualAttempts = spawned.deleteManualAttempts ?? 0;
+                const attempts =
+                  spawned.deletePending && (autoAttempts || manualAttempts)
+                    ? ` · ${autoAttempts} auto / ${manualAttempts} manual attempt${autoAttempts + manualAttempts === 1 ? "" : "s"}`
+                    : "";
                 return `<div class="entity-row">
                   <div class="entity-row__main"><strong>${esc(spawned.entity)}</strong><span class="hint">${esc(spawned.player)} · ${esc(spawned.location)} · ${esc(spawned.source)}${spawned.by ? ` · ${esc(spawned.by)}` : ""}${attempts}</span></div>
                   <div class="row" style="gap:6px;align-items:center">

@@ -1162,6 +1162,13 @@ const REMOVED_SPAWN_TEXT = "entity.delete";
 // owner can always retry again from the spawn list.
 const DELETE_RETRY_INTERVAL_MS = 60_000;
 const DELETE_RETRY_AUTO_LIMIT = 5;
+// Each run handles a small batch so a manual Retry cannot hold the request open
+// through twenty six-second bridge calls. Override with KOBA_DELETE_RETRY_BATCH.
+const DELETE_RETRY_BATCH_LIMIT = clampInt(process.env.KOBA_DELETE_RETRY_BATCH, 1, 20, 5);
+// A healthy probe after a failure triggers a retry at most this often.
+const DELETE_RETRY_RECOVERY_COOLDOWN_MS = 30_000;
+let bridgeHealthy = false;
+let lastDeleteRetryAt = 0;
 
 /** The catalog the plugin supplied through the bridge, or the bundled lists. */
 function activeCatalog() {
@@ -2220,14 +2227,25 @@ type EntityDelivery = {
 
 let deleteRetryRunning = false;
 
+/** Runs a pending-delete retry in the background, e.g. after a healthy probe. */
+function retryPendingDeletesInBackground(reason: string) {
+  if (!BRIDGE_SECRET || deleteRetryRunning) return;
+  retryPendingDeletes({ automatic: true })
+    .then((summary) => {
+      if (summary.attempted) log("info", `Delete retry (${reason}): ${summary.delivered}/${summary.attempted} delivered`, true);
+    })
+    .catch(() => {});
+}
+
 /**
  * Resends entity.delete for rows whose earlier delivery failed. Automatic
  * runs stop after DELETE_RETRY_AUTO_LIMIT attempts; manual runs keep going.
+ * Each run handles at most DELETE_RETRY_BATCH_LIMIT rows.
  */
 async function retryPendingDeletes(
   options: { spawnId?: string; guildId?: string; automatic?: boolean } = {},
-): Promise<{ attempted: number; delivered: number; failed: number; error?: string }> {
-  if (deleteRetryRunning) return { attempted: 0, delivered: 0, failed: 0, error: "a delete retry is already running" };
+): Promise<{ attempted: number; delivered: number; failed: number; pending: number; error?: string }> {
+  if (deleteRetryRunning) return { attempted: 0, delivered: 0, failed: 0, pending: pendingDeleteCount(), error: "a delete retry is already running" };
   const rows = db.entities.spawned
     .filter(
       (row) =>
@@ -2235,11 +2253,12 @@ async function retryPendingDeletes(
         Boolean(row.deletePending) &&
         (!options.spawnId || row.id === options.spawnId) &&
         !spawnRemovalsInFlight.has(row.id) &&
-        (!options.automatic || (row.deleteAttempts ?? 0) < DELETE_RETRY_AUTO_LIMIT),
+        (!options.automatic || (row.deleteAutoAttempts ?? 0) < DELETE_RETRY_AUTO_LIMIT),
     )
-    .slice(0, 20);
-  if (!rows.length) return { attempted: 0, delivered: 0, failed: 0 };
+    .slice(0, DELETE_RETRY_BATCH_LIMIT);
+  if (!rows.length) return { attempted: 0, delivered: 0, failed: 0, pending: pendingDeleteCount() };
   deleteRetryRunning = true;
+  lastDeleteRetryAt = Date.now();
   let delivered = 0;
   let error: string | undefined;
   let bridgeFailed = false;
@@ -2252,7 +2271,8 @@ async function retryPendingDeletes(
       if (!guildId) {
         error = "no Discord server recorded for that delete";
         row.deleteError = error;
-        row.deleteAttempts = (row.deleteAttempts ?? 0) + 1;
+        if (options.automatic) row.deleteAutoAttempts = (row.deleteAutoAttempts ?? 0) + 1;
+        else row.deleteManualAttempts = (row.deleteManualAttempts ?? 0) + 1;
         row.deletePendingAt = Date.now();
         continue;
       }
@@ -2264,6 +2284,8 @@ async function retryPendingDeletes(
           delivered += 1;
           delete row.deletePending;
           delete row.deleteAttempts;
+          delete row.deleteAutoAttempts;
+          delete row.deleteManualAttempts;
           delete row.deleteError;
           delete row.deleteGuildId;
           delete row.deletePendingAt;
@@ -2272,7 +2294,8 @@ async function retryPendingDeletes(
           // leave the remaining rows for the next retry instead of hammering it.
           error = dispatch.error ?? "delivery failed";
           row.deleteError = error;
-          row.deleteAttempts = (row.deleteAttempts ?? 0) + 1;
+          if (options.automatic) row.deleteAutoAttempts = (row.deleteAutoAttempts ?? 0) + 1;
+          else row.deleteManualAttempts = (row.deleteManualAttempts ?? 0) + 1;
           row.deletePendingAt = Date.now();
           bridgeFailed = true;
         }
@@ -2284,11 +2307,16 @@ async function retryPendingDeletes(
     const attempted = delivered + failed;
     if (delivered) audit("Admin", "Pending deletes delivered", `${delivered} of ${attempted}`);
     if (failed) log("warn", `Delete retry: ${failed} of ${attempted} still pending${error ? ` (${error})` : ""}`, true);
-    return { attempted, delivered, failed, error };
+    return { attempted, delivered, failed, pending: pendingDeleteCount(), error };
   } finally {
     deleteRetryRunning = false;
     save();
   }
+}
+
+/** Every row still waiting for a successful entity.delete. */
+function pendingDeleteCount(): number {
+  return db.entities.spawned.filter((row) => row.status !== "removed" && Boolean(row.deletePending)).length;
 }
 
 /** Sends entity commands to KOBABot's bridge; without it they stay in the local RCON log. */
@@ -2343,13 +2371,19 @@ async function handleAction(a: Action, session?: Session | null): Promise<{ ok: 
     if (summary.error === "a delete retry is already running") {
       return { ok: false, message: "A delete retry is already running; try again in a moment." };
     }
-    if (!summary.attempted) return { ok: true, message: "No pending deletes to retry." };
+    if (!summary.attempted && !summary.pending) return { ok: true, message: "No pending deletes to retry." };
     if (!summary.failed) {
-      return { ok: true, message: `${summary.delivered} pending delete${summary.delivered === 1 ? "" : "s"} delivered.` };
+      return {
+        ok: true,
+        message: `${summary.delivered} pending delete${summary.delivered === 1 ? "" : "s"} delivered${summary.pending ? `; ${summary.pending} more waiting for the next batch` : ""}.`,
+      };
+    }
+    if (!summary.attempted) {
+      return { ok: true, message: `No pending deletes were ready to retry; ${summary.pending} still pending.` };
     }
     return {
       ok: false,
-      message: `${summary.delivered} of ${summary.attempted} pending deletes delivered; ${summary.failed} still pending${summary.error ? ` (${summary.error})` : ""}.`,
+      message: `${summary.delivered} of ${summary.attempted} pending deletes delivered; ${summary.pending} still pending${summary.error ? ` (${summary.error})` : ""}.`,
     };
   }
   pendingEntityCommands = [];
@@ -2375,6 +2409,8 @@ async function handleAction(a: Action, session?: Session | null): Promise<{ ok: 
         row.status = "removed";
         delete row.deletePending;
         delete row.deleteAttempts;
+        delete row.deleteAutoAttempts;
+        delete row.deleteManualAttempts;
         delete row.deleteError;
         delete row.deleteGuildId;
         delete row.deletePendingAt;
@@ -2396,7 +2432,7 @@ async function handleAction(a: Action, session?: Session | null): Promise<{ ok: 
       const pendingAt = Date.now();
       for (const { row } of pending) {
         row.deletePending = true;
-        row.deleteAttempts = (row.deleteAttempts ?? 0) + 1;
+        row.deleteManualAttempts = (row.deleteManualAttempts ?? 0) + 1;
         row.deleteError = dispatch.error ?? "delivery failed";
         row.deleteGuildId = session?.guildId ?? row.deleteGuildId;
         row.deletePendingAt = pendingAt;
@@ -3686,16 +3722,21 @@ const server = createServer(async (req, res) => {
     if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
     if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
     const guild = url.searchParams.get("guild") || session.guildId || DEFAULT_GUILD_ID;
+    const pendingDeletes = db.entities.spawned.filter(
+      (row) => row.status !== "removed" && row.deletePending && (!guild || !row.deleteGuildId || row.deleteGuildId === guild),
+    ).length;
     const status: Record<string, any> = {
       bridgeUrl: BRIDGE_URL,
       secretConfigured: Boolean(BRIDGE_SECRET),
       online: false,
       error: null,
       guild: null,
+      pendingDeletes,
       catalog: botCatalog(),
     };
     if (!BRIDGE_SECRET) {
       status.error = "BRIDGE_SECRET is not set in the dashboard environment.";
+      bridgeHealthy = false;
     } else {
       try {
         try {
@@ -3706,7 +3747,17 @@ const server = createServer(async (req, res) => {
         if (guild && SNOWFLAKE.test(guild)) status.guild = await callBridge(`/v1/guilds/${guild}`, { timeout: 4000 });
         else await callBridge("/v1/players/koba", { timeout: 4000 });
         status.online = true;
+        // A healthy probe is the recovery signal for pending deletes. The
+        // cooldown stops a repeatedly polled card from burning auto attempts.
+        if (status.health?.ok) {
+          const recovered = !bridgeHealthy || Date.now() - lastDeleteRetryAt > DELETE_RETRY_RECOVERY_COOLDOWN_MS;
+          bridgeHealthy = true;
+          if (recovered && pendingDeletes) retryPendingDeletesInBackground("bridge recovered");
+        } else {
+          bridgeHealthy = false;
+        }
       } catch (err: any) {
+        bridgeHealthy = false;
         status.error = err?.message ?? "Bridge error";
         status.code = err?.status ?? 502;
       }
@@ -3942,12 +3993,5 @@ setInterval(() => {
   if (ticks % 12 === 0) save();
 }, 5000);
 setInterval(() => pruneUploads(), 15 * 60_000);
-setInterval(() => {
-  if (!BRIDGE_SECRET || deleteRetryRunning) return;
-  retryPendingDeletes({ automatic: true })
-    .then((summary) => {
-      if (summary.attempted) log("info", `Automatic delete retry: ${summary.delivered}/${summary.attempted} delivered`, true);
-    })
-    .catch(() => {});
-}, DELETE_RETRY_INTERVAL_MS);
+setInterval(() => retryPendingDeletesInBackground("scheduled"), DELETE_RETRY_INTERVAL_MS);
 

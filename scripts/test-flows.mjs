@@ -97,6 +97,16 @@ function action(payload, cookie) {
   return call("/api/action", { method: "POST", body: payload, cookie });
 }
 
+async function waitForState(cookie, predicate, timeoutMs = 4000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const state = await call("/api/state", { cookie });
+    if (predicate(state.data)) return state;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return null;
+}
+
 const bridge = createServer((req, res) => {
   const url = new URL(req.url, "http://bridge");
   const send = (status, payload) => {
@@ -110,6 +120,10 @@ const bridge = createServer((req, res) => {
   }
   if (url.pathname === "/v1/health") {
     return send(200, { ok: true, status: "ok", discordReady: true, guilds: 1, uptimeSec: 60, ping: 20 });
+  }
+  const guildRoute = /^\/v1\/guilds\/(\d+)$/.exec(url.pathname);
+  if (guildRoute && req.method === "GET") {
+    return send(200, { ok: true, id: guildRoute[1], name: "Flow Test", members: 1 });
   }
   const consoleRoute = /^\/v1\/guilds\/(\d+)\/console$/.exec(url.pathname);
   if (consoleRoute && req.method === "POST") {
@@ -157,6 +171,7 @@ try {
       BRIDGE_SECRET: SECRET,
       KOBABOT_BRIDGE_URL: bridgeBase,
       KOBABOT_GUILD_ID: GUILD,
+      KOBA_DELETE_RETRY_BATCH: "2",
       APP_ORIGIN: appBase,
     },
   });
@@ -263,14 +278,39 @@ try {
   const pendingState = await call("/api/state", { cookie: owner.cookie });
   const pendingRow = pendingState.data.entities.spawned.find((row) => row.id === retryRow.id);
   expect(pendingRow?.status === "live" && pendingRow?.deletePending === true, "failed delete is persisted as pending");
-  expect(pendingRow?.deleteAttempts === 1, "pending delete records its first attempt");
+  expect(pendingRow?.deleteManualAttempts === 1 && !pendingRow?.deleteAutoAttempts, "pending delete records a manual attempt");
   bridgeDown = false;
   const retriedPending = await action({ type: "entityDeleteRetry", spawnId: retryRow.id }, owner.cookie);
   expect(retriedPending.data.ok === true, "manual retry delivers the pending delete");
   const retriedState = await call("/api/state", { cookie: owner.cookie });
   const retriedRow = retriedState.data.entities.spawned.find((row) => row.id === retryRow.id);
   expect(retriedRow?.status === "removed", "retried delete marks the row removed");
-  expect(!retriedRow?.deletePending && !retriedRow?.deleteAttempts, "retry clears the pending flags");
+  expect(!retriedRow?.deletePending && !retriedRow?.deleteManualAttempts && !retriedRow?.deleteAutoAttempts, "retry clears the pending flags");
+
+  // ── batch cap and recovery-triggered retry ───────────────────────────────
+  bridgeDown = true;
+  for (let index = 0; index < 3; index += 1) {
+    await action({ type: "entitySpawn", playerId: "p1", entity: "Medium Palm Tree", location: "G9 · Dome", confirm: true }, owner.cookie);
+  }
+  const batchState = await call("/api/state", { cookie: owner.cookie });
+  const batchRows = batchState.data.entities.spawned.filter((row) => row.status === "live");
+  expect(batchRows.length === 3, `three live rows for the batch cap (${batchRows.length})`);
+  for (const row of batchRows) {
+    const failedBatchDelete = await action({ type: "entitySpawnedDelete", spawnId: row.id }, owner.cookie);
+    expect(failedBatchDelete.data.ok === false, `delete pending for ${row.entityId}`);
+  }
+  bridgeDown = false;
+  const firstBatch = await action({ type: "entityDeleteRetry" }, owner.cookie);
+  expect(firstBatch.data.ok === true, "the capped retry batch succeeds for the rows it handles");
+  expect(/2 pending deletes delivered/i.test(firstBatch.data.message) && /1 more waiting/i.test(firstBatch.data.message), `capped batch reports the remainder (${firstBatch.data.message})`);
+  const afterBatch = await call("/api/state", { cookie: owner.cookie });
+  const stillPending = afterBatch.data.entities.spawned.filter((row) => row.status === "live" && row.deletePending);
+  expect(stillPending.length === 1, "the batch limit leaves the rest pending");
+
+  const status = await call("/api/bot/status", { cookie: owner.cookie });
+  expect(status.data.ok === true && status.data.pendingDeletes === 1, "owner status reports the pending-delete badge");
+  const recovered = await waitForState(owner.cookie, (data) => data.entities.spawned.find((row) => row.id === stillPending[0].id)?.status === "removed");
+  expect(Boolean(recovered), "a healthy status poll retries the pending delete");
 
   // ── presets: dedupe and round-trip ───────────────────────────────────────
   const stamp = Date.now().toString(36);
