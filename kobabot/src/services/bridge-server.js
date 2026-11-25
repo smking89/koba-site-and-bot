@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { createLogger } from '../core/logger.js';
 import { runtime } from '../core/runtime.js';
@@ -69,6 +70,7 @@ const SITE_CONSOLE_PREFIXES = [
   'build.colosseum ',
   'nodesign ',
   'teleport ',
+  'entity.delete ',
 ];
 
 const log = createLogger('bridge');
@@ -200,6 +202,30 @@ async function route({ method, parts, body, query }) {
   if (kind !== 'guilds' || !guildId) return null;
 
   const guild = guildOrThrow(guildId);
+
+  // Entity Tools can read the catalog the server plugin writes, instead of the
+  // site's bundled list. The file is optional; without it the site falls back.
+  if (area === 'entity-catalog' && method === 'GET') {
+    const file = process.env.KOBA_ENTITY_CATALOG || fileURLToPath(new URL('../../data/entity-catalog.json', import.meta.url));
+    if (!existsSync(file)) {
+      return { available: false, hint: 'Write the plugin catalog to data/entity-catalog.json or set KOBA_ENTITY_CATALOG.' };
+    }
+    try {
+      const raw = JSON.parse(readFileSync(file, 'utf8'));
+      const entities = (Array.isArray(raw?.entities) ? raw.entities : [])
+        .map((entry) => ({ name: String(entry?.name ?? '').trim().slice(0, 80), group: String(entry?.group ?? 'Plugin').trim().slice(0, 40) || 'Plugin' }))
+        .filter((entry) => entry.name)
+        .slice(0, 500);
+      const vehicles = (Array.isArray(raw?.vehicles) ? raw.vehicles : [])
+        .map((vehicle) => String(vehicle ?? '').trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 200);
+      if (!entities.length) return { available: false, hint: 'The catalog file has no entities.' };
+      return { available: true, source: 'plugin', syncedAt: Number(raw?.syncedAt) || Date.now(), entities, vehicles };
+    } catch {
+      return { available: false, hint: 'The catalog file is not valid JSON.' };
+    }
+  }
 
   if (area === 'console' && method === 'POST') {
     const command = String(body?.command ?? '').trim();

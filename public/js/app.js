@@ -48,7 +48,7 @@ const PLAYER_NAV = [
   { group: "You", items: [["player", "Overview"], ["link", "My Servers"], ["battlepass", "Battle Pass & Rewards"], ["orders", "Shop & Orders"], ["achievements", "Achievements"], ["account", "Settings"]] },
 ];
 
-const PLAYER_VIEWS = new Set(["player", "link", "marketplace", "store", "orders", "battlepass", "achievements", "leaderboards", "bounties", "teams", "events", "kits", "tickets", "account"]);
+const PLAYER_VIEWS = new Set(["player", "link", "marketplace", "store", "orders", "battlepass", "achievements", "leaderboards", "bounties", "teams", "events", "kits", "tickets", "account", "entities"]);
 
 const TABS_BY_ROLE = {
   owner: [
@@ -116,6 +116,7 @@ function route() {
   let next = VIEWS[hash] ? hash : homeFor(session?.role);
   if (session && !session.region) next = "setup";
   else if (next === "setup") next = homeFor(session?.role);
+  else if (session?.role === "player" && next === "entities" && state?.derived?.entityAccess !== "moderator") next = "player";
   else if (session?.role === "player" && !PLAYER_VIEWS.has(next)) next = "player";
   current = next;
   if (location.hash !== `#/${next}`) history.replaceState(null, "", `#/${next}`);
@@ -131,7 +132,12 @@ function interacting() {
 }
 
 function navItems() {
-  return session?.role === "player" ? PLAYER_NAV : OWNER_NAV;
+  if (session?.role !== "player") return OWNER_NAV;
+  // Linked players with in-game admin get the Entity Tools page for their own account.
+  if (state?.derived?.entityAccess !== "moderator") return PLAYER_NAV;
+  return PLAYER_NAV.map((group, index) =>
+    index === 0 ? { ...group, items: [...group.items.slice(0, 2), ["entities", "Entity Tools"], ...group.items.slice(2)] } : group,
+  );
 }
 
 function renderNav() {

@@ -390,6 +390,24 @@ Both the Business dashboard and the player dashboard have a banner and avatar ed
 
 Old uploads are pruned automatically: unreferenced files are removed at startup and by a sweep every 15 minutes, and files replaced by a new upload are removed after `UPLOAD_GRACE_MINUTES` (default 15) so in-flight uploads are never deleted. Referenced images are never touched. Uploaded files are served with an immutable cache header because their names are content hashes.
 
+## Entity Tools
+
+The Business dashboard's **Entity Tools** page spawns entities, schedules respawn groups, saves locations and runs the Bridge, House, Apache, Node Sign and Colosseum builders. Every control shows the exact RCON command before it can be sent, and builders, teleports and spawns require the confirmation checkbox; the server rejects those actions without `confirm: true`.
+
+- **Routing** — manual actions and the auto-respawn scheduler send through KOBABot's `/v1/guilds/:id/console` bridge, which accepts only `spawnentity`, `build.*`, `nodesign`, `teleport` and `entity.delete` lines. Without `BRIDGE_SECRET` or a connected Discord server the commands stay in the local RCON log, and the page shows **Local simulator**. Scheduled respawns save their timers before delivery, so a restart does not fire the same group twice.
+- **Ownership** — each spawn records a tracked `entityId`, its owner, who ran it and whether it is live or removed. **Delete** on a recent spawn and **Delete spawned** (optionally for one player) send `entity.delete "<id>"` and mark the row removed. A player can hold 12 live spawned entities at once; further spawns and auto-respawns are refused until one is deleted.
+- **Moderators** — a linked player whose console account has in-game admin (`auth` 2 or higher) gets the Entity Tools page and may spawn, build, warp and save locations for their own account. Deleting, scheduling, presets, catalog sync and settings stay owner-only.
+- **Presets** — **Export preset** downloads respawn groups, locations, builds and the Dial-a-Ride setup as JSON; **Import preset** merges one back, skipping unknown entity names and existing names and keeping imported builds dormant.
+- **Live catalog** — KOBAbot reads the server plugin's entity list from `kobabot/data/entity-catalog.json` (or `KOBA_ENTITY_CATALOG`) at `GET /v1/guilds/:id/entity-catalog`. **Sync catalog** on the page stores it as the active list; without it the bundled catalog is used and the badge says `bundled`.
+
+```json
+{
+  "syncedAt": 1764000000000,
+  "entities": [{ "name": "Medium Palm Tree", "group": "Trees" }],
+  "vehicles": ["2 Module Car (Premade)"]
+}
+```
+
 ## Wiring the dashboard to KOBAbot
 
 KOBAbot ships a loopback HTTP bridge (`kobabot/src/services/bridge-server.js`) with the controls its own site uses. The dashboard talks to it server-side; the shared secret never reaches the browser.

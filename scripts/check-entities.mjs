@@ -42,6 +42,18 @@ for (const heading of [
 expect((html.match(/data-form="entityBuild"/g) ?? []).length === 5, "expected five builder forms");
 const spawnSelect = /<select name="entity" size="7"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "";
 expect(/<option value="[^"]+" selected>/.test(spawnSelect), "sized entity listbox must preselect an option");
+expect(html.includes('data-preview'), "spawn form must show the exact command");
+expect((html.match(/data-confirm/g) ?? []).length >= 6, "spawn and every builder must require confirmation");
+expect(html.includes('data-preset-export') && html.includes('data-preset-import'), "entity presets need export and import");
+expect(html.includes('data-spawn-delete') && html.includes('data-cleanup'), "spawned entities need delete and cleanup controls");
+expect(html.includes("live · cap 12/player") || html.includes("cap 12"), "the per-player cap should be visible");
+expect(html.includes("data-catalog-sync") || !html.includes("Bridge ready"), "live catalog sync control missing when bridge-ready");
+expect(page.spawnCommand("X", "Y") === 'spawnentity "X" "Y"', "spawn command format changed");
+expect(
+  page.buildCommand("bridge", { player: "P", entityType: "Ore Nodes", nodes: ["Stone", "Metal"] }) === 'build.bridge "P" "Ore Nodes" Stone+Metal',
+  "bridge command format changed",
+);
+expect(page.teleportCommand("P", "Dome") === 'teleport "P" "Dome"', "teleport command format changed");
 for (const kind of BUILD_KINDS) expect(html.includes(`data-kind="${kind}"`), `missing builder kind: ${kind}`);
 for (const group of state.entities.respawnGroups) expect(html.includes(group.name), `respawn group not rendered: ${group.name}`);
 for (const place of state.entities.locations) expect(html.includes(place.name), `saved location not rendered: ${place.name}`);
@@ -52,9 +64,10 @@ expect(actions.size >= 10, `expected the page to call several actions, found ${a
 const server = file("../server.ts");
 for (const action of actions) expect(server.includes(`case "${action}":`), `server.ts has no case for action ${action}`);
 
-for (const seedField of ["spawned", "respawnGroups", "locations", "builds", "fleet"]) {
+for (const seedField of ["spawned", "respawnGroups", "locations", "builds", "fleet", "catalog"]) {
   expect(seedField in state.entities, `seed entities is missing ${seedField}`);
 }
+expect(state.entities.spawned.every((row) => row.entityId && row.status), "seeded spawns need tracked ids and status");
 expect(state.entityCatalog?.length === ENTITY_CATALOG.length, "state must expose the entity catalog to the page");
 expect(state.vehicleCatalog?.length === VEHICLE_CATALOG.length, "state must expose the vehicle catalog to the page");
 
@@ -68,6 +81,14 @@ expect(server.includes("async function handleAction"), "handleAction must be asy
 expect(server.includes("deliverEntityCommands"), "server.ts has no entity bridge dispatcher");
 expect((server.match(/entityCommand\(/g) ?? []).length >= 7, "entity actions do not queue bridge commands");
 expect(server.includes("bridgeReady"), "state must report whether the bridge is ready");
+expect(server.includes("deliverGuildCommands"), "auto-respawn must dispatch through the bridge");
+expect(server.includes("/v1/guilds/${guildId}/console"), "scheduled commands must use the guild console route");
+expect(server.includes("entitySpawnedDelete") && server.includes("case \"entityCleanup\""), "ownership cleanup actions are missing");
+expect(server.includes("ENTITY_PLAYER_CAP"), "per-player spawn cap is missing");
+expect(server.includes("/api/entities/export") && server.includes("/api/entities/import"), "preset routes are missing");
+expect(server.includes("/api/entities/catalog-sync"), "catalog sync route is missing");
+expect(server.includes("MODERATOR_ENTITY_ACTIONS"), "moderator entity permissions are missing");
+expect(server.includes("a.confirm !== true"), "build and teleport commands must require confirmation server-side");
 const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
 expect(html.includes("Local simulator") && bridgeHtml.includes("Bridge ready"), "entity page has no bridge status badge");
 
@@ -77,7 +98,8 @@ if (existsSync(botFile)) {
   const bot = readFileSync(botFile, "utf8");
   expect(bot.includes("area === 'console'"), "KOBABot bridge has no console route");
   expect(bot.includes("SITE_CONSOLE_PREFIXES"), "bridge console route is not allowlisted");
-  for (const prefix of ["spawnentity ", "build.bridge ", "nodesign ", "teleport "]) {
+  expect(bot.includes("entity-catalog"), "bridge has no plugin catalog route");
+  for (const prefix of ["spawnentity ", "build.bridge ", "nodesign ", "teleport ", "entity.delete "]) {
     expect(bot.includes(prefix), `bridge allowlist is missing ${prefix.trim()}`);
   }
 }

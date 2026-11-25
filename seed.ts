@@ -133,8 +133,22 @@ export const BOX_TYPES = ["Ore Nodes", "Wood Box", "Icy Box", "Lockdown Box", "L
 export const SIGN_MATERIALS = ["Stone", "Metal", "Sulfur", "Wood", "Icy Box", "Lockdown Box", "Love Box"] as const;
 export const BUILD_KINDS = ["bridge", "house", "apache", "nodeSign", "colosseum"] as const;
 
+export type EntityCatalogEntry = { name: string; group: string };
+export type LiveEntityCatalog = { source: "live"; syncedAt: number; entities: EntityCatalogEntry[]; vehicles: string[] };
+
 export type EntityToolState = {
-  spawned: { id: string; entity: string; player: string; location: string; at: number; source: string }[];
+  spawned: {
+    id: string;
+    entityId: string;
+    entity: string;
+    player: string;
+    ownerId?: string;
+    by?: string;
+    location: string;
+    at: number;
+    source: string;
+    status?: "live" | "removed";
+  }[];
   respawnGroups: { id: string; name: string; entity: string; player: string; location: string; intervalMin: number; enabled: boolean; lastRespawn: number; spawns: number }[];
   locations: { id: string; name: string; entity: string; player: string; grid: string; x: number; y: number; z: number; at: number }[];
   builds: {
@@ -157,6 +171,8 @@ export type EntityToolState = {
     count: number;
   }[];
   fleet: { vehicle: string; minBattlepass: number; vipBypass: boolean; cooldownMin: number; prompt: string };
+  /** Last catalog read from the server plugin through KOBAbot; null uses the bundled list. */
+  catalog: LiveEntityCatalog | null;
 };
 
 function pick<T>(arr: readonly T[], i: number): T {
@@ -382,9 +398,9 @@ export function createSeed() {
     },
     entities: {
       spawned: [
-        { id: "en1", entity: "SAM Site (No Power/Ammo)", player: "VexedRaccoon", location: "G9 · Dome", at: now - 3 * HOUR, source: "manual" },
-        { id: "en2", entity: "Medium Palm Tree", player: "hazmatt", location: "I12 · Launch Site", at: now - 9 * HOUR, source: "respawn" },
-        { id: "en3", entity: "40mm Smoke Screen (Deployed)", player: "quietbean", location: "F7 · Outpost", at: now - 26 * HOUR, source: "location" },
+        { id: "en1", entityId: "eid1", entity: "SAM Site (No Power/Ammo)", player: "VexedRaccoon", ownerId: "p1", by: "Admin", location: "G9 · Dome", at: now - 3 * HOUR, source: "manual", status: "live" },
+        { id: "en2", entityId: "eid2", entity: "Medium Palm Tree", player: "hazmatt", ownerId: "p8", by: "Respawn group", location: "I12 · Launch Site", at: now - 9 * HOUR, source: "respawn", status: "live" },
+        { id: "en3", entityId: "eid3", entity: "40mm Smoke Screen (Deployed)", player: "quietbean", ownerId: "p4", by: "Admin", location: "F7 · Outpost", at: now - 26 * HOUR, source: "location", status: "removed" },
       ],
       respawnGroups: [
         { id: "rg1", name: "Dome palm grove", entity: "Medium Palm Tree", player: "hazmatt", location: "G9 · Dome", intervalMin: 60, enabled: true, lastRespawn: now - 42 * 60 * 1000, spawns: 14 },
@@ -418,6 +434,7 @@ export function createSeed() {
         cooldownMin: 15,
         prompt: "<color=#00ff00>{player}</color>, use the emote again within 10 seconds to spawn a {vehicle}.",
       },
+      catalog: null,
     } satisfies EntityToolState,
     bounties: [
       { id: "b1", target: "KOS_Kyle", amount: 4000, placedBy: "quietbean", ts: now - 25 * 60 * 1000 },

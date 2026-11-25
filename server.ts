@@ -68,7 +68,17 @@ function loadDB(): DB {
         locations: Array.isArray(savedEntities.locations) ? savedEntities.locations : fresh.entities.locations,
         builds: Array.isArray(savedEntities.builds) ? savedEntities.builds : fresh.entities.builds,
         fleet: { ...fresh.entities.fleet, ...(savedEntities.fleet ?? {}) },
+        catalog: savedEntities.catalog ?? null,
       };
+      // Rows written before ownership tracking have no entity id or status; a
+      // missing status must not hide them from the live counts.
+      merged.entities.spawned = merged.entities.spawned.map((row: any, index: number) => ({
+        ...row,
+        entityId: row.entityId || `eid-${index}-${row.id ?? "x"}`,
+        ownerId: row.ownerId || (merged.players.find((player: any) => player.gamertag === row.player)?.id ?? ""),
+        by: row.by || "Admin",
+        status: row.status === "removed" ? "removed" : "live",
+      }));
       return merged;
     }
   } catch (err) {
@@ -956,7 +966,13 @@ function publicState(session?: Session | null) {
       vip: player.vip,
       lastSeen: player.lastSeen,
     })),
+    entityCatalog: activeCatalog().entities,
+    vehicleCatalog: activeCatalog().vehicles,
     derived: {
+      entityAccess: entityAccess(session),
+      entityCap: ENTITY_PLAYER_CAP,
+      catalogSource: activeCatalog().source,
+      catalogSyncedAt: activeCatalog().syncedAt,
       online: db.players.filter((p) => p.online).length,
       tracked: db.players.length,
       banned: db.players.filter((p) => p.banned).length,
@@ -968,12 +984,15 @@ function publicState(session?: Session | null) {
     },
   };
   if (!session || session.role === "owner") return base;
+  const access = entityAccess(session);
   const me = session.playerId ? db.players.find((p) => p.id === session.playerId) : undefined;
   const key = profileKey(session);
-  // Entity tools are owner-only; a player dashboard never needs the build data.
+  // Player dashboards never see the build/console data unless the linked console
+  // account holds in-game admin (auth 2+) and therefore moderator access.
   const { entities: _entityTools, entityCatalog: _entityCatalog, vehicleCatalog: _vehicleCatalog, ...playerSafe } = base;
   return {
     ...playerSafe,
+    ...(access === "moderator" ? { entities: base.entities, entityCatalog: base.entityCatalog, vehicleCatalog: base.vehicleCatalog } : {}),
     players: me ? [me] : [],
     orders: me ? base.orders.filter((o: any) => o.player === me.gamertag) : [],
     profileImages: base.profileImages?.[key] ? { [key]: base.profileImages[key] } : {},
@@ -1067,15 +1086,23 @@ function simulateTick() {
   }
 
   // Entity Tools auto-respawn: groups and saved builds run on their own interval.
+  // Sends go through the same bridge as manual actions when the bot has a guild,
+  // and the new timers are saved immediately so a restart does not repeat them.
   const tickNow = Date.now();
+  const scheduled: string[] = [];
   for (const group of db.entities.respawnGroups) {
     if (!group.enabled || tickNow - group.lastRespawn < group.intervalMin * 60_000) continue;
+    const owner = db.players.find((player) => player.gamertag === group.player);
+    if (owner && liveSpawnCount(owner.id) >= ENTITY_PLAYER_CAP) {
+      log("warn", `${group.name} skipped: ${group.player} already has ${ENTITY_PLAYER_CAP} live entities`, true);
+      continue;
+    }
     group.lastRespawn = tickNow;
     group.spawns += 1;
-    db.entities.spawned.unshift({ id: rid("en"), entity: group.entity, player: group.player, location: group.location, at: tickNow, source: "respawn" });
-    db.entities.spawned = db.entities.spawned.slice(0, 50);
+    recordSpawn(group.entity, owner ?? { id: "", gamertag: group.player }, group.location, "respawn", "Respawn group");
     log("cmd", `spawnentity "${group.entity}" "${group.player}"`, true);
     log("info", `Respawn group ${group.name}: ${group.entity} restored`);
+    scheduled.push(`spawnentity "${group.entity}" "${group.player}"`);
   }
   for (const build of db.entities.builds) {
     if (!build.autoRespawn || tickNow - build.lastBuilt < build.intervalMin * 60_000) continue;
@@ -1083,6 +1110,11 @@ function simulateTick() {
     build.count += 1;
     log("cmd", buildCommand(build), true);
     log("info", `${BUILD_LABELS[build.kind]} auto-respawned for ${build.player}`);
+    scheduled.push(buildCommand(build));
+  }
+  if (scheduled.length) {
+    save();
+    void deliverGuildCommands(db.discord.guildId, scheduled, "auto-respawn");
   }
 }
 
@@ -1113,8 +1145,55 @@ const MODIFIER_ENUMS: Record<string, string[]> = {
   weather: ["Clear", "Fog", "Rain", "Storm"],
 };
 
-const ENTITY_NAMES = new Set(ENTITY_CATALOG.map((entry) => entry.name));
-const VEHICLE_NAMES = new Set(VEHICLE_CATALOG);
+// Entity ownership: a player may keep this many live site-spawned entities
+// before the next spawn is refused, so one person cannot fill the map.
+const ENTITY_PLAYER_CAP = 12;
+const REMOVED_SPAWN_TEXT = "entity.delete";
+
+/** The catalog the plugin supplied through the bridge, or the bundled lists. */
+function activeCatalog() {
+  const live = db.entities.catalog;
+  if (live && Array.isArray(live.entities) && live.entities.length) {
+    return {
+      source: "live" as const,
+      syncedAt: live.syncedAt ?? 0,
+      entities: live.entities.slice(0, 500),
+      vehicles: Array.isArray(live.vehicles) && live.vehicles.length ? live.vehicles.slice(0, 200) : [...VEHICLE_CATALOG],
+    };
+  }
+  return { source: "bundled" as const, syncedAt: 0, entities: ENTITY_CATALOG, vehicles: [...VEHICLE_CATALOG] };
+}
+
+function entityNames(): Set<string> {
+  return new Set(activeCatalog().entities.map((entry) => entry.name));
+}
+
+function vehicleNames(): Set<string> {
+  return new Set(activeCatalog().vehicles);
+}
+
+function liveSpawnCount(playerId: string): number {
+  return db.entities.spawned.filter((row) => row.status !== "removed" && (row.ownerId === playerId || (!row.ownerId && row.player === findPlayer(playerId)?.gamertag))).length;
+}
+
+/** Records a spawn and returns the tracked entity id sent to the plugin. */
+function recordSpawn(entity: string, target: { id: string; gamertag: string }, location: string, source: string, by: string): { id: string; entityId: string } {
+  const record = {
+    id: rid("en"),
+    entityId: `eid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    entity,
+    player: target.gamertag,
+    ownerId: target.id,
+    by,
+    location,
+    at: Date.now(),
+    source,
+    status: "live" as const,
+  };
+  db.entities.spawned.unshift(record);
+  db.entities.spawned = db.entities.spawned.slice(0, 60);
+  return record;
+}
 const BUILD_LABELS: Record<string, string> = {
   bridge: "Bridge",
   house: "House",
@@ -1129,9 +1208,30 @@ function clampInt(value: unknown, min: number, max: number, fallback: number) {
   return Math.max(min, Math.min(max, n));
 }
 
+type EntityAccess = "owner" | "moderator" | "none";
+
+// Linked players whose console account holds in-game admin may spawn, build and
+// warp for themselves. Deleting, scheduling and presets stay owner-only.
+const MODERATOR_ENTITY_ACTIONS = new Set([
+  "entitySpawn",
+  "entityBuildCreate",
+  "entityBuildRespawn",
+  "entityRespawnNow",
+  "entityLocationWarp",
+  "entityLocationSave",
+]);
+
+/** Owners manage everything; linked players with in-game admin may spawn and build. */
+function entityAccess(session?: Session | null): EntityAccess {
+  if (!session) return "none";
+  if (session.role === "owner") return "owner";
+  const me = session.playerId ? findPlayer(session.playerId) : null;
+  return me && Number(me.auth) >= 2 ? "moderator" : "none";
+}
+
 function requireEntity(value: unknown) {
   const name = String(value ?? "");
-  if (!ENTITY_NAMES.has(name)) throw new Error("Unknown entity type");
+  if (!entityNames().has(name)) throw new Error("Unknown entity type");
   return name;
 }
 
@@ -1493,9 +1593,10 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       case "entitySpawn": {
         const entity = requireEntity(a.entity);
         const target = need();
+        if (a.confirm !== true) throw new Error("Confirm the exact command before sending it.");
+        if (liveSpawnCount(target.id) >= ENTITY_PLAYER_CAP) throw new Error(`${target.gamertag} already has ${ENTITY_PLAYER_CAP} live spawned entities. Delete one first.`);
         const location = String(a.location ?? "").trim() || target.position;
-        db.entities.spawned.unshift({ id: rid("en"), entity, player: target.gamertag, location, at: Date.now(), source: "manual" });
-        db.entities.spawned = db.entities.spawned.slice(0, 50);
+        recordSpawn(entity, target, location, "manual", session?.name ?? "Admin");
         if (a.remember) {
           db.entities.locations.unshift({
             id: rid("el"),
@@ -1520,6 +1621,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         if (!name) throw new Error("Respawn group needs a name");
         const entity = requireEntity(a.entity);
         const target = need();
+                if (liveSpawnCount(target.id) >= ENTITY_PLAYER_CAP) throw new Error(`${target.gamertag} already has ${ENTITY_PLAYER_CAP} live spawned entities. Delete one first.`);
         db.entities.respawnGroups.unshift({
           id: rid("rg"),
           name: name.slice(0, 48),
@@ -1532,6 +1634,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
           spawns: 1,
         });
         db.entities.respawnGroups = db.entities.respawnGroups.slice(0, 30);
+        recordSpawn(entity, target, String(a.location ?? "").trim() || target.position, "respawn", "Respawn group");
         entityCommand(`spawnentity "${entity}" "${target.gamertag}"`);
         audit("Admin", "Respawn group created", `${name} · ${entity}`);
         return { ok: true, message: `Respawn group "${name}" created.` };
@@ -1546,10 +1649,11 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       case "entityRespawnNow": {
         const group = db.entities.respawnGroups.find((row) => row.id === a.groupId);
         if (!group) throw new Error("Respawn group not found");
+        const groupOwner = db.players.find((player) => player.gamertag === group.player);
+        if (groupOwner && liveSpawnCount(groupOwner.id) >= ENTITY_PLAYER_CAP) throw new Error(`${group.player} already has ${ENTITY_PLAYER_CAP} live spawned entities. Delete one first.`);
         group.lastRespawn = Date.now();
         group.spawns += 1;
-        db.entities.spawned.unshift({ id: rid("en"), entity: group.entity, player: group.player, location: group.location, at: Date.now(), source: "respawn" });
-        db.entities.spawned = db.entities.spawned.slice(0, 50);
+        recordSpawn(group.entity, groupOwner ?? { id: "", gamertag: group.player }, group.location, "respawn", "Respawn group");
         entityCommand(`spawnentity "${group.entity}" "${group.player}"`);
         audit("Admin", "Respawn group run", `${group.name} · spawn ${group.spawns}`);
         return { ok: true, message: `${group.name} respawned now.` };
@@ -1569,7 +1673,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         db.entities.locations.unshift({
           id: rid("el"),
           name: name.slice(0, 48),
-          entity: entity && ENTITY_NAMES.has(entity) ? entity : "—",
+          entity: entity && entityNames().has(entity) ? entity : "—",
           player: target.gamertag,
           grid,
           x: clampInt(a.x, -4000, 4000, 0),
@@ -1585,6 +1689,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         const target = need();
         const location = db.entities.locations.find((row) => row.id === a.locationId);
         if (!location) throw new Error("Saved location not found");
+        if (a.confirm !== true) throw new Error("Confirm the teleport command before sending it.");
         target.position = location.grid;
         entityCommand(`teleport "${target.gamertag}" "${location.name}"`);
         audit("Admin", "Entity location used", `${location.name} → ${target.gamertag}`);
@@ -1600,6 +1705,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       case "entityBuildCreate": {
         const kind = optionIn(a.kind, BUILD_KINDS, "");
         if (!kind) throw new Error("Unknown builder");
+        if (a.confirm !== true) throw new Error("Confirm the exact build command before sending it.");
         const target = need();
         const nodes = (Array.isArray(a.nodes) ? a.nodes : []).map(String).filter((node) => (NODE_TYPES as readonly string[]).includes(node));
         const build: DB["entities"]["builds"][number] = {
@@ -1652,6 +1758,27 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         audit("Admin", "Build respawned", `${BUILD_LABELS[build.kind]} · ${build.player}`);
         return { ok: true, message: `${BUILD_LABELS[build.kind]} respawned.` };
       }
+      case "entitySpawnedDelete": {
+        const row = db.entities.spawned.find((item) => item.id === a.spawnId);
+        if (!row) throw new Error("Spawned entity not found");
+        if (row.status === "removed") throw new Error("That entity is already removed");
+        row.status = "removed";
+        entityCommand(`${REMOVED_SPAWN_TEXT} "${row.entityId}"`);
+        audit("Admin", "Entity removed", `${row.entity} · ${row.player}`);
+        return { ok: true, message: `${row.entity} removed from ${row.player}.` };
+      }
+      case "entityCleanup": {
+        const owner = a.playerId ? findPlayer(String(a.playerId)) : null;
+        const rows = db.entities.spawned.filter((row) => row.status !== "removed" && (!owner || row.ownerId === owner.id));
+        if (!rows.length) return { ok: true, message: "No live spawned entities to clean up." };
+        const capped = rows.slice(0, 20);
+        for (const row of capped) {
+          row.status = "removed";
+          entityCommand(`${REMOVED_SPAWN_TEXT} "${row.entityId}"`);
+        }
+        audit("Admin", "Spawned entities cleaned", `${capped.length}${owner ? ` for ${owner.gamertag}` : ""}`);
+        return { ok: true, message: `${capped.length} spawned entit${capped.length === 1 ? "y" : "ies"} removed.` };
+      }
       case "entityBuildDelete": {
         const build = db.entities.builds.find((row) => row.id === a.buildId);
         if (!build) throw new Error("Build not found");
@@ -1661,7 +1788,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       }
       case "fleetConfig": {
         const vehicle = String(a.vehicle ?? "");
-        if (!VEHICLE_NAMES.has(vehicle)) throw new Error("Unknown vehicle");
+        if (!vehicleNames().has(vehicle)) throw new Error("Unknown vehicle");
         db.entities.fleet = {
           vehicle,
           minBattlepass: clampInt(a.minBattlepass, 0, 100, 0),
@@ -2028,6 +2155,30 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
   }
 }
 
+/** Sends a batch to a guild's bridge; the scheduler has no session, only the server guild. */
+async function deliverGuildCommands(guildId: string | undefined, commands: string[], label: string): Promise<{ sent: boolean; count: number; error?: string }> {
+  if (!commands.length) return { sent: true, count: 0 };
+  if (!BRIDGE_SECRET) {
+    log("info", `${label}: ${commands.length} command(s) kept in the local RCON log (BRIDGE_SECRET is not configured)`, true);
+    return { sent: false, count: 0, error: "BRIDGE_SECRET is not configured" };
+  }
+  if (!guildId) {
+    log("info", `${label}: ${commands.length} command(s) kept in the local RCON log (no Discord server connected)`, true);
+    return { sent: false, count: 0, error: "no Discord server connected" };
+  }
+  try {
+    for (const command of commands) {
+      await callBridge(`/v1/guilds/${guildId}/console`, { method: "POST", body: { command }, timeout: 6000 });
+    }
+    log("info", `${label}: ${commands.length} command(s) sent to KOBABot`, true);
+    return { sent: true, count: commands.length };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    log("warn", `${label}: bridge delivery failed (${error}); commands kept in the local RCON log`, true);
+    return { sent: false, count: 0, error };
+  }
+}
+
 /** Sends entity commands to KOBABot's bridge; without it they stay in the local RCON log. */
 async function deliverEntityCommands(
   session: Session | null | undefined,
@@ -2057,6 +2208,117 @@ async function handleAction(a: Action, session?: Session | null): Promise<{ ok: 
   }
   pendingEntityCommands = [];
   return result;
+}
+
+// ── entity presets ─────────────────────────────────────────────────────────
+
+/** Groups, locations, builds and the Dial-a-Ride setup, portable between servers. */
+function entityPresetPayload() {
+  const strip = ({ id: _id, ...rest }: any) => rest;
+  return {
+    version: 1,
+    exportedAt: Date.now(),
+    respawnGroups: db.entities.respawnGroups.map(strip),
+    locations: db.entities.locations.map(strip),
+    builds: db.entities.builds.map(strip),
+    fleet: db.entities.fleet,
+  };
+}
+
+/** Merges a preset by name, skipping unknown catalogs and duplicate names. */
+function importEntityPreset(payload: any) {
+  const names = entityNames();
+  const imported = { respawnGroups: 0, locations: 0, builds: 0, fleet: false };
+
+  for (const raw of Array.isArray(payload?.respawnGroups) ? payload.respawnGroups.slice(0, 30) : []) {
+    const name = String(raw?.name ?? "").trim().slice(0, 48);
+    const entity = String(raw?.entity ?? "");
+    const player = String(raw?.player ?? "").trim().slice(0, 40);
+    if (!name || !player || !names.has(entity)) continue;
+    if (db.entities.respawnGroups.some((row) => row.name.toLowerCase() === name.toLowerCase())) continue;
+    db.entities.respawnGroups.push({
+      id: rid("rg"),
+      name,
+      entity,
+      player,
+      location: String(raw?.location ?? "").trim().slice(0, 60) || "—",
+      intervalMin: clampInt(raw?.intervalMin, 5, 1440, 60),
+      enabled: raw?.enabled !== false,
+      lastRespawn: Date.now(),
+      spawns: 0,
+    });
+    imported.respawnGroups += 1;
+  }
+
+  for (const raw of Array.isArray(payload?.locations) ? payload.locations.slice(0, 40) : []) {
+    const name = String(raw?.name ?? "").trim().slice(0, 48);
+    const player = String(raw?.player ?? "").trim().slice(0, 40);
+    if (!name || !player) continue;
+    if (db.entities.locations.some((row) => row.name.toLowerCase() === name.toLowerCase())) continue;
+    const entity = String(raw?.entity ?? "").trim();
+    db.entities.locations.push({
+      id: rid("el"),
+      name,
+      entity: entity && names.has(entity) ? entity : "—",
+      player,
+      grid: String(raw?.grid ?? "").trim().slice(0, 60) || "—",
+      x: clampInt(raw?.x, -4000, 4000, 0),
+      y: clampInt(raw?.y, 0, 500, 0),
+      z: clampInt(raw?.z, -4000, 4000, 0),
+      at: Date.now(),
+    });
+    imported.locations += 1;
+  }
+
+  for (const raw of Array.isArray(payload?.builds) ? payload.builds.slice(0, 40) : []) {
+    const kind = optionIn(raw?.kind, BUILD_KINDS, "");
+    const player = String(raw?.player ?? "").trim().slice(0, 40);
+    if (!kind || !player) continue;
+    const line1 = kind === "nodeSign" ? String(raw?.line1 ?? "").trim().slice(0, 60) : undefined;
+    if (kind === "nodeSign" && !line1) continue;
+    const nodes = (Array.isArray(raw?.nodes) ? raw.nodes : [])
+      .map(String)
+      .filter((node) => (NODE_TYPES as readonly string[]).includes(node));
+    db.entities.builds.push({
+      id: rid("bd"),
+      kind,
+      player,
+      grid: String(raw?.grid ?? "").trim().slice(0, 60) || "—",
+      x: clampInt(raw?.x, -4000, 4000, 0),
+      y: clampInt(raw?.y, 0, 500, 0),
+      z: clampInt(raw?.z, -4000, 4000, 0),
+      entityType: optionIn(raw?.entityType, BOX_TYPES, "Ore Nodes"),
+      nodes,
+      ...(line1 ? { line1, line2: String(raw?.line2 ?? "").trim().slice(0, 60), material: optionIn(raw?.material, SIGN_MATERIALS, "Stone") } : {}),
+      camouflage: Boolean(raw?.camouflage),
+      // Imported builds stay dormant until the owner enables auto-respawn.
+      autoRespawn: false,
+      intervalMin: clampInt(raw?.intervalMin, 5, 1440, 60),
+      lastBuilt: Date.now(),
+      count: 0,
+    });
+    imported.builds += 1;
+  }
+
+  if (payload?.fleet && typeof payload.fleet === "object") {
+    const fleet = payload.fleet;
+    const vehicle = String(fleet.vehicle ?? "");
+    if (vehicleNames().has(vehicle)) {
+      db.entities.fleet = {
+        vehicle,
+        minBattlepass: clampInt(fleet.minBattlepass, 0, 100, 0),
+        vipBypass: Boolean(fleet.vipBypass),
+        cooldownMin: clampInt(fleet.cooldownMin, 1, 1440, 15),
+        prompt: String(fleet.prompt ?? db.entities.fleet.prompt).trim().slice(0, 300),
+      };
+      imported.fleet = true;
+    }
+  }
+
+  db.entities.respawnGroups = db.entities.respawnGroups.slice(0, 30);
+  db.entities.locations = db.entities.locations.slice(0, 40);
+  db.entities.builds = db.entities.builds.slice(0, 40);
+  return imported;
 }
 
 function runConsole(command: string) {
@@ -3256,6 +3518,49 @@ const server = createServer(async (req, res) => {
     }
   }
 
+  if (path === "/api/entities/export" && req.method === "GET") {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    return json(res, 200, { ok: true, ...entityPresetPayload() });
+  }
+
+  if (path === "/api/entities/import" && req.method === "POST") {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = await readBody(req);
+    const imported = importEntityPreset(body);
+    save();
+    return json(res, 200, { ok: true, imported, state: publicState(session) });
+  }
+
+  if (path === "/api/entities/catalog-sync" && req.method === "POST") {
+    const session = sessionOf(req);
+    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (!session.guildId) return json(res, 400, { ok: false, error: "Connect a Discord server before syncing the catalog." });
+    try {
+      const data = await callBridge(`/v1/guilds/${session.guildId}/entity-catalog`, { timeout: 8000 });
+      if (data?.available === false) return json(res, 400, { ok: false, error: "KOBAbot has no catalog from the server plugin yet." });
+      const entities = (Array.isArray(data?.entities) ? data.entities : [])
+        .map((entry: any) => ({ name: String(entry?.name ?? "").trim().slice(0, 80), group: String(entry?.group ?? "Plugin").trim().slice(0, 40) || "Plugin" }))
+        .filter((entry: any) => entry.name)
+        .slice(0, 500);
+      const vehicles = (Array.isArray(data?.vehicles) ? data.vehicles : [])
+        .map((vehicle: any) => String(vehicle ?? "").trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 200);
+      if (!entities.length) return json(res, 400, { ok: false, error: "The plugin catalog was empty." });
+      db.entities.catalog = { source: "live", syncedAt: Date.now(), entities, vehicles };
+      save();
+      audit("Admin", "Entity catalog synced", `${entities.length} entities · ${vehicles.length} vehicles from the plugin`);
+      return json(res, 200, { ok: true, entities: entities.length, vehicles: vehicles.length, syncedAt: db.entities.catalog.syncedAt });
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not read the plugin catalog." });
+    }
+  }
+
   if (path === "/api/state" && req.method === "GET") {
     const session = sessionOf(req);
     if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
@@ -3281,7 +3586,10 @@ const server = createServer(async (req, res) => {
     if (session.role !== "owner") {
       const ownCheckout = body.type === "checkout" && Boolean(session.playerId) && String(body.playerId ?? body.buyerId ?? "") === session.playerId;
       const playerAction = ["playerTransfer", "playerBank", "playerBounty", "claimDaily", "claimKit", "ticketCreate", "ticketReply", "ticketClose"].includes(body.type);
-      if (!ownCheckout && !playerAction) return json(res, 403, { ok: false, message: "Server controls are owner-only. Your dashboard can shop, claim rewards and view your own profile." });
+      const moderatorAction = MODERATOR_ENTITY_ACTIONS.has(body.type) && entityAccess(session) === "moderator" && Boolean(session.playerId);
+      if (!ownCheckout && !playerAction && !moderatorAction) return json(res, 403, { ok: false, message: "Server controls are owner-only. Your dashboard can shop, claim rewards and view your own profile." });
+      // A moderator may only target their own linked console account.
+      if (moderatorAction) body.playerId = session.playerId;
     }
     const result = await handleAction(body, session);
     return json(res, 200, { ...result, state: result.ok ? publicState(session) : undefined });

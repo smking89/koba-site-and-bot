@@ -23,3 +23,53 @@ jobs:
         run: npm run feed:check
       - name: Entity tools wiring
         run: npm run entities:check
+
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: kobabot/package-lock.json
+      - name: Install KOBAbot
+        run: npm --prefix kobabot ci --no-audit --no-fund
+      - name: KOBAbot structure check
+        run: npm --prefix kobabot run check
+      - name: KOBAbot runtime smoke
+        run: npm --prefix kobabot run smoke
+
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build release archives
+        run: npm run package:zips -- "$GITHUB_WORKSPACE/zips"
+      - name: Boot the packaged site
+        run: |
+          set -euo pipefail
+          rm -rf boot && mkdir boot
+          unzip -q zips/KOBA-Site.zip -d boot
+          cd boot/KOBA-Site
+          node --experimental-strip-types scripts/check-entities.mjs
+          node --experimental-strip-types scripts/check-feed.mjs
+          PORT=8899 HOST=127.0.0.1 node --experimental-strip-types server.ts > /tmp/archive-boot.log 2>&1 &
+          code=000
+          for _ in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8899/api/health || true)
+            [ "$code" = "200" ] && break
+            sleep 0.5
+          done
+          if [ "$code" != "200" ]; then
+            echo "archive did not become healthy (last $code)"
+            cat /tmp/archive-boot.log
+            exit 1
+          fi
+          for path in / /app/ /kit-builder /js/views/entities.js /js/feed.js; do
+            printf '%s %s\n' "$path" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8899$path")"
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8899/js/views/entities.js)" = "200"
