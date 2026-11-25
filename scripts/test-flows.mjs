@@ -253,6 +253,25 @@ try {
   const afterFinish = await call("/api/state", { cookie: owner.cookie });
   expect(afterFinish.data.entities.spawned.every((row) => row.status === "removed"), "no live rows remain after the retry");
 
+  // ── failed deletes persist as pending and can be retried ─────────────────
+  bridgeDown = true;
+  const retrySpawn = await action({ type: "entitySpawn", playerId: "p1", entity: "Medium Palm Tree", location: "G9 · Dome", confirm: true }, owner.cookie);
+  const retryRow = retrySpawn.data.state?.entities?.spawned?.find((row) => row.status === "live");
+  expect(Boolean(retryRow), "spawn created a row for the retry check");
+  const failedPending = await action({ type: "entitySpawnedDelete", spawnId: retryRow.id }, owner.cookie);
+  expect(failedPending.data.ok === false, "delete fails while the bridge is down");
+  const pendingState = await call("/api/state", { cookie: owner.cookie });
+  const pendingRow = pendingState.data.entities.spawned.find((row) => row.id === retryRow.id);
+  expect(pendingRow?.status === "live" && pendingRow?.deletePending === true, "failed delete is persisted as pending");
+  expect(pendingRow?.deleteAttempts === 1, "pending delete records its first attempt");
+  bridgeDown = false;
+  const retriedPending = await action({ type: "entityDeleteRetry", spawnId: retryRow.id }, owner.cookie);
+  expect(retriedPending.data.ok === true, "manual retry delivers the pending delete");
+  const retriedState = await call("/api/state", { cookie: owner.cookie });
+  const retriedRow = retriedState.data.entities.spawned.find((row) => row.id === retryRow.id);
+  expect(retriedRow?.status === "removed", "retried delete marks the row removed");
+  expect(!retriedRow?.deletePending && !retriedRow?.deleteAttempts, "retry clears the pending flags");
+
   // ── presets: dedupe and round-trip ───────────────────────────────────────
   const stamp = Date.now().toString(36);
   const preset = {
@@ -276,6 +295,8 @@ try {
   expect(player.res.data.session?.role === "player", "player account registers");
   const denied = await action({ type: "entityCleanup" }, player.cookie);
   expect(denied.status === 403, "player cannot delete spawned entities");
+  const deniedRetry = await action({ type: "entityDeleteRetry" }, player.cookie);
+  expect(deniedRetry.status === 403, "player cannot retry pending deletes");
 
   console.log(`\n${failures.length ? `Flow test failed: ${failures.length} of ${checks} checks.` : `Flow test passed: ${checks} checks.`}`);
   process.exitCode = failures.length ? 1 : 0;

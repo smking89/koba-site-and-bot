@@ -62,7 +62,14 @@ const source = file("../public/js/views/entities.js");
 const actions = new Set([...source.matchAll(/ctx\.action\("([A-Za-z]+)"/g)].map((match) => match[1]));
 expect(actions.size >= 10, `expected the page to call several actions, found ${actions.size}`);
 const server = file("../server.ts");
-for (const action of actions) expect(server.includes(`case "${action}":`), `server.ts has no case for action ${action}`);
+// Retry needs awaited delivery, so it is handled by handleAction rather than
+// performAction's synchronous switch.
+const asyncActions = new Set(["entityDeleteRetry"]);
+for (const action of actions)
+  expect(
+    asyncActions.has(action) ? server.includes(`a.type === "${action}"`) : server.includes(`case "${action}":`),
+    `server.ts has no handler for action ${action}`,
+  );
 
 for (const seedField of ["spawned", "respawnGroups", "locations", "builds", "fleet", "catalog"]) {
   expect(seedField in state.entities, `seed entities is missing ${seedField}`);
@@ -100,6 +107,9 @@ expect(server.includes('mode: "local"') && server.includes('dispatch.mode === "l
 expect(server.includes("spawnRemovalsInFlight") && server.includes("already in progress"), "deletes must reserve rows before awaiting delivery");
 expect(server.includes("deletes delivered;") && server.includes("still tracked as live"), "partial delivery must report the delivered split");
 expect(source.includes("result.ok === false") && source.includes("ctx.refresh()"), "cleanup must refresh and re-enable itself after a failed delivery");
+expect(server.includes("retryPendingDeletes") && server.includes("DELETE_RETRY_AUTO_LIMIT"), "pending deletes need automatic and manual retries");
+expect(server.includes("deletePending") && server.includes("deleteGuildId"), "failed deletes must be persisted with their guild");
+expect(source.includes("data-spawn-retry") && source.includes("data-retry-deletes"), "the entity page has no retry controls");
 const bridgeHtml = page.render({ ...state, derived: { ...(state.derived ?? {}), bridgeReady: true } }, { state, action() {} });
 expect(html.includes("Local simulator") && bridgeHtml.includes("Bridge ready"), "entity page has no bridge status badge");
 

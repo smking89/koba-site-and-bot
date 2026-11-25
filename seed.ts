@@ -148,6 +148,12 @@ export type EntityToolState = {
     at: number;
     source: string;
     status?: "live" | "removed";
+    /** Set when the bridge did not accept entity.delete; retried automatically. */
+    deletePending?: boolean;
+    deleteAttempts?: number;
+    deleteError?: string;
+    deleteGuildId?: string;
+    deletePendingAt?: number;
   }[];
   respawnGroups: { id: string; name: string; entity: string; player: string; location: string; intervalMin: number; enabled: boolean; lastRespawn: number; spawns: number }[];
   locations: { id: string; name: string; entity: string; player: string; grid: string; x: number; y: number; z: number; at: number }[];

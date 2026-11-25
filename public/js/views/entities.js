@@ -119,6 +119,7 @@ export function render(state, ctx) {
   const selfPlayer = ctx?.session?.playerId ? players.find((player) => player.id === ctx.session.playerId) : null;
   const activeGroups = tools.respawnGroups.filter((group) => group.enabled).length;
   const liveSpawns = tools.spawned.filter((row) => row.status !== "removed");
+  const pendingDeletes = liveSpawns.filter((row) => row.deletePending).length;
   const cap = s.derived?.entityCap ?? 12;
   const catalogSource = s.derived?.catalogSource ?? "bundled";
 
@@ -379,12 +380,13 @@ export function render(state, ctx) {
   <div class="entity-grid entity-grid--fleet">
     ${fleet}
     <section class="card">
-      <div class="card-head"><div><h3>Recent spawns</h3><p>${liveSpawns.length} live · last ${Math.min(tools.spawned.length, 8)} commands</p></div><span class="tag tag--mono">RCON log</span></div>
+      <div class="card-head"><div><h3>Recent spawns</h3><p>${liveSpawns.length} live${pendingDeletes ? ` · ${pendingDeletes} delete pending` : ""} · last ${Math.min(tools.spawned.length, 8)} commands</p></div><span class="tag tag--mono">RCON log</span></div>
       ${
         canManage && liveSpawns.length
           ? `<div class="row row--wrap" style="gap:8px;margin-bottom:8px">
                <select data-cleanup-player aria-label="Clean up a player's spawned entities"><option value="">All players…</option>${playerOptions(players, "")}</select>
                <button class="btn btn--xs btn--danger" type="button" data-cleanup>Delete spawned</button>
+               ${pendingDeletes ? `<button class="btn btn--xs" type="button" data-retry-deletes>Retry pending (${pendingDeletes})</button>` : ""}
              </div>`
           : ""
       }
@@ -392,16 +394,20 @@ export function render(state, ctx) {
         tools.spawned.length
           ? `<div class="stack" style="gap:0">${tools.spawned
               .slice(0, 8)
-              .map(
-                (spawned) => `<div class="entity-row">
-                  <div class="entity-row__main"><strong>${esc(spawned.entity)}</strong><span class="hint">${esc(spawned.player)} · ${esc(spawned.location)} · ${esc(spawned.source)}${spawned.by ? ` · ${esc(spawned.by)}` : ""}</span></div>
+              .map((spawned) => {
+                const status = spawned.status === "removed" ? "removed" : spawned.deletePending ? "delete pending" : "live";
+                const statusClass = spawned.status === "removed" ? "" : spawned.deletePending ? "tag--amber" : "tag--green";
+                const attempts = spawned.deletePending && spawned.deleteAttempts ? ` · ${spawned.deleteAttempts} attempt${spawned.deleteAttempts === 1 ? "" : "s"}` : "";
+                return `<div class="entity-row">
+                  <div class="entity-row__main"><strong>${esc(spawned.entity)}</strong><span class="hint">${esc(spawned.player)} · ${esc(spawned.location)} · ${esc(spawned.source)}${spawned.by ? ` · ${esc(spawned.by)}` : ""}${attempts}</span></div>
                   <div class="row" style="gap:6px;align-items:center">
-                    <span class="tag ${spawned.status === "removed" ? "" : "tag--green"}">${spawned.status === "removed" ? "removed" : "live"}</span>
+                    <span class="tag ${statusClass}">${status}</span>
                     <span class="dim tiny mono">${esc(timeAgo(spawned.at))}</span>
+                    ${canManage && spawned.deletePending ? `<button class="btn btn--xs" data-spawn-retry="${esc(spawned.id)}">Retry</button>` : ""}
                     ${canManage && spawned.status !== "removed" ? `<button class="btn btn--xs btn--danger" data-spawn-delete="${esc(spawned.id)}">Delete</button>` : ""}
                   </div>
-                </div>`,
-              )
+                </div>`;
+              })
               .join("")}</div>`
           : '<div class="empty">No entities spawned yet.</div>'
       }
@@ -579,6 +585,23 @@ export function mount(root, ctx) {
     if (!window.confirm("Send entity.delete for this spawned entity?")) return;
     ctx.action("entitySpawnedDelete", { spawnId: id });
   }, "spawnDelete");
+
+  const retryDeletes = async (button, payload) => {
+    button.disabled = true;
+    try {
+      const result = await ctx.action("entityDeleteRetry", payload);
+      if (result && result.ok === false) await ctx.refresh();
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  root.querySelector("[data-retry-deletes]")?.addEventListener("click", (event) => {
+    retryDeletes(event.currentTarget, {});
+  });
+  root.querySelectorAll("[data-spawn-retry]").forEach((button) => {
+    button.addEventListener("click", () => retryDeletes(button, { spawnId: button.dataset.spawnRetry }));
+  });
 
   root.querySelector("[data-cleanup]")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
