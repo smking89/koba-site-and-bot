@@ -1,5 +1,5 @@
 import { esc, fmt, icon, timeAgo, toast } from "../ui.js";
-import { addPlanServer, botStatus, botOverview, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, quoteLeads, removePlanServer, retryEmailDeadLetter, saveGuild, setQuoteContacted, startTrial, unlinkGuild } from "../api.js";
+import { addPlanServer, botStatus, botOverview, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getBlacklist, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, quoteLeads, removePlanServer, retryEmailDeadLetter, saveGuild, setBlacklistEntry, setQuoteContacted, startTrial, unlinkGuild } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
 
@@ -76,6 +76,22 @@ export function render(state, ctx) {
       </div>
     </div>
     <div data-quote-leads-body><p class="hint">Loading leads…</p></div>
+  </section>
+  <section class="card" data-blacklist-card hidden>
+    <div class="card-head">
+      <div><h3>Blocked users &amp; servers</h3><p>KOBAbot leaves a blocked server and refuses blocked users within three minutes. Staff only; chargebacks are added automatically.</p></div>
+      <div class="card-head__actions">
+        <span class="tag" data-blacklist-count>—</span>
+        <button class="btn btn--sm btn--ghost" type="button" data-blacklist-refresh>Refresh</button>
+      </div>
+    </div>
+    <form class="row row--wrap" data-blacklist-form style="margin-top:6px">
+      <div class="field" style="flex:0 0 120px"><label>Type</label><select name="kind"><option value="guild">Server</option><option value="user">User</option></select></div>
+      <div class="field" style="flex:1 1 190px"><label>Discord ID</label><input name="id" inputmode="numeric" placeholder="15–25 digit ID" required></div>
+      <div class="field" style="flex:1 1 190px"><label>Reason</label><input name="reason" maxlength="200" placeholder="Optional"></div>
+      <div class="field" style="justify-content:flex-end"><label>&nbsp;</label><button class="btn btn--sm btn--primary" type="submit">Block</button></div>
+    </form>
+    <div data-blacklist-body><p class="hint">Loading the blacklist…</p></div>
   </section>
   <section class="card" data-email-deadletters>
     <div class="card-head">
@@ -303,6 +319,87 @@ export function mount(root, ctx) {
     await loadLeads();
   });
   void loadLeads();
+
+  const blacklistCard = root.querySelector("[data-blacklist-card]");
+  const blacklistBody = blacklistCard?.querySelector("[data-blacklist-body]");
+  const blacklistCount = blacklistCard?.querySelector("[data-blacklist-count]");
+  const blacklistForm = blacklistCard?.querySelector("[data-blacklist-form]");
+
+  const loadBlacklist = async () => {
+    if (!blacklistCard || !blacklistBody) return;
+    const result = await getBlacklist();
+    // 403 is the normal case for every customer account: no card at all.
+    if (result.status === 401 || result.status === 403) {
+      blacklistCard.hidden = true;
+      return;
+    }
+    blacklistCard.hidden = false;
+    if (!result.ok) {
+      blacklistBody.innerHTML = `<div class="note note--warn"><span>${icon("bolt")}</span><div><strong>Could not load the blacklist</strong><p class="hint" style="margin-top:4px">${esc(result.error || "The dashboard did not answer.")}</p></div></div>`;
+      return;
+    }
+    const rows = [
+      ...(Array.isArray(result.guilds) ? result.guilds.map((entry) => ({ ...entry, kind: "guild" })) : []),
+      ...(Array.isArray(result.users) ? result.users.map((entry) => ({ ...entry, kind: "user" })) : []),
+    ].sort((a, b) => Number(b.at) - Number(a.at));
+    if (blacklistCount) {
+      blacklistCount.textContent = rows.length ? `${rows.length} blocked` : "clear";
+      blacklistCount.className = `tag ${rows.length ? "tag--red" : "tag--green"}`;
+    }
+    if (!rows.length) {
+      blacklistBody.innerHTML = `<div class="empty">Nothing is blocked.</div>`;
+      return;
+    }
+    blacklistBody.innerHTML = `<div class="table-wrap" style="max-height:420px;overflow:auto">
+      <table><thead><tr><th>Blocked</th><th>Target</th><th>Reason</th><th>By</th><th></th></tr></thead><tbody>
+        ${rows
+          .map(
+            (entry) => `<tr>
+          <td class="dim nowrap">${timeAgo(entry.at)}</td>
+          <td><span class="tag ${entry.kind === "guild" ? "tag--amber" : "tag--red"}">${entry.kind === "guild" ? "server" : "user"}</span> <span class="mono">${esc(entry.id)}</span></td>
+          <td>${esc(entry.reason || "—")}${entry.source === "stripe" ? `<p class="hint" style="margin:3px 0 0">chargeback</p>` : ""}</td>
+          <td class="dim">${esc(entry.by || "—")}</td>
+          <td class="nowrap"><button class="btn btn--xs btn--ghost" type="button" data-blacklist-unblock data-blacklist-kind="${esc(entry.kind)}" data-blacklist-id="${esc(entry.id)}">Unblock</button></td>
+        </tr>`,
+          )
+          .join("")}
+      </tbody></table></div>`;
+  };
+
+  blacklistCard?.querySelector("[data-blacklist-refresh]")?.addEventListener("click", loadBlacklist);
+  blacklistForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const kind = blacklistForm.elements.kind.value === "user" ? "user" : "guild";
+    const id = blacklistForm.elements.id.value.trim();
+    const reason = blacklistForm.elements.reason.value.trim();
+    if (!/^\d{15,25}$/.test(id)) {
+      toast("Enter a 15–25 digit Discord ID.", "error");
+      return;
+    }
+    const submit = blacklistForm.querySelector("button[type=submit]");
+    if (submit) submit.disabled = true;
+    const result = await setBlacklistEntry({ kind, id, blocked: true, reason });
+    if (submit) submit.disabled = false;
+    if (result.ok) {
+      blacklistForm.reset();
+      toast("Blocked. KOBAbot picks it up within three minutes.", "ok");
+    } else {
+      toast(result.error || "Could not block that ID.", "error");
+    }
+    await loadBlacklist();
+  });
+  blacklistBody?.addEventListener("click", async (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    const button = target?.closest("[data-blacklist-unblock]");
+    if (!button || button.disabled) return;
+    const what = button.dataset.blacklistKind === "user" ? "user" : "server";
+    if (!confirm(`Unblock this ${what}? KOBAbot will serve it again within three minutes.`)) return;
+    button.disabled = true;
+    const result = await setBlacklistEntry({ kind: button.dataset.blacklistKind, id: button.dataset.blacklistId, blocked: false });
+    toast(result.ok ? "Unblocked." : result.error || "Could not unblock.", result.ok ? "ok" : "error");
+    await loadBlacklist();
+  });
+  void loadBlacklist();
 
   let guild = ctx.session?.guildId || "";
   const checkoutParams = new URLSearchParams(location.search);
@@ -602,6 +699,10 @@ export function mount(root, ctx) {
               if (entry.status === "resumed") return `Cancellation undone · ${when}`;
               const label = entry.status === "unpaid" ? "Plan unpaid" : entry.status === "incomplete_expired" ? "Checkout expired" : "Plan cancelled";
               return `${label} · ${when}`;
+            }
+            if (entry.op === "dispute") {
+              const money = entry.amountDue === null || entry.amountDue === undefined ? "" : ` ${fmtMoney(entry.amountDue, entry.currency)}`;
+              return entry.status === "released" ? `Chargeback returned${money} · ${when}` : `Chargeback${money} · ${when}`;
             }
             // A settled line is what Stripe will bill; before that the stored
             // amount is only the projection the customer was shown.

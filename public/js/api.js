@@ -184,6 +184,14 @@ export function setQuoteContacted(id, contacted) {
   return request("/api/owner/quotes", { method: "POST", body: { id, contacted } });
 }
 
+export function getBlacklist() {
+  return request("/api/owner/blacklist");
+}
+
+export function setBlacklistEntry({ kind, id, blocked, reason }) {
+  return request("/api/owner/blacklist", { method: "POST", body: { kind, id, blocked, reason } });
+}
+
 export function deleteEmailDeadLetter(id) {
   return request(`/api/email/dead-letters/${encodeURIComponent(id)}`, { method: "DELETE", body: {} });
 }

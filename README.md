@@ -140,10 +140,23 @@ that choice so owner auto-link cannot silently reconnect it.
 three minutes. It returns `{ ok, guilds, users }`, each an array of Discord IDs,
 and nothing else: reasons and staff emails stay on the dashboard. On the next
 pass the bot refuses commands from those users and leaves those servers. Staff
-manage the list with `GET`/`POST /api/owner/blacklist` (same address allowlist as
-the quote leads) and a body of `{ kind: "guild" | "user", id, blocked, reason }`;
+manage the list with `GET`/`POST /api/owner/blacklist` (the staff allowlists:
+`LEADS_ADMIN_EMAILS`/`OWNER_EMAILS`, or `STAFF_DISCORD_IDS` so a Discord-only
+sign-in works) and a body of `{ kind: "guild" | "user", id, blocked, reason }`;
 `blocked: false` removes the entry. An unset `BOT_API_SECRET` answers 503 and a
 wrong secret 401, so a misconfigured host never looks like an empty blacklist.
+
+The same list is editable from the **Blocked users & servers** card on the
+Business dashboard. A Stripe chargeback blocks the payer's Discord account and
+every connected server on its own (`charge.dispute.created`,
+`charge.dispute.funds_withdrawn`, or a `closed` dispute that was lost); a `won`
+or `prevented` close, or `charge.dispute.funds_reinstated`, lifts only the
+entries that dispute added, so a manual staff block is never undone by Stripe.
+Blocking an already chargeback-blocked ID from the dashboard turns the entry
+into a staff block, which survives a won dispute; a failed Stripe charge lookup
+answers 5xx so Stripe retries instead of the dispute being dropped. Each dispute
+also writes a `dispute` line to the account's billing log (amount, currency and
+`blocked`/`released`), so a chargeback is visible there without opening Stripe.
 
 ```sh
 npm run billing:check   # fake Stripe API: Checkout Session, webhook, plan sync, cancellation

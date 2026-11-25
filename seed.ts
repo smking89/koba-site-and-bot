@@ -570,7 +570,8 @@ export type BillingChange = {
   at: number;
   accountId: string;
   email?: string;
-  op: "add" | "remove" | "plan" | "cancel";
+  /** `dispute` is a chargeback: it blocked access, or a won dispute released it. */
+  op: "add" | "remove" | "plan" | "cancel" | "dispute";
   quantity: number;
   interval: "month" | "year";
   /** Set for `plan` entries: which tier was bought. */
@@ -623,8 +624,12 @@ export type BlacklistEntry = {
   id: string;
   reason: string;
   at: number;
-  /** Staff email that added the entry. */
+  /** Staff email that added the entry, or "Stripe dispute" for a chargeback. */
   by: string;
+  /** A chargeback block is lifted when its dispute is won; a staff block never is. */
+  source?: "staff" | "stripe";
+  /** Stripe dispute ids that added this entry, comma separated. */
+  ref?: string;
 };
 
 export type PublicPageRecord = {

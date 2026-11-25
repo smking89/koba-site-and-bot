@@ -77,7 +77,16 @@ function loadDB(): DB {
           const id = String(entry?.id ?? "").trim();
           if (!/^\d{15,25}$/.test(id) || seen.has(id)) return [];
           seen.add(id);
-          return [{ id, reason: String(entry?.reason ?? "").slice(0, 200), at: Number(entry?.at) || 0, by: String(entry?.by ?? "").slice(0, 80) }];
+          const source = entry?.source === "stripe" ? "stripe" : entry?.source === "staff" ? "staff" : undefined;
+          const ref = String(entry?.ref ?? "").slice(0, 400);
+          return [{
+            id,
+            reason: String(entry?.reason ?? "").slice(0, 200),
+            at: Number(entry?.at) || 0,
+            by: String(entry?.by ?? "").slice(0, 80),
+            ...(source ? { source } : {}),
+            ...(ref ? { ref } : {}),
+          }];
         });
       };
       merged.blacklist = {
@@ -575,8 +584,20 @@ const LEADS_ADMIN_EMAILS = process.env.LEADS_ADMIN_EMAILS
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean)
   : OWNER_EMAILS;
-const isLeadsAdmin = (session: any) =>
-  Boolean(session?.email) && LEADS_ADMIN_EMAILS.includes(String(session.email).trim().toLowerCase());
+// A Discord-only sign-in has no email on the session, so staff can also be
+// named by Discord id. The account's own address is checked too, which keeps a
+// linked account in the allowlist even when the current session lacks it.
+const STAFF_DISCORD_IDS = (process.env.STAFF_DISCORD_IDS || "")
+  .split(",")
+  .map((value) => value.trim())
+  .filter((value) => value.length > 0 && value.length <= 32);
+function isStaff(session: any) {
+  if (!session) return false;
+  const email = String(session.email ?? accountForSession(session)?.email ?? "").trim().toLowerCase();
+  if (email && LEADS_ADMIN_EMAILS.includes(email)) return true;
+  const discordId = String(session.discordId ?? "");
+  return Boolean(discordId) && STAFF_DISCORD_IDS.includes(discordId);
+}
 
 const activeSubscription = (account: Account) =>
   Boolean(account.stripeSubscriptionId) && ["active", "trialing", "past_due"].includes(String(account.planStatus ?? ""));
@@ -3176,9 +3197,133 @@ function applyStripeSubscription(account: Account, subscription: any, fallbackTi
   save();
 }
 
+// ── chargebacks ───────────────────────────────────────────────────────────
+// A disputed payment is a strong signal the account is not legitimate, and the
+// bot is that account's own moderation surface. The block is reversible: a won
+// dispute (or reinstated funds) removes only the entries that dispute added,
+// never a block staff placed by hand.
+const DISPUTE_BLOCK_BY = "Stripe dispute";
+
+const blacklistFor = (kind: "guild" | "user") => (kind === "guild" ? db.blacklist.guilds : db.blacklist.users);
+
+function blockDisputeTargets(account: Account, dispute: any) {
+  const disputeId = String(dispute?.id ?? "").trim();
+  if (!disputeId) return 0;
+  const reason = `Chargeback ${disputeId}${dispute?.reason ? ` · ${String(dispute.reason).slice(0, 80)}` : ""}`.slice(0, 200);
+  const targets: { kind: "guild" | "user"; id: string }[] = [];
+  if (account.discordId) targets.push({ kind: "user", id: String(account.discordId) });
+  for (const guildId of account.guildIds ?? []) targets.push({ kind: "guild", id: String(guildId) });
+  let added = 0;
+  for (const target of targets) {
+    if (!SNOWFLAKE.test(target.id)) continue;
+    const list = blacklistFor(target.kind);
+    const existing = list.find((entry) => entry.id === target.id);
+    if (existing) {
+      // A staff block stays a staff block. A second dispute is remembered so
+      // winning one chargeback cannot lift the other.
+      if (existing.source === "stripe" && existing.ref && !existing.ref.split(",").includes(disputeId)) {
+        existing.ref = `${existing.ref},${disputeId}`.slice(0, 400);
+      }
+      continue;
+    }
+    list.unshift({ id: target.id, reason, at: Date.now(), by: DISPUTE_BLOCK_BY, source: "stripe", ref: disputeId });
+    added += 1;
+  }
+  return added;
+}
+
+/** A chargeback is money leaving the account, so it belongs in the billing log too. */
+function logDispute(account: Account, dispute: any, event: any, status: "blocked" | "released") {
+  const amount = Number(dispute?.amount);
+  logBillingChange({
+    accountId: account.id,
+    email: account.email,
+    op: "dispute",
+    quantity: 1,
+    interval: "month",
+    target: 0,
+    proratedAt: Math.floor(Number(event?.created) || Date.now() / 1000),
+    amountDue: Number.isFinite(amount) ? amount : null,
+    currency: String(dispute?.currency || "usd"),
+    status,
+    // One line per dispute per outcome, however often Stripe retries.
+    sourceId: `dispute:${String(dispute?.id ?? "")}:${status}`,
+    invoiceId: null,
+    settledAmount: null,
+    settledCurrency: null,
+  });
+}
+
+function releaseDisputeBlock(dispute: any) {
+  const disputeId = String(dispute?.id ?? "").trim();
+  if (!disputeId) return 0;
+  let removed = 0;
+  for (const list of [db.blacklist.guilds, db.blacklist.users]) {
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      const entry = list[index];
+      if (entry.source !== "stripe" || !entry.ref) continue;
+      const refs = entry.ref.split(",").map((value) => value.trim()).filter(Boolean);
+      if (!refs.includes(disputeId)) continue;
+      const remaining = refs.filter((value) => value !== disputeId);
+      if (remaining.length) {
+        entry.ref = remaining.join(",");
+        continue;
+      }
+      list.splice(index, 1);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+/** Disputes name a charge, not a customer, so the charge is read when the account is needed. */
+async function accountForDispute(dispute: any) {
+  const customer = String(dispute?.customer ?? "");
+  if (customer) {
+    const direct = db.accounts.find((entry) => entry.stripeCustomerId === customer);
+    if (direct) return direct;
+  }
+  const chargeId = String(dispute?.charge ?? "");
+  if (!chargeId) return null;
+  // A failed lookup is thrown on purpose: the webhook then answers 5xx and
+  // Stripe retries, instead of the chargeback being silently ignored.
+  const charge = await stripeRequest<any>(`charges/${encodeURIComponent(chargeId)}`, { method: "GET" });
+  const chargeCustomer = String(charge?.customer ?? "");
+  return db.accounts.find((entry) => entry.stripeCustomerId && entry.stripeCustomerId === chargeCustomer) ?? null;
+}
+
 async function handleStripeEvent(event: any) {
   const object = event?.data?.object;
   if (!object) return;
+  if (String(event?.type || "").startsWith("charge.dispute.")) {
+    const dispute = object;
+    const disputeId = String(dispute?.id ?? "").trim();
+    if (!disputeId) return;
+    const type = String(event.type);
+    const fundsReturned =
+      type === "charge.dispute.funds_reinstated" ||
+      (type === "charge.dispute.closed" && ["won", "prevented"].includes(String(dispute?.status ?? "")));
+    if (fundsReturned) {
+      if (!releaseDisputeBlock(dispute)) return;
+      save();
+      // The release itself must not fail because Stripe is briefly unreachable.
+      const released = await accountForDispute(dispute).catch(() => null);
+      if (released) logDispute(released, dispute, event, "released");
+      return;
+    }
+    // A closed-but-lost dispute still blocks: this also covers a `created`
+    // webhook that never arrived.
+    if (!["charge.dispute.created", "charge.dispute.funds_withdrawn", "charge.dispute.closed"].includes(type)) return;
+    const account = await accountForDispute(dispute);
+    if (!account) {
+      console.error(`No account matched dispute ${disputeId}; nothing was blocked.`);
+      return;
+    }
+    blockDisputeTargets(account, dispute);
+    logDispute(account, dispute, event, "blocked");
+    save();
+    return;
+  }
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const account =
       db.accounts.find((entry) => entry.id === String(object.client_reference_id || object.metadata?.accountId || "")) ??
@@ -4335,7 +4480,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/owner/quotes" && (req.method === "GET" || req.method === "POST")) {
     const session = sessionOf(req);
     if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (!isLeadsAdmin(session)) return json(res, 403, { ok: false, error: "Quote leads are restricted to KOBA staff." });
+    if (!isStaff(session)) return json(res, 403, { ok: false, error: "Quote leads are restricted to KOBA staff." });
     if (req.method === "GET") return json(res, 200, { ok: true, quotes: db.quotes.slice(0, 100), total: db.quotes.length });
     const body = await readBody(req);
     const id = String(body.id ?? "").trim();
@@ -4858,7 +5003,7 @@ const server = createServer(async (req, res) => {
   if (path === "/api/owner/blacklist" && (req.method === "GET" || req.method === "POST")) {
     const session = sessionOf(req);
     if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (!isLeadsAdmin(session)) return json(res, 403, { ok: false, error: "The blacklist is restricted to KOBA staff." });
+    if (!isStaff(session)) return json(res, 403, { ok: false, error: "The blacklist is restricted to KOBA staff." });
     if (req.method === "POST") {
       const body = await readBody(req);
       const kind = body.kind === "guild" || body.kind === "user" ? body.kind : null;
@@ -4874,7 +5019,17 @@ const server = createServer(async (req, res) => {
         }
       } else if (index < 0) {
         if (list.length >= BLACKLIST_MAX) return json(res, 409, { ok: false, error: "The blacklist is full. Remove an entry first." });
-        list.unshift({ id, reason: String(body.reason ?? "").trim().slice(0, 200), at: Date.now(), by: session.email ?? session.name });
+        list.unshift({ id, reason: String(body.reason ?? "").trim().slice(0, 200), at: Date.now(), by: session.email ?? session.name, source: "staff" });
+        save();
+      } else if (list[index].source !== "staff") {
+        // A staff decision outranks a chargeback: winning the dispute later must
+        // not quietly undo a block someone placed by hand.
+        const entry = list[index];
+        const reason = String(body.reason ?? "").trim().slice(0, 200);
+        if (reason) entry.reason = reason;
+        entry.source = "staff";
+        entry.by = session.email ?? session.name;
+        entry.at = Date.now();
         save();
       }
     }

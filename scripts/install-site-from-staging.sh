@@ -5,6 +5,8 @@ set -euo pipefail
 
 SRC="/home/haygnky/koba-redeploy/current"
 DST="/var/www/vhosts/koba.games/koba-app"
+ENV_FILE="/var/www/vhosts/koba.games/koba-app.env"
+ENV_FRAGMENT="/home/haygnky/koba-redeploy/resend.env"
 HEALTH="https://koba.games/api/health"
 FILES=(server.ts seed.ts public/js/api.js public/js/views/owner.js public/landing.html)
 
@@ -26,6 +28,40 @@ for f in "${FILES[@]}"; do
   install -o koba.games_vh2hhosqncr -g psaserv -m 644 "$SRC/$f" "$DST/$f"
   echo "installed $f"
 done
+
+# The live environment predates the Resend keys, so the inbound webhook answers
+# 503 and Resend keeps retrying. Add only the keys that are absent; existing
+# values are never replaced. File names are printed, values never are.
+if [ -f "$ENV_FRAGMENT" ]; then
+  cp -a "$ENV_FILE" "$BACKUP/koba-app.env"
+  env_owner="$(stat -c '%U:%G' "$ENV_FILE")"
+  env_mode="$(stat -c '%a' "$ENV_FILE")"
+  added=()
+  if [ -s "$ENV_FILE" ] && [ "$(tail -c1 "$ENV_FILE" | wc -l)" -eq 0 ]; then
+    printf '\n' >> "$ENV_FILE"
+  fi
+  while IFS= read -r line; do
+    case "$line" in ''|'#'*) continue ;; esac
+    key="${line%%=*}"
+    [ -n "$key" ] || continue
+    if grep -q "^$key=" "$ENV_FILE"; then
+      echo "env: $key already set, left unchanged"
+    else
+      printf '%s\n' "$line" >> "$ENV_FILE"
+      added+=("$key")
+    fi
+  done < "$ENV_FRAGMENT"
+  chown "$env_owner" "$ENV_FILE"
+  chmod "$env_mode" "$ENV_FILE"
+  if [ "${#added[@]}" -gt 0 ]; then
+    echo "env: added ${added[*]} to koba-app.env"
+  else
+    echo "env: no keys added"
+  fi
+  rm -f "$ENV_FRAGMENT"
+else
+  echo "env: no staged Resend keys; using the current environment"
+fi
 
 systemctl restart koba-app
 for _ in $(seq 1 20); do

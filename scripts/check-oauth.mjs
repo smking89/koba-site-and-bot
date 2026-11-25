@@ -142,6 +142,9 @@ try {
     XBOX_OAUTH_AUTHORIZE_URL: `http://127.0.0.1:${providerPort}/xbox/authorize`,
     XBOX_OAUTH_TOKEN_URL: `http://127.0.0.1:${providerPort}/xbox/token`,
     XBOX_OAUTH_PROFILE_URL: `http://127.0.0.1:${providerPort}/xbox/profile`,
+    // A Discord-only sign-in has no email; this is the allowlist that lets it
+    // reach staff cards.
+    STAFF_DISCORD_IDS: "discord-check-1",
   };
   start(process.execPath, ["--experimental-strip-types", "server.ts"], { cwd: temp, env });
   await waitFor(`${appBase}/api/health`);
@@ -150,9 +153,16 @@ try {
   expect(discord.session.discordId === "discord-check-1", `discord session lost the provider id: ${JSON.stringify(discord.session)}`);
   expect(discord.session.role === "owner", `discord business sign-in got role ${discord.session.role}`);
 
+  const staffRead = await fetch(`${appBase}/api/owner/blacklist`, { headers: { cookie: discord.sessionCookie } });
+  expect(staffRead.status === 200, `Discord-only staff could not read the blacklist: ${staffRead.status}`);
+  const staffBody = await staffRead.json();
+  expect(staffBody.ok === true && Array.isArray(staffBody.guilds), `Discord-only staff got a bad blacklist body: ${JSON.stringify(staffBody)}`);
+
   const xbox = await oauth("xbox");
   expect(xbox.session.xboxId === "xbox-check-1", `xbox session lost the provider id: ${JSON.stringify(xbox.session)}`);
   expect(xbox.session.role === "owner", `xbox business sign-in got role ${xbox.session.role}`);
+  const xboxRead = await fetch(`${appBase}/api/owner/blacklist`, { headers: { cookie: xbox.sessionCookie } });
+  expect(xboxRead.status === 403, `a session outside the staff allowlists read the blacklist: ${xboxRead.status}`);
 
   console.log("OAuth check passed: Discord and Xbox start, state validation, token exchange, profile fetch and session creation all succeeded.");
 } finally {
