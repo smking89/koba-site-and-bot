@@ -90,10 +90,12 @@ export function render(state, ctx) {
   </div>
 
   <section class="card account-contact">
-    <div><h3>Need a hand?</h3><p class="hint">Player support, billing and business questions all reach the KOBA team.</p></div>
+    <div><h3>Need a hand?</h3><p class="hint">Account and billing help goes to support, commercial enquiries go to business, reports go to safety, and privacy or formal legal requests go to legal.</p></div>
     <div class="account-contact__links">
       <a href="mailto:support@koba.games">support@koba.games</a>
       <a href="mailto:business@koba.games">business@koba.games</a>
+      <a href="mailto:safety@koba.games">safety@koba.games</a>
+      <a href="mailto:legal@koba.games">legal@koba.games</a>
     </div>
   </section>`;
 }
