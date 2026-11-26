@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const { WebSocketServer } = createRequire(join(ROOT, "kobabot", "package.json"))("ws");
-const { isKitCommand, isPublicAddress } = await import(join(ROOT, "kit-rcon.ts"));
+const { isKitCommand, isPublicAddress, visitorKey } = await import(join(ROOT, "kit-rcon.ts"));
 
 let failures = 0;
 let checks = 0;
@@ -37,6 +37,10 @@ for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.10", "169.25
   "::7f00:1", "::127.0.0.1", "::ffff:0:7f00:1", "0:0:0:0:0:ffff:7f00:1", "0::ffff:a00:1", "2001:0:5ef5:79fd::1", "2001:db8::1", "fd12:3456::1", "FE80::1"]) {
   check(`not public: ${ip}`, !isPublicAddress(ip));
 }
+
+check("IPv6 visitors are grouped by /64", visitorKey("2606:4700:10:20::1") === visitorKey("2606:4700:10:20:ffff::9") && visitorKey("2606:4700:10:21::1") !== visitorKey("2606:4700:10:20::1") && visitorKey("8.8.8.8") === "8.8.8.8", `${visitorKey("2606:4700:10:20::1")} ${visitorKey("2606:4700:10:20:ffff::9")}`);
+check("IPv4 written as IPv6 is that IPv4 visitor, not one shared group", visitorKey("::ffff:203.0.113.5") === "203.0.113.5" && visitorKey("::ffff:203.0.113.6") !== visitorKey("::ffff:203.0.113.5"), `${visitorKey("::ffff:203.0.113.5")}`);
+check("compressed IPv6 is expanded before grouping", visitorKey("2001::1:2:3:4:5:6") === "2001:0:1:2::/64" && visitorKey("2001:0:1:2::9") === visitorKey("2001::1:2:3:4:5:6") && visitorKey("2001:db8::1") === "2001:db8:0:0::/64", `${visitorKey("2001::1:2:3:4:5:6")}`);
 
 // ── fake Rust Console server ────────────────────────────────────────────────
 const PASSWORD = "s3cret pass";
@@ -119,10 +123,17 @@ try {
   check("disconnecting closes the game connection", closed.ok && closed.closed === true && openSockets === before - 1, `${JSON.stringify(closed)} open ${before}→${openSockets}`);
   const after = await post(open, "/api/kit-rcon/command", { token: conn.token, command: "kit list" });
   check("a closed connection cannot be used again", after.status === 410, JSON.stringify(after));
-  // Wrong passwords from five different visitors lock that server for everyone, so a password cannot be guessed in parallel.
-  for (let index = 0; index < 5; index += 1) await post(open, "/api/kit-rcon/connect", { ...target, password: `guess-${index}` }, { "x-forwarded-for": `203.0.114.${index + 1}` });
-  const locked = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD }, { "x-forwarded-for": "203.0.114.50" });
-  check("five wrong passwords lock that server, even for a new visitor", locked.status === 429 && /failed attempts/i.test(locked.error), JSON.stringify(locked));
+  // Five wrong passwords lock that visitor out of that server, but not the real owner on another address.
+  for (let index = 0; index < 5; index += 1) await post(open, "/api/kit-rcon/connect", { ...target, password: `guess-${index}` }, { "x-forwarded-for": "203.0.114.9" });
+  const lockedOut = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD }, { "x-forwarded-for": "203.0.114.9" });
+  check("five wrong passwords lock that visitor out of that server", lockedOut.status === 429 && /failed attempts/i.test(lockedOut.error), JSON.stringify(lockedOut));
+  const owner = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD }, { "x-forwarded-for": "203.0.114.77" });
+  check("a stranger's wrong guesses do not lock the owner out", owner.ok === true, JSON.stringify(owner));
+  if (owner.token) await post(open, "/api/kit-rcon/disconnect", { token: owner.token }, { "x-forwarded-for": "203.0.114.77" });
+  // IPv6 visitors share a /64, so rotating addresses inside it does not reset the count.
+  for (let index = 0; index < 5; index += 1) await post(open, "/api/kit-rcon/connect", { ...target, password: `v6-${index}` }, { "x-forwarded-for": `2606:4700:10:20::${index + 1}` });
+  const rotated = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD }, { "x-forwarded-for": "2606:4700:10:20::abcd" });
+  check("rotating IPv6 addresses inside one /64 does not dodge the lock", rotated.status === 429, JSON.stringify(rotated));
   const targets = await fetch(`http://127.0.0.1:${open}/api/kit-builder/targets`).then((res) => res.json());
   check("signed-out visitors get no business servers", targets.ok && targets.business === false, JSON.stringify(targets));
   const business = await post(open, "/api/kit-builder/command", { guildId: "1", serverId: "all", command: "kit list" });

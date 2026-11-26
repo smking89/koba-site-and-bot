@@ -101,7 +101,27 @@ const ATTEMPTS_PER_WINDOW = 6;
 const ATTEMPT_WINDOW_MS = 10 * 60_000;
 const COMMANDS_PER_MINUTE = 60;
 const CONNECTS_PER_MINUTE = 60; // across every visitor
-const FAILS_PER_TARGET = 5; // wrong passwords on one server before it is locked for the window
+// Wrong passwords: five from one visitor locks that visitor out of that server; 50 from everyone together locks the server.
+// A per-visitor lock keeps a stranger from locking the real owner out with a few bad guesses.
+const FAILS_PER_VISITOR_TARGET = 5;
+const FAILS_PER_TARGET = 50;
+
+/** IPv6 visitors are counted by their /64 network, which one person usually controls whole. */
+export function visitorKey(ip: string) {
+  const text = String(ip ?? "").trim().toLowerCase();
+  // IPv4 written as IPv6 (::ffff:1.2.3.4 or ::1.2.3.4) is that IPv4 visitor.
+  const embedded = text.match(/^(?:::ffff:(?:0:)?|::)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (embedded && isIP(embedded[1]) === 4) return embedded[1];
+  if (isIP(text) !== 6) return text;
+  const hextets = (part: string) => (part ? part.split(":") : []).flatMap((group) =>
+    // A trailing dotted IPv4 counts as two groups.
+    group.includes(".") ? ["0", "0"] : [group]);
+  const [head, tail] = text.split("::");
+  const front = hextets(head);
+  const back = tail === undefined ? [] : hextets(tail);
+  const full = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
+  return `${full.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
 
 export function createKitRcon(options: Options = {}) {
   const WebSocketImpl = options.WebSocketImpl ?? (globalThis as any).WebSocket;
@@ -144,8 +164,9 @@ export function createKitRcon(options: Options = {}) {
   const timer = setInterval(sweep, 30_000);
   (timer as any).unref?.();
 
-  async function connect({ host, port, password, secure }: { host: unknown; port: unknown; password: unknown; secure?: unknown }, clientIp: string) {
+  async function connect({ host, port, password, secure }: { host: unknown; port: unknown; password: unknown; secure?: unknown }, rawClientIp: string) {
     sweep();
+    const clientIp = visitorKey(rawClientIp);
     const name = String(host ?? "").trim().toLowerCase().replace(/^wss?:\/\//, "").replace(/\/.*$/, "");
     const portNumber = Math.trunc(Number(port));
     const pass = String(password ?? "");
@@ -175,7 +196,9 @@ export function createKitRcon(options: Options = {}) {
     }
     const ip = addresses[0];
     const targetKey = `${ip}:${portNumber}`;
-    if ((targetFails.get(targetKey) ?? []).filter((at) => now() - at < ATTEMPT_WINDOW_MS).length >= FAILS_PER_TARGET) {
+    const recentFails = (key: string) => (targetFails.get(key) ?? []).filter((at) => now() - at < ATTEMPT_WINDOW_MS).length;
+    const pairKey = `${clientIp}|${targetKey}`;
+    if (recentFails(pairKey) >= FAILS_PER_VISITOR_TARGET || recentFails(targetKey) >= FAILS_PER_TARGET) {
       throw new KitRconError("Too many failed attempts on that server. Wait 10 minutes and try again.", 429);
     }
     globalConnects.push(now());
@@ -193,7 +216,7 @@ export function createKitRcon(options: Options = {}) {
         settled = true;
         clearTimeout(timeout);
         if (error) {
-          targetFails.set(targetKey, [...(targetFails.get(targetKey) ?? []), now()]);
+          for (const key of [targetKey, pairKey]) targetFails.set(key, [...(targetFails.get(key) ?? []), now()]);
           try {
             socket.close();
           } catch {
@@ -236,11 +259,13 @@ export function createKitRcon(options: Options = {}) {
       hostname = "";
     }
     const token = randomBytes(24).toString("base64url");
+    session.ip = clientIp;
     sessions.set(token, session);
     return { token, label, hostname, idleMinutes: Math.round(idleMs / 60_000) };
   }
 
-  async function command(token: unknown, text: unknown, clientIp: string) {
+  async function command(token: unknown, text: unknown, rawClientIp: string) {
+    const clientIp = visitorKey(rawClientIp);
     const session = sessions.get(String(token ?? ""));
     if (!session || session.ip !== clientIp) throw new KitRconError("This server connection has ended. Connect again.", 410);
     const cmd = String(text ?? "").trim();
@@ -271,7 +296,8 @@ export function createKitRcon(options: Options = {}) {
     return { output: output.slice(0, 20_000) };
   }
 
-  function disconnect(token: unknown, clientIp: string) {
+  function disconnect(token: unknown, rawClientIp: string) {
+    const clientIp = visitorKey(rawClientIp);
     const session = sessions.get(String(token ?? ""));
     if (!session || session.ip !== clientIp) return false;
     return close(String(token));
