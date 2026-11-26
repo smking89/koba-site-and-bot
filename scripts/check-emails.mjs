@@ -114,17 +114,20 @@ ok(read("scripts/set-env.sh").includes("RESEND_WEBHOOK_SECRET"), "env:setup must
 
 const seed = read("seed.ts");
 ok(seed.includes("emailForwards") && seed.includes("emailDeadLetters"), "seed must initialize the email ledger and dead letters");
-for (const needle of ["recentlyForwarded", "rememberForwarded", "recordEmailDeadLetter", "EMAIL_SENDER_LIMIT", "EMAIL_FORWARD_MAX_ALIASES", "/api/email/dead-letters", "/api/email/dead-letters/export", "/api/email/webhook-deliveries", "X-KOBA-Alias", "Idempotency-Key", "emailSenderHits", "${emailId}:${alias}"]) {
+for (const needle of ["recentlyForwarded", "rememberForwarded", "recordEmailDeadLetter", "EMAIL_SENDER_LIMIT", "EMAIL_FORWARD_MAX_ALIASES", "X-KOBA-Alias", "Idempotency-Key", "emailSenderHits", "${emailId}:${alias}"]) {
   ok(server.includes(needle), `server.ts must contain ${needle}`);
 }
 ok(seed.includes("alias: string"), "dead letters must keep the original alias distinct");
 ok(seed.includes("emailSenderHits"), "sender hit windows must be persisted");
 ok(read("README.md").includes("X-KOBA-Alias"), "README must document per-alias labels");
-ok(read("public/js/api.js").includes("/api/email/dead-letters"), "the dashboard client must expose dead letters");
-ok(read("public/js/api.js").includes("retryEmailDeadLetter"), "the dashboard client must expose retry actions");
-ok(read("public/js/views/owner.js").includes("data-email-deadletters"), "the owner view must render dead letters");
-ok(read("public/js/views/owner.js").includes("data-deadletter-retry"), "the owner view must render retry actions");
-ok(read("public/js/views/owner.js").includes("Export CSV"), "the owner view must render the CSV export");
+// Undelivered email is a staff tool on admin.koba.games, not part of the customer dashboard.
+const adminServer = read("admin.ts");
+for (const needle of ["/api/admin/email/undelivered", "/api/admin/email/undelivered.csv", "/api/admin/email/deliveries", "forwardInboundEmail"]) {
+  ok(adminServer.includes(needle), `admin.ts must contain ${needle}`);
+}
+const adminUi = read("admin-ui/admin.js");
+ok(adminUi.includes("/api/admin/email/undelivered") && adminUi.includes("Retry") && adminUi.includes("Export CSV"), "the staff email view must list, retry and export undelivered email");
+ok(!read("public/js/api.js").includes("/api/email/dead-letters") && !read("public/js/views/owner.js").includes("data-email-deadletters"), "the customer dashboard must not show undelivered email");
 ok(read("package.json").includes("\"relay:check\""), "package.json must expose relay:check");
 
 console.log(

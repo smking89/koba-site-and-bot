@@ -140,11 +140,8 @@ that choice so owner auto-link cannot silently reconnect it.
 three minutes. It returns `{ ok, guilds, users }`, each an array of Discord IDs,
 and nothing else: reasons and staff emails stay on the dashboard. On the next
 pass the bot refuses commands from those users and leaves those servers. Staff
-manage the list with `GET`/`POST /api/owner/blacklist` (the staff allowlists:
-`LEADS_ADMIN_EMAILS`/`OWNER_EMAILS`, a role in `STAFF_ROLE_IDS` inside
-`STAFF_GUILD_ID` read with `DISCORD_BOT_TOKEN`, or `STAFF_DISCORD_IDS` so a
-Discord-only sign-in works) and a body of `{ kind: "guild" | "user", id, blocked, reason }`;
-`blocked: false` removes the entry. An unset `BOT_API_SECRET` answers 503 and a
+manage the list on the staff dashboard (see **Staff dashboard**); mods can block for
+up to 30 days, admins permanently, and every change needs a reason. An unset `BOT_API_SECRET` answers 503 and a
 wrong secret 401, so a misconfigured host never looks like an empty blacklist.
 
 The same list is editable from the **Blocked users & servers** card on the
@@ -776,3 +773,25 @@ The game server is simulated. Replace `simulateTick()` in `server.ts` with a
 Nitrado/GPortal RCON client and emit the same events (`log`, `db.kills`,
 `db.players`); the API, dashboard and bot don't change. Store checkout reports
 "Stripe not connected" until a real payment key is wired server-side.
+
+
+## Staff dashboard (admin.koba.games)
+
+`admin.ts` answers every request whose host starts with `admin.` (`admin.koba.games`,
+or `admin.localhost:8787` locally); the customer site never answers there and the staff
+routes never answer on the customer host. The UI lives in `admin-ui/`.
+
+- **Sign-in:** Discord only, with two-factor on the Discord account. The level comes from
+  the staff member's roles in `ADMIN_GUILD_ID`, read through KOBAbot's bridge, and is
+  checked again every minute. If the bot cannot answer, sign-in and staff pages fail closed.
+  `ADMIN_SUPERADMIN_IDS` bootstraps the first superadmin before roles exist.
+- **Session:** its own `koba_admin` cookie (HttpOnly, SameSite=Strict, 8 hours, host-only).
+  Blocking, unblocking and changing undelivered email need a sign-in from the last 30 minutes.
+- **Levels:** support (accounts, plan status, quote leads, notes), mod (no emails or billing;
+  temporary blocks up to 30 days), admin (permanent blocks, undelivered email, audit log),
+  superadmin (everything).
+- **Audit log:** every sign-in, account view and change, with the reason, in `db.adminAudit`.
+
+Set it up: add `admin.koba.games` in DNS and Plesk (proxying to the same app), set the
+`ADMIN_*` values in the env file, register `https://admin.koba.games/api/admin/auth/callback`
+as a Discord OAuth redirect, then `npm run admin:check`.

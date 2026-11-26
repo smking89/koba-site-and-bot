@@ -133,7 +133,7 @@ try {
   await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
   providerPort = provider.address().port;
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs"]) cpSync(join(ROOT, file), join(temp, file));
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 
   const env = {
@@ -166,16 +166,15 @@ try {
   expect(discord.session.discordId === "discord-check-1", `discord session lost the provider id: ${JSON.stringify(discord.session)}`);
   expect(discord.session.role === "owner", `discord business sign-in got role ${discord.session.role}`);
 
+  // Staff tools moved to admin.koba.games (checked in check-admin.mjs); a customer session gets nothing here.
   const staffRead = await fetch(`${appBase}/api/owner/blacklist`, { headers: { cookie: discord.sessionCookie } });
-  expect(staffRead.status === 200, `staff with the Discord role could not read the blacklist: ${staffRead.status}`);
-  const staffBody = await staffRead.json();
-  expect(staffBody.ok === true && Array.isArray(staffBody.guilds), `role-based staff got a bad blacklist body: ${JSON.stringify(staffBody)}`);
+  expect(staffRead.status === 410, `the customer dashboard still served the blacklist: ${staffRead.status}`);
 
   const xbox = await oauth("xbox");
   expect(xbox.session.xboxId === "xbox-check-1", `xbox session lost the provider id: ${JSON.stringify(xbox.session)}`);
   expect(xbox.session.role === "owner", `xbox business sign-in got role ${xbox.session.role}`);
   const xboxRead = await fetch(`${appBase}/api/owner/blacklist`, { headers: { cookie: xbox.sessionCookie } });
-  expect(xboxRead.status === 403, `a session outside the staff allowlists read the blacklist: ${xboxRead.status}`);
+  expect(xboxRead.status === 410, `the customer dashboard still served the blacklist: ${xboxRead.status}`);
 
   console.log("OAuth check passed: Discord and Xbox start, state validation, token exchange, profile fetch and session creation all succeeded.");
 } finally {

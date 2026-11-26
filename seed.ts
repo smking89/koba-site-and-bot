@@ -1,3 +1,4 @@
+import type { AdminAuditEntry, StaffNote } from "./admin.ts";
 // Seed data for a fresh install. Everything here is simulated admin data –
 // swap the read/write layer for a real Nitrado/GPortal RCON client when ready.
 
@@ -521,6 +522,9 @@ export function createSeed() {
     quotes: [] as QuoteRequest[],
     billingChanges: [] as BillingChange[],
     blacklist: { guilds: [] as BlacklistEntry[], users: [] as BlacklistEntry[] },
+    /** Staff dashboard (admin.koba.games): every staff action, newest first, and staff notes on accounts. */
+    adminAudit: [] as AdminAuditEntry[],
+    staffNotes: [] as StaffNote[],
     bot: { lastSeen: 0, tag: "" },
   };
 }
@@ -636,6 +640,8 @@ export type BlacklistEntry = {
   source?: "staff" | "stripe";
   /** Stripe dispute ids that added this entry, comma separated. */
   ref?: string;
+  /** A temporary block (set by a mod) stops applying after this time. */
+  expiresAt?: number;
 };
 
 export type PublicPageRecord = {

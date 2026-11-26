@@ -34,7 +34,8 @@ const checks = [
   { path: "/api/state", status: 401, json: (body) => body.ok === false },
   // 401 when BOT_API_SECRET is set, 503 when it is not; 404 means the route is missing.
   { path: "/api/internal/blacklist", status: [401, 503], json: (body) => body.ok === false },
-  { path: "/api/owner/blacklist", status: 401, json: (body) => body.ok === false },
+  { path: "/api/owner/blacklist", status: 410, json: (body) => body.ok === false && body.moved === true },
+  { path: "/api/admin/me", status: 404, json: (body) => body.ok === false },
   { path: "/server.html", status: 404 },
   { path: "/definitely-not-a-koba-route", status: 404 },
 ];

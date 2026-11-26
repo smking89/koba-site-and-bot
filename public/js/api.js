@@ -163,39 +163,6 @@ export function getPublicPageBySlug(slug) {
   return request(`/api/public-pages/${encodeURIComponent(slug)}`);
 }
 
-// ── email relay ───────────────────────────────────────────────────────────
-export function emailDeadLetters() {
-  return request("/api/email/dead-letters");
-}
-
-export function emailWebhookDeliveries() {
-  return request("/api/email/webhook-deliveries");
-}
-
-export function retryEmailDeadLetter(id) {
-  return request(`/api/email/dead-letters/${encodeURIComponent(id)}/retry`, { method: "POST", body: {} });
-}
-
-export function quoteLeads() {
-  return request("/api/owner/quotes");
-}
-
-export function setQuoteContacted(id, contacted) {
-  return request("/api/owner/quotes", { method: "POST", body: { id, contacted } });
-}
-
-export function getBlacklist() {
-  return request("/api/owner/blacklist");
-}
-
-export function setBlacklistEntry({ kind, id, blocked, reason }) {
-  return request("/api/owner/blacklist", { method: "POST", body: { kind, id, blocked, reason } });
-}
-
-export function deleteEmailDeadLetter(id) {
-  return request(`/api/email/dead-letters/${encodeURIComponent(id)}`, { method: "DELETE", body: {} });
-}
-
 // ── KOBAbot bridge (server-side secret) ────────────────────────────────────
 export function botStatus(guild) {
   return request(`/api/bot/status${guild ? `?guild=${encodeURIComponent(guild)}` : ""}`);

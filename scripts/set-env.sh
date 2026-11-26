@@ -109,6 +109,10 @@ printf '\nResend inbound email\n'
 printf 'Create a Webhooks endpoint for email.received at <APP_ORIGIN>/api/email/inbound first.\n'
 ask RESEND_WEBHOOK_SECRET "Resend webhook signing secret" "$ENV_FILE" secret '^whsec_[A-Za-z0-9+/=_-]{8,}$' "Copy the whsec_… signing secret from the webhook details"
 
+printf '\nDiscord sign-in (set both or neither; Discord developer portal > OAuth2)\n'
+ask DISCORD_CLIENT_ID "Discord application ID" "$ENV_FILE" plain '^[0-9]{17,20}$' "Use the numeric Application ID"
+ask DISCORD_CLIENT_SECRET "Discord client secret" "$ENV_FILE" secret '' ""
+
 printf '\nXbox sign-in (set both or neither)\n'
 ask XBOX_CLIENT_ID "Xbox client ID" "$ENV_FILE" plain '' ""
 ask XBOX_CLIENT_SECRET "Xbox client secret" "$ENV_FILE" secret '' ""
@@ -129,4 +133,4 @@ fi
 printf '\nNext:\n'
 printf '  npm run bot:health -- --env %s     # validates the token without printing it\n' "$BOT_ENV_FILE"
 printf '  systemctl --user restart koba-app.service\n'
-printf '  systemctl --user restart kobabot.service   # only where the bot runs\n'
+printf '  systemctl --user restart koba-bot.service  # only where the bot runs\n'

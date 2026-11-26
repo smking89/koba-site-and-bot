@@ -26,6 +26,7 @@ import { KIT_CATALOG, KIT_CATEGORIES } from "./catalog.ts";
 import { pageMarkup } from "./public/js/public-page-view.js";
 import { esc } from "./public/js/ui.js";
 import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./email-routing.mjs";
+import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -69,6 +70,9 @@ function loadDB(): DB {
       merged.quotes = Array.isArray(saved.quotes) ? saved.quotes : [];
       // The billing change log arrived later still; older files simply have none.
       merged.billingChanges = Array.isArray(saved.billingChanges) ? saved.billingChanges : [];
+      // The staff dashboard's audit log and notes arrived later still.
+      merged.adminAudit = Array.isArray((saved as any).adminAudit) ? (saved as any).adminAudit : [];
+      merged.staffNotes = Array.isArray((saved as any).staffNotes) ? (saved as any).staffNotes : [];
       // The bot blacklist arrived with the internal route. Older files have no
       // list, and a malformed entry must never block (or unblock) anyone.
       const uniqueBlacklist = (list: unknown): BlacklistEntry[] => {
@@ -86,6 +90,7 @@ function loadDB(): DB {
             by: String(entry?.by ?? "").slice(0, 80),
             ...(source ? { source } : {}),
             ...(ref ? { ref } : {}),
+            ...(Number(entry?.expiresAt) > 0 ? { expiresAt: Number(entry.expiresAt) } : {}),
           }];
         });
       };
@@ -582,97 +587,6 @@ function allowQuoteRequest(address: string) {
     }
   }
   return true;
-}
-
-// Quote leads are sales data, so the dashboard card is limited to staff. It
-// defaults to OWNER_EMAILS, the list that already grants the privileged role, and
-// LEADS_ADMIN_EMAILS can widen it (for example to a shared sales address).
-const LEADS_ADMIN_EMAILS = process.env.LEADS_ADMIN_EMAILS
-  ? String(process.env.LEADS_ADMIN_EMAILS)
-      .split(",")
-      .map((value) => value.trim().toLowerCase())
-      .filter(Boolean)
-  : OWNER_EMAILS;
-// A Discord-only sign-in has no email on the session, so staff can also be
-// named by Discord id. The account's own address is checked too, which keeps a
-// linked account in the allowlist even when the current session lacks it.
-const STAFF_DISCORD_IDS = (process.env.STAFF_DISCORD_IDS || "")
-  .split(",")
-  .map((value) => value.trim())
-  .filter((value) => value.length > 0 && value.length <= 32);
-// Role-based staff: the signed-in Discord user must hold one of these roles in
-// the staff guild. Reading that needs the bot token, because OAuth here only
-// asks for `identify email` and Discord will not list roles without it.
-const STAFF_ROLE_IDS = (process.env.STAFF_ROLE_IDS || "")
-  .split(",")
-  .map((value) => value.trim())
-  .filter(Boolean);
-const STAFF_GUILD_ID = String(process.env.STAFF_GUILD_ID || process.env.KOBABOT_GUILD_ID || "").trim();
-const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN || "";
-const DISCORD_API_BASE = String(process.env.DISCORD_API_BASE || "https://discord.com/api/v10").replace(/\/+$/, "");
-const STAFF_ROLE_TTL_MS = 5 * 60_000;
-const STAFF_ROLE_CACHE_MAX = 500;
-/** discordId -> roles in the staff guild, so a dashboard load is not a Discord call. */
-const staffRoleCache = new Map<string, { roles: string[]; at: number }>();
-/** A Discord outage must not turn every staff page load into another failed call. */
-const staffRoleFails = new Map<string, number>();
-
-/** Roles the caller holds in the staff guild; null when Discord could not be asked. */
-async function staffRoles(discordId: string): Promise<string[] | null> {
-  if (!STAFF_ROLE_IDS.length || !STAFF_GUILD_ID || !DISCORD_BOT_TOKEN) return null;
-  const key = `${STAFF_GUILD_ID}:${discordId}`;
-  const cached = staffRoleCache.get(key);
-  if (cached && Date.now() - cached.at < STAFF_ROLE_TTL_MS) return cached.roles;
-  const failedAt = staffRoleFails.get(key);
-  if (failedAt && Date.now() - failedAt < 30_000) return null;
-  const remember = (roles: string[]) => {
-    // Re-insert so the oldest entry is always the first key.
-    staffRoleCache.delete(key);
-    staffRoleCache.set(key, { roles, at: Date.now() });
-    while (staffRoleCache.size > STAFF_ROLE_CACHE_MAX) {
-      const oldest = staffRoleCache.keys().next().value;
-      if (oldest === undefined) break;
-      staffRoleCache.delete(oldest);
-    }
-    return roles;
-  };
-  try {
-    const res = await fetch(`${DISCORD_API_BASE}/guilds/${encodeURIComponent(STAFF_GUILD_ID)}/members/${encodeURIComponent(discordId)}`, {
-      headers: { authorization: `Bot ${DISCORD_BOT_TOKEN}` },
-      // A slow Discord must not hold a dashboard request open; fail back to
-      // the allowlists instead.
-      signal: AbortSignal.timeout(3000),
-    });
-    // 404 means "not in the staff guild", a real answer worth caching.
-    if (res.status === 404) return remember([]);
-    if (!res.ok) throw new Error(`Discord answered ${res.status}`);
-    const member: any = await res.json().catch(() => null);
-    staffRoleFails.delete(key);
-    return remember(Array.isArray(member?.roles) ? member.roles.map(String) : []);
-  } catch (err) {
-    // Fail back to the allowlists rather than locking staff out on a Discord
-    // blip, and back off for a moment instead of retrying on every request.
-    console.error("Discord staff role check failed:", err instanceof Error ? err.message : err);
-    staffRoleFails.delete(key);
-    staffRoleFails.set(key, Date.now());
-    while (staffRoleFails.size > STAFF_ROLE_CACHE_MAX) {
-      const oldest = staffRoleFails.keys().next().value;
-      if (oldest === undefined) break;
-      staffRoleFails.delete(oldest);
-    }
-    return null;
-  }
-}
-
-async function isStaff(session: any) {
-  if (!session) return false;
-  const email = String(session.email ?? accountForSession(session)?.email ?? "").trim().toLowerCase();
-  if (email && LEADS_ADMIN_EMAILS.includes(email)) return true;
-  const discordId = String(session.discordId ?? "");
-  if (!discordId) return false;
-  if (STAFF_DISCORD_IDS.includes(discordId)) return true;
-  const roles = await staffRoles(discordId);
-  return Boolean(roles?.some((role) => STAFF_ROLE_IDS.includes(role)));
 }
 
 const activeSubscription = (account: Account) =>
@@ -3348,6 +3262,20 @@ function applyStripeSubscription(account: Account, subscription: any, fallbackTi
 const DISPUTE_BLOCK_BY = "Stripe dispute";
 
 const blacklistFor = (kind: "guild" | "user") => (kind === "guild" ? db.blacklist.guilds : db.blacklist.users);
+/** A temporary block stops applying once it expires; the entry stays until the hourly clean-up. */
+const blockActive = (entry: BlacklistEntry) => !entry.expiresAt || entry.expiresAt > Date.now();
+function pruneExpiredBlocks() {
+  let removed = 0;
+  for (const list of [db.blacklist.guilds, db.blacklist.users]) {
+    for (let index = list.length - 1; index >= 0; index -= 1) {
+      if (blockActive(list[index])) continue;
+      list.splice(index, 1);
+      removed += 1;
+    }
+  }
+  if (removed) save();
+  return removed;
+}
 
 function blockDisputeTargets(account: Account, dispute: any) {
   const disputeId = String(dispute?.id ?? "").trim();
@@ -4179,6 +4107,10 @@ async function handleRequest(req: any, res: any) {
   }
   const path = url.pathname;
 
+  // admin.koba.games is the staff dashboard: its own sign-in and routes, and no customer route answers there.
+  if (isAdminHost(req)) return admin.handle(req, res, url);
+  if (path.startsWith("/api/admin/")) return json(res, 404, { ok: false, error: "Not found." });
+
   // Reject cross-site browser writes. Requests without an Origin header (the
   // bot heartbeat, curl, server-to-server) are unaffected.
   if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "") && path.startsWith("/api/") && req.headers.origin) {
@@ -4235,72 +4167,6 @@ async function handleRequest(req: any, res: any) {
       console.error("Resend inbound forward failed:", reason);
       return json(res, 502, { ok: false, error: "Inbound email could not be forwarded." });
     }
-  }
-
-  if (path === "/api/email/webhook-deliveries" && req.method === "GET") {
-    const session = sessionOf(req);
-    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
-    try {
-      return json(res, 200, { ok: true, ...(await resendWebhookLog()) });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : "Resend delivery log unavailable.";
-      return json(res, 502, { ok: false, error: reason });
-    }
-  }
-
-  if (path === "/api/email/dead-letters" && req.method === "GET") {
-    const session = sessionOf(req);
-    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
-    return json(res, 200, {
-      ok: true,
-      deadLetters: emailDeadLetterList(),
-      lastWebhookAt: db.emailLastWebhookAt ?? 0,
-      webhookConfigured: Boolean(RESEND_WEBHOOK_SECRET),
-    });
-  }
-
-  if (path === "/api/email/dead-letters/export" && req.method === "GET") {
-    const session = sessionOf(req);
-    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
-    const columns = ["received_at", "email_id", "alias", "target", "from", "to", "subject", "reason"];
-    const rows = [...(db.emailDeadLetters ?? [])]
-      .reverse()
-      .map((entry) => [csvDate(entry.at), entry.emailId, entry.alias, entry.target, entry.from, (entry.to ?? []).join("; "), entry.subject, entry.reason].map(csvCell).join(","));
-    res.writeHead(200, {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="koba-email-dead-letters.csv"',
-      "Cache-Control": "no-store",
-    });
-    return res.end(`${columns.join(",")}\r\n${rows.join("\r\n")}${rows.length ? "\r\n" : ""}`);
-  }
-
-  const deadLetterRetry = path.match(/^\/api\/email\/dead-letters\/([A-Za-z0-9-]+)\/retry$/);
-  if (deadLetterRetry && req.method === "POST") {
-    const session = sessionOf(req);
-    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
-    const entry = db.emailDeadLetters?.find((item) => item.id === deadLetterRetry[1]);
-    if (!entry) return json(res, 404, { ok: false, error: "Dead letter not found." });
-    const retryTo = entry.alias
-      ? entry.alias.split(",").map((value) => value.trim()).filter(Boolean)
-      : entry.to;
-    try {
-      const result = await forwardInboundEmail({ data: { email_id: entry.emailId, from: entry.from, to: retryTo, subject: entry.subject } }, { skipSenderLimit: true });
-      return json(res, 200, { ok: true, ...result });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : "Dead letter retry failed.";
-      return json(res, 502, { ok: false, error: reason });
-    }
-  }
-
-  const deadLetterDelete = path.match(/^\/api\/email\/dead-letters\/([A-Za-z0-9-]+)$/);
-  if (deadLetterDelete && req.method === "DELETE") {
-    const session = sessionOf(req);
-    if (!session || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
-    const before = db.emailDeadLetters?.length ?? 0;
-    db.emailDeadLetters = (db.emailDeadLetters ?? []).filter((entry) => entry.id !== deadLetterDelete[1]);
-    if (db.emailDeadLetters.length === before) return json(res, 404, { ok: false, error: "Dead letter not found." });
-    save();
-    return json(res, 200, { ok: true });
   }
 
   if (path === "/api/stripe/webhook" && req.method === "POST") {
@@ -4675,18 +4541,9 @@ async function handleRequest(req: any, res: any) {
 
   // Bulk quote leads for the staff dashboard card. The address allowlist keeps
   // customer accounts from reading other people's contact details.
-  if (path === "/api/owner/quotes" && (req.method === "GET" || req.method === "POST")) {
-    const session = sessionOf(req);
-    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (!(await isStaff(session))) return json(res, 403, { ok: false, error: "Quote leads are restricted to KOBA staff." });
-    if (req.method === "GET") return json(res, 200, { ok: true, quotes: db.quotes.slice(0, 100), total: db.quotes.length });
-    const body = await readBody(req);
-    const id = String(body.id ?? "").trim();
-    const lead = db.quotes.find((entry) => entry.id === id);
-    if (!lead) return json(res, 404, { ok: false, error: "That lead is no longer stored." });
-    lead.contacted = Boolean(body.contacted);
-    save();
-    return json(res, 200, { ok: true, id: lead.id, contacted: lead.contacted });
+  // Quote leads, the blacklist and undelivered email live on the staff dashboard (admin.ts) now.
+  if (path === "/api/owner/quotes" || path === "/api/owner/blacklist" || path === "/api/email/webhook-deliveries" || path.startsWith("/api/email/dead-letters")) {
+    return json(res, 410, { ok: false, error: "Staff tools moved to the staff dashboard at admin.koba.games.", moved: true });
   }
 
   if (path === "/api/plan" && req.method === "GET") {
@@ -5212,47 +5069,6 @@ async function handleRequest(req: any, res: any) {
   // Staff block a Discord server or user here; KOBAbot polls the internal route
   // below and leaves/refuses anything on the list. Same address allowlist as the
   // quote leads, because both expose moderation decisions.
-  if (path === "/api/owner/blacklist" && (req.method === "GET" || req.method === "POST")) {
-    const session = sessionOf(req);
-    if (!session) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (!(await isStaff(session))) return json(res, 403, { ok: false, error: "The blacklist is restricted to KOBA staff." });
-    if (req.method === "POST") {
-      const body = await readBody(req);
-      const kind = body.kind === "guild" || body.kind === "user" ? body.kind : null;
-      if (!kind) return json(res, 400, { ok: false, error: "Choose whether to block a server or a user." });
-      const id = String(body.id ?? "").trim();
-      if (!SNOWFLAKE.test(id)) return json(res, 400, { ok: false, error: "Enter a Discord server or user ID." });
-      const list = kind === "guild" ? db.blacklist.guilds : db.blacklist.users;
-      const index = list.findIndex((entry) => entry.id === id);
-      if (body.blocked === false) {
-        if (index >= 0) list.splice(index, 1);
-        // Staff overruling a chargeback unblocks the account, so the plan hold
-        // must lift with it; otherwise the bot would be back while KOBAbot
-        // still saw Basic.
-        if (kind === "user") {
-          const account = db.accounts.find((entry) => entry.discordId === id);
-          if (account && planRevoked(account)) account.chargebackDisputes = [];
-        }
-        save();
-      } else if (index < 0) {
-        if (list.length >= BLACKLIST_MAX) return json(res, 409, { ok: false, error: "The blacklist is full. Remove an entry first." });
-        list.unshift({ id, reason: String(body.reason ?? "").trim().slice(0, 200), at: Date.now(), by: session.email ?? session.name, source: "staff" });
-        save();
-      } else if (list[index].source !== "staff") {
-        // A staff decision outranks a chargeback: winning the dispute later must
-        // not quietly undo a block someone placed by hand.
-        const entry = list[index];
-        const reason = String(body.reason ?? "").trim().slice(0, 200);
-        if (reason) entry.reason = reason;
-        entry.source = "staff";
-        entry.by = session.email ?? session.name;
-        entry.at = Date.now();
-        save();
-      }
-    }
-    return json(res, 200, { ok: true, ...db.blacklist });
-  }
-
   // KOBAbot polls this every three minutes with BOT_API_SECRET. Only IDs are
   // listed: reasons and staff emails stay on the dashboard.
   if (path === "/api/internal/blacklist" && req.method === "GET") {
@@ -5260,8 +5076,8 @@ async function handleRequest(req: any, res: any) {
     if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
     return json(res, 200, {
       ok: true,
-      guilds: db.blacklist.guilds.map((entry) => entry.id),
-      users: db.blacklist.users.map((entry) => entry.id),
+      guilds: db.blacklist.guilds.filter(blockActive).map((entry) => entry.id),
+      users: db.blacklist.users.filter(blockActive).map((entry) => entry.id),
     });
   }
 
@@ -5788,6 +5604,31 @@ async function handleRequest(req: any, res: any) {
   }
   return serveFile(res, join(PUBLIC, "index.html"));
 }
+
+const admin = createAdmin(adminConfigFromEnv(process.env, join(ROOT, "admin-ui")), {
+  db: () => db,
+  save,
+  json,
+  readBody,
+  parseCookies,
+  callBridge,
+  emailDeadLetterList,
+  forwardInboundEmail,
+  resendWebhookLog,
+  csvCell,
+  csvDate,
+  status: () => ({
+    uptimeSec: Math.round(process.uptime()),
+    stripe: Boolean(STRIPE_SECRET_KEY),
+    stripeWebhook: Boolean(STRIPE_WEBHOOK_SECRET),
+    resend: Boolean(RESEND_API_KEY),
+    emailWebhook: Boolean(RESEND_WEBHOOK_SECRET),
+    bridge: Boolean(BRIDGE_SECRET),
+    discordSignIn: providerReady("discord"),
+    xboxSignIn: providerReady("xbox"),
+  }),
+});
+setInterval(() => pruneExpiredBlocks(), 60 * 60_000).unref?.();
 
 const server = createServer((req, res) => {
   handleRequest(req, res).catch((err) => {

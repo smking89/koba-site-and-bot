@@ -1,4 +1,5 @@
 // Run: DATABASE_PATH=$(mktemp -d)/t.db node --experimental-sqlite scripts/bridge.test.mjs
+import './test-isolated-db.mjs';
 import assert from 'node:assert/strict';
 import { initDatabase } from '../src/db/index.js';
 import { ensureGuild } from '../src/db/repositories/guilds.js';
@@ -321,6 +322,10 @@ guild.members = savedMembers;
 for (const command of ['teleport "a" "b"; quit', 'teleport "a"\nquit', 'quit']) {
   r = await call('POST', '/v1/guilds/111/console', { command }); assert.equal(r.status, 400, command); assert.match(r.json.error, /cannot contain|not allowed/);
 }
+// the access route lists a member's role IDs (the staff dashboard reads levels from them), never the @everyone role
+members.get('333333333333333333').roles.cache.keys = () => ['111', '600000000000000003'].values();
+r = await call('GET', '/v1/guilds/111/access/333333333333333333'); assert.equal(r.status, 200); assert.deepEqual(r.json.roles, ['600000000000000003']); assert.equal(r.json.member, true);
+r = await call('GET', '/v1/guilds/111/access/555555555555555555'); assert.equal(r.status, 200); assert.equal(r.json.member, false); assert.deepEqual(r.json.roles, []);
 // a seat change trusts only the actor in the body: a query string cannot choose whose seats move
 r = await call('POST', '/v1/guilds/111/plan/attach?actor=222222222222222222', {}); assert.equal(r.status, 400); assert.match(r.json.error, /Link Discord/);
 stop(); console.log('bridge: all passed'); process.exit(0);

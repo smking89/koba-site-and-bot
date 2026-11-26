@@ -2,7 +2,7 @@
 /**
  * Blacklist check. Starts a throwaway dashboard and a fake Stripe API, then
  * verifies three things KOBAbot depends on:
- *   - staff can block and unblock a Discord server or user;
+ *   - staff can block and unblock a Discord server or user on the staff dashboard (admin.ts);
  *   - the BOT_API_SECRET route lists only ids and rejects everyone else;
  *   - a chargeback blocks the payer's Discord account and connected servers,
  *     and a won dispute lifts only what that dispute added.
@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { adminCall, adminSignIn, startFakeDiscord } from "./admin-test-helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const STAFF = "staff@example.com";
@@ -28,6 +29,10 @@ const USER = "222222222222222222";
 const GUILD = "1284221931473768450";
 const STAFF_GUILD = "777777777777777777";
 const DISPUTE = "dp_chargeback_test";
+// The staff member signs in to admin.koba.games with Discord; this ID is a bootstrap superadmin.
+const STAFF_DISCORD = "333333333333333333";
+const STAFF_NAME = "Staff Tester";
+const discord = await startFakeDiscord();
 const temp = mkdtempSync(join(tmpdir(), "koba-blacklist-"));
 const appPort = 9200 + Math.floor(Math.random() * 60);
 const appBase = `http://127.0.0.1:${appPort}`;
@@ -127,8 +132,17 @@ const login = async (email) => {
   return res.cookie;
 };
 
+const staffSignIn = async () => {
+  const result = await adminSignIn(appPort, discord, { id: STAFF_DISCORD, name: STAFF_NAME });
+  if (!result.ok) throw new Error(`staff sign-in failed: ${result.error}`);
+  return result.cookie;
+};
+const block = async (cookie, body) => {
+  const res = await adminCall(appPort, "/api/admin/blacklist", { method: "POST", cookie, body: { reason: "staff check", ...body } });
+  return { status: res.status, data: res.data };
+};
 const blacklist = async (cookie) => {
-  const res = await call("/api/owner/blacklist", { cookie });
+  const res = await adminCall(appPort, "/api/admin/blacklist", { cookie });
   if (res.status !== 200) throw new Error(`blacklist read failed: ${res.status} ${JSON.stringify(res.data)}`);
   return res.data;
 };
@@ -155,6 +169,8 @@ const appEnv = (stripePort) => ({
   STRIPE_SECRET_KEY: "sk_test_blacklist",
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
   STRIPE_API_BASE: `http://127.0.0.1:${stripePort}/v1`,
+  ...discord.env,
+  ADMIN_SUPERADMIN_IDS: STAFF_DISCORD,
 });
 
 const stripe = createServer(async (req, res) => {
@@ -174,7 +190,7 @@ try {
   await new Promise((resolve) => stripe.listen(0, "127.0.0.1", resolve));
   const stripePort = stripe.address().port;
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs"]) {
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts"]) {
     cpSync(join(ROOT, file), join(temp, file));
   }
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
@@ -212,23 +228,22 @@ try {
   });
   check("checkout webhook records the Stripe customer", checkout.status === 200 && checkout.data.ok, JSON.stringify(checkout.data));
 
-  const empty = await blacklist(session);
+  let admin = await staffSignIn();
+  const empty = await blacklist(admin);
   check("blacklist starts empty", Array.isArray(empty.guilds) && Array.isArray(empty.users) && !empty.guilds.length && !empty.users.length, JSON.stringify(empty));
 
-  const blocked = await call("/api/owner/blacklist", {
-    method: "POST",
-    cookie: session,
-    body: { kind: "guild", id: GUILD, reason: "Raiding the feed" },
-  });
+  const blocked = await block(admin, { kind: "guild", id: GUILD, reason: "Raiding the feed" });
   check("staff blocks a server", blocked.status === 200 && blocked.data.guilds?.length === 1 && blocked.data.guilds[0].id === GUILD, JSON.stringify(blocked.data));
-  check("entry keeps reason, author and staff source", blocked.data.guilds?.[0]?.reason === "Raiding the feed" && blocked.data.guilds[0]?.by === STAFF && blocked.data.guilds[0]?.source === "staff", JSON.stringify(blocked.data.guilds?.[0]));
+  check("entry keeps reason, author and staff source", blocked.data.guilds?.[0]?.reason === "Raiding the feed" && blocked.data.guilds[0]?.by === STAFF_NAME && blocked.data.guilds[0]?.source === "staff", JSON.stringify(blocked.data.guilds?.[0]));
 
-  const again = await call("/api/owner/blacklist", { method: "POST", cookie: session, body: { kind: "guild", id: GUILD } });
+  const again = await block(admin, { kind: "guild", id: GUILD });
   check("blocking twice does not duplicate", again.data.guilds?.length === 1, `len=${again.data.guilds?.length}`);
 
-  const badId = await call("/api/owner/blacklist", { method: "POST", cookie: session, body: { kind: "guild", id: "not-an-id" } });
+  const badId = await block(admin, { kind: "guild", id: "not-an-id" });
   check("a non-Discord id is rejected", badId.status === 400, `${badId.status}`);
-  const badKind = await call("/api/owner/blacklist", { method: "POST", cookie: session, body: { kind: "channel", id: GUILD } });
+  const badKind = await block(admin, { kind: "channel", id: GUILD });
+  const noReason = await block(admin, { kind: "guild", id: GUILD, reason: "" });
+  check("a block without a reason is rejected", noReason.status === 400, `${noReason.status}`);
   check("an unknown kind is rejected", badKind.status === 400, `${badKind.status}`);
 
   const botRead = await call("/api/internal/blacklist", { auth: BOT_SECRET });
@@ -239,7 +254,7 @@ try {
   const noSecret = await call("/api/internal/blacklist");
   check("a missing bot secret is 401", noSecret.status === 401, `${noSecret.status}`);
 
-  const cleared = await call("/api/owner/blacklist", { method: "POST", cookie: session, body: { kind: "guild", id: GUILD, blocked: false } });
+  const cleared = await block(admin, { kind: "guild", id: GUILD, blocked: false });
   check("unblocking clears the manual block", cleared.status === 200 && cleared.data.guilds?.length === 0, JSON.stringify(cleared.data.guilds));
 
   const outsider = await call("/api/auth/register", {
@@ -247,10 +262,12 @@ try {
     body: { email: OUTSIDER, password: PASSWORD, accountType: "business", timezone: "UTC" },
   });
   check("a second account registers", outsider.status === 200, `${outsider.status}`);
-  const outsiderRead = await call("/api/owner/blacklist", { cookie: outsider.cookie });
-  check("a non-staff account cannot read the blacklist", outsiderRead.status === 403, `${outsiderRead.status}`);
-  const outsiderWrite = await call("/api/owner/blacklist", { method: "POST", cookie: outsider.cookie, body: { kind: "guild", id: GUILD } });
-  check("a non-staff account cannot block", outsiderWrite.status === 403, `${outsiderWrite.status}`);
+  const oldRead = await call("/api/owner/blacklist", { cookie: session });
+  check("the customer dashboard no longer serves the blacklist", oldRead.status === 410, `${oldRead.status}`);
+  const customerOnAdmin = await adminCall(appPort, "/api/admin/blacklist", { cookie: outsider.cookie });
+  check("a customer session does not open the staff dashboard", customerOnAdmin.status === 401, `${customerOnAdmin.status}`);
+  const stranger = await adminSignIn(appPort, discord, { id: "444444444444444444" });
+  check("a Discord user without a staff role cannot sign in", !stranger.ok && /staff role/i.test(stranger.error), stranger.error);
 
   // The Discord id only arrives through sign-in, so it is added to the saved
   // account the same way a real session would leave it.
@@ -262,11 +279,12 @@ try {
   writeFileSync(dbFile, JSON.stringify(saved, null, 2));
   app = await boot(appEnv(stripePort));
   const staffSession = await login(STAFF);
+  admin = await staffSignIn();
 
   const created = await deliver(disputeEvent("charge.dispute.created"));
   check("chargeback webhook is accepted", created.status === 200 && created.data.ok, `${created.status} ${JSON.stringify(created.data)}`);
   check("the dispute finds the customer through its charge", chargeLookups > 0, `lookups=${chargeLookups}`);
-  const afterDispute = await blacklist(staffSession);
+  const afterDispute = await blacklist(admin);
   check("chargeback blocks the payer's server", afterDispute.guilds?.some((entry) => entry.id === GUILD), JSON.stringify(afterDispute.guilds));
   check("chargeback blocks the payer's account", afterDispute.users?.some((entry) => entry.id === USER), JSON.stringify(afterDispute.users));
   const disputeEntry = afterDispute.guilds?.find((entry) => entry.id === GUILD);
@@ -284,25 +302,21 @@ try {
   check("the chargeback is in the billing log", blockedLine?.op === "dispute" && blockedLine?.status === "blocked" && blockedLine?.amountDue === 1799 && blockedLine?.currency === "usd", JSON.stringify(blockedLine));
 
   await deliver(disputeEvent("charge.dispute.created"));
-  const replay = await blacklist(staffSession);
+  const replay = await blacklist(admin);
   check("a replayed dispute does not duplicate", replay.guilds?.length === 1 && replay.users?.length === 1, `${replay.guilds?.length}/${replay.users?.length}`);
   const replayedChanges = await call("/api/plan/changes", { cookie: staffSession });
   const blockedLines = replayedChanges.data.changes?.filter((entry) => entry.sourceId === `dispute:${DISPUTE}:blocked`) ?? [];
   check("a replayed dispute logs once", blockedLines.length === 1, `lines=${blockedLines.length}`);
 
   await deliver(disputeEvent("charge.dispute.closed", "lost"));
-  const lost = await blacklist(staffSession);
+  const lost = await blacklist(admin);
   check("a lost dispute stays blocked", lost.guilds?.length === 1 && lost.users?.length === 1, `${lost.guilds?.length}/${lost.users?.length}`);
 
-  const staffBlock = await call("/api/owner/blacklist", {
-    method: "POST",
-    cookie: staffSession,
-    body: { kind: "guild", id: STAFF_GUILD, reason: "Staff decision" },
-  });
+  const staffBlock = await block(admin, { kind: "guild", id: STAFF_GUILD, reason: "Staff decision" });
   check("staff blocks a second server", staffBlock.status === 200 && staffBlock.data.guilds?.some((entry) => entry.id === STAFF_GUILD && entry.source === "staff"));
 
   await deliver(disputeEvent("charge.dispute.closed", "won"));
-  const won = await blacklist(staffSession);
+  const won = await blacklist(admin);
   check("a won dispute lifts the chargeback block", !won.guilds?.some((entry) => entry.id === GUILD) && !won.users?.some((entry) => entry.id === USER), JSON.stringify(won));
   check("a won dispute leaves the staff block alone", won.guilds?.some((entry) => entry.id === STAFF_GUILD && entry.source === "staff"), JSON.stringify(won.guilds));
   const planAfterWon = await call(guildPlanPath, { auth: BOT_SECRET });
@@ -316,13 +330,9 @@ try {
 
   // A staff block placed on top of a chargeback must outlive the won dispute.
   await deliver(disputeEvent("charge.dispute.created"));
-  const takenOver = await call("/api/owner/blacklist", {
-    method: "POST",
-    cookie: staffSession,
-    body: { kind: "guild", id: GUILD, reason: "Also banned by staff" },
-  });
+  const takenOver = await block(admin, { kind: "guild", id: GUILD, reason: "Also banned by staff" });
   const adopted = takenOver.data.guilds?.find((entry) => entry.id === GUILD);
-  check("staff can take over a chargeback block", adopted?.source === "staff" && adopted?.by === STAFF && adopted?.reason === "Also banned by staff", JSON.stringify(adopted));
+  check("staff can take over a chargeback block", adopted?.source === "staff" && adopted?.by === STAFF_NAME && adopted?.reason === "Also banned by staff", JSON.stringify(adopted));
   const revokedAgain = await call(guildPlanPath, { auth: BOT_SECRET });
   check("a second dispute revokes the plan again", revokedAgain.data.revoked === true && revokedAgain.data.plan === "basic", JSON.stringify(revokedAgain.data));
 
@@ -346,7 +356,7 @@ try {
   const planAfterRepay = await call(guildPlanPath, { auth: BOT_SECRET });
   check("paying again restores the plan", planAfterRepay.data.revoked === false && planAfterRepay.data.plan === "pro", JSON.stringify(planAfterRepay.data));
   await deliver(disputeEvent("charge.dispute.closed", "won"));
-  const afterWonAdopted = await blacklist(staffSession);
+  const afterWonAdopted = await blacklist(admin);
   check("a won dispute leaves the adopted staff block in place", afterWonAdopted.guilds?.some((entry) => entry.id === GUILD && entry.source === "staff"), JSON.stringify(afterWonAdopted.guilds));
 
   // A staff unblock has to outrank the automation in both places: the list and
@@ -354,14 +364,14 @@ try {
   await deliver(disputeEvent("charge.dispute.created", "needs_response", "dp_chargeback_staff_override"));
   const revokedForOverride = await call(guildPlanPath, { auth: BOT_SECRET });
   check("a third dispute revokes the plan", revokedForOverride.data.revoked === true, JSON.stringify(revokedForOverride.data));
-  await call("/api/owner/blacklist", { method: "POST", cookie: staffSession, body: { kind: "user", id: USER, blocked: false } });
+  await block(admin, { kind: "user", id: USER, blocked: false });
   const afterStaffOverride = await call(guildPlanPath, { auth: BOT_SECRET });
   check("a staff unblock lifts the plan hold", afterStaffOverride.data.revoked === false && afterStaffOverride.data.plan === "pro", JSON.stringify(afterStaffOverride.data));
 
   // A bank inquiry (warning_*) is not a chargeback: no money moved, so nothing
   // is blocked, revoked or logged as one.
   await deliver(disputeEvent("charge.dispute.created", "warning_needs_response", "dp_warning_inquiry"));
-  const afterWarning = await blacklist(staffSession);
+  const afterWarning = await blacklist(admin);
   check("a warning inquiry does not block", !afterWarning.users?.some((entry) => entry.id === USER), JSON.stringify(afterWarning.users));
   const planAfterWarning = await call(guildPlanPath, { auth: BOT_SECRET });
   check("a warning inquiry does not revoke the plan", planAfterWarning.data.revoked === false, JSON.stringify(planAfterWarning.data));
@@ -369,9 +379,9 @@ try {
   check("a warning inquiry is not logged as a chargeback", warningLines.length === 0, `lines=${warningLines.length}`);
 
   for (const id of [GUILD, STAFF_GUILD]) {
-    await call("/api/owner/blacklist", { method: "POST", cookie: staffSession, body: { kind: "guild", id, blocked: false } });
+    await block(admin, { kind: "guild", id, blocked: false });
   }
-  const unblocked = await blacklist(staffSession);
+  const unblocked = await blacklist(admin);
   check("staff unblocks by hand", unblocked.guilds?.length === 0 && unblocked.users?.length === 0, JSON.stringify(unblocked));
 
   // A database written before the blacklist existed must still boot.
@@ -380,8 +390,8 @@ try {
   delete legacy.blacklist;
   writeFileSync(dbFile, JSON.stringify(legacy, null, 2));
   app = await boot(appEnv(stripePort));
-  const legacySession = await login(STAFF);
-  const migrated = await blacklist(legacySession);
+  admin = await staffSignIn();
+  const migrated = await blacklist(admin);
   check("an older database loads with an empty blacklist", Array.isArray(migrated.guilds) && Array.isArray(migrated.users) && !migrated.guilds.length && !migrated.users.length, JSON.stringify(migrated));
 } catch (error) {
   console.error(`\nblacklist check failed: ${error?.message ?? error}`);
@@ -389,6 +399,7 @@ try {
 } finally {
   for (const child of children) await stop(child);
   await new Promise((resolve) => stripe.close(resolve));
+  await discord.close();
   rmSync(temp, { recursive: true, force: true });
 }
 

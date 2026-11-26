@@ -24,8 +24,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { adminCall, adminSignIn, startFakeDiscord } from "./admin-test-helpers.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+// Undelivered email is handled on the staff dashboard; an admin signs in there with Discord.
+const discord = await startFakeDiscord();
+const STAFF_DISCORD = "333333333333333333";
 const temp = mkdtempSync(join(tmpdir(), "koba-email-relay-"));
 const secret = `whsec_${Buffer.from("koba-relay-test-secret").toString("base64")}`;
 const sent = [];
@@ -84,6 +88,8 @@ const startApp = async () => {
       KOBA_EMAIL_ALERT_COOLDOWN_SECONDS: "900",
       OWNER_EMAILS: "owner@example.com",
       APP_ORIGIN: appBase,
+      ...discord.env,
+      ADMIN_SUPERADMIN_IDS: STAFF_DISCORD,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -183,7 +189,7 @@ const run = async () => {
   });
   await new Promise((resolve) => api.listen(apiPort, "127.0.0.1", resolve));
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs"]) {
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts"]) {
     cpSync(join(ROOT, file), join(temp, file));
   }
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
@@ -266,46 +272,40 @@ const run = async () => {
     const afterBulk = JSON.parse(readFileSync(join(temp, "data", "db.json"), "utf8"));
     expect(afterBulk.emailDeadLetters?.find((entry) => entry.emailId === "email-relay-bulk")?.reason.includes("Too many recipient aliases"), "the fan-out is recorded as a dead letter");
 
-    const denied = await fetch(`${appBase}/api/email/dead-letters`);
-    expect(denied.status === 403, "dead-letter API rejects signed-out reads");
-    const exportDenied = await fetch(`${appBase}/api/email/dead-letters/export`);
-    expect(exportDenied.status === 403, "dead-letter export rejects signed-out reads");
-    const retryDenied = await fetch(`${appBase}/api/email/dead-letters/not-a-real-id/retry`, { method: "POST" });
-    expect(retryDenied.status === 403, "dead-letter retry rejects signed-out writes");
+    const moved = await fetch(`${appBase}/api/email/dead-letters`);
+    expect(moved.status === 410, "the customer dashboard no longer serves undelivered email");
+    const signedOut = await adminCall(appPort, "/api/admin/email/undelivered");
+    expect(signedOut.status === 401, "the staff email view rejects signed-out reads");
+    const staff = await adminSignIn(appPort, discord, { id: STAFF_DISCORD, name: "Relay Staff" });
+    expect(staff.ok, `staff can sign in to the staff dashboard (${staff.error ?? "ok"})`);
+    const cookie = staff.cookie;
+    const staffRead = await adminCall(appPort, "/api/admin/email/undelivered", { cookie });
+    const staffBody = staffRead.data;
+    expect(staffRead.status === 200 && staffBody.deadLetters?.length === 2, "staff can read undelivered email");
+    expect(staffBody.deadLetters?.some((entry) => entry.emailId === "email-relay-4" && entry.alias === "creator@koba.games"), "the dead letter retains the rate-limited alias");
+    expect(staffBody.lastWebhookAt > 0, "staff see when the last inbound email arrived");
+    const deliveryLog = await adminCall(appPort, "/api/admin/email/deliveries", { cookie });
+    expect(deliveryLog.status === 200 && deliveryLog.data.failed === 1 && deliveryLog.data.events?.length === 2, "staff see Resend delivery failures");
 
-    const registration = await fetch(`${appBase}/api/auth/register`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ email: "owner@example.com", password: "relay-test-password" }),
-    });
-    expect(registration.status === 200, "an owner account can sign in for the dead-letter view");
-    const cookie = String(registration.headers.get("set-cookie") ?? "").split(";")[0];
-    const ownerRead = await fetch(`${appBase}/api/email/dead-letters`, { headers: { cookie } });
-    const ownerBody = await ownerRead.json();
-    expect(ownerRead.status === 200 && ownerBody.deadLetters?.length === 2, "the owner can read dead letters");
-    expect(ownerBody.deadLetters?.some((entry) => entry.emailId === "email-relay-4" && entry.alias === "creator@koba.games"), "the dead letter retains the rate-limited alias");
-    expect(ownerBody.lastWebhookAt > 0 && ownerBody.webhookConfigured === true, "the owner sees webhook health");
-    const deliveryLog = await fetch(`${appBase}/api/email/webhook-deliveries`, { headers: { cookie } });
-    const deliveryBody = await deliveryLog.json();
-    expect(deliveryLog.status === 200 && deliveryBody.failed === 1 && deliveryBody.events?.length === 2, "the owner sees Resend delivery failures");
-
-    const exported = await fetch(`${appBase}/api/email/dead-letters/export`, { headers: { cookie } });
-    const csv = await exported.text();
-    expect(exported.status === 200 && exported.headers.get("content-type")?.includes("text/csv"), "the owner can export dead letters as CSV");
+    const exported = await adminCall(appPort, "/api/admin/email/undelivered.csv", { cookie });
+    const csv = String(exported.data);
+    expect(exported.status === 200 && String(exported.headers["content-type"]).includes("text/csv"), "staff can export undelivered email as CSV");
     expect(csv.includes("email-relay-bulk") && csv.includes("Too many recipient aliases"), "the export contains the stored failures");
 
-    const bulkId = ownerBody.deadLetters.find((entry) => entry.emailId === "email-relay-bulk")?.id;
-    const deleted = await fetch(`${appBase}/api/email/dead-letters/${encodeURIComponent(bulkId)}`, { method: "DELETE", headers: { cookie } });
-    expect(deleted.status === 200, "the owner can delete a dead letter");
+    const bulkId = staffBody.deadLetters.find((entry) => entry.emailId === "email-relay-bulk")?.id;
+    const noReason = await adminCall(appPort, `/api/admin/email/undelivered/${encodeURIComponent(bulkId)}`, { method: "DELETE", cookie, body: {} });
+    expect(noReason.status === 400 && /reason/i.test(noReason.data?.error ?? ""), "deleting needs a reason");
+    const deleted = await adminCall(appPort, `/api/admin/email/undelivered/${encodeURIComponent(bulkId)}`, { method: "DELETE", cookie, body: { reason: "spam fan-out" } });
+    expect(deleted.status === 200, "staff can delete undelivered email");
 
-    const rateLimitId = ownerBody.deadLetters.find((entry) => entry.emailId === "email-relay-4")?.id;
-    const retriedOwner = await fetch(`${appBase}/api/email/dead-letters/${encodeURIComponent(rateLimitId)}/retry`, { method: "POST", headers: { cookie } });
-    const retriedBody = await retriedOwner.json();
-    expect(retriedOwner.status === 200 && retriedBody.forwarded === 1, "the owner can retry a dead letter");
-    expect(sent.length === 9, "the retried dead letter is sent once");
-    const afterActions = await fetch(`${appBase}/api/email/dead-letters`, { headers: { cookie } });
-    const afterActionsBody = await afterActions.json();
-    expect(afterActionsBody.deadLetters?.length === 0, "delete and successful retry clear the dead-letter view");
+    const rateLimitId = staffBody.deadLetters.find((entry) => entry.emailId === "email-relay-4")?.id;
+    const staffRetry = await adminCall(appPort, `/api/admin/email/undelivered/${encodeURIComponent(rateLimitId)}/retry`, { method: "POST", cookie, body: { reason: "sender is legitimate" } });
+    expect(staffRetry.status === 200 && staffRetry.data.forwarded === 1, "staff can retry undelivered email");
+    expect(sent.length === 9, "the retried email is sent once");
+    const afterActions = await adminCall(appPort, "/api/admin/email/undelivered", { cookie });
+    expect(afterActions.data.deadLetters?.length === 0, "delete and successful retry clear the list");
+    const audit = await adminCall(appPort, "/api/admin/audit?q=undelivered", { cookie });
+    expect(audit.data.entries?.some((entry) => entry.action === "deleted undelivered email" && entry.reason === "spam fan-out"), "the delete is in the audit log with its reason");
 
     await new Promise((resolve) => setTimeout(resolve, 250));
     await stopApp();
@@ -333,6 +333,7 @@ const run = async () => {
   } finally {
     await stopApp();
     await new Promise((resolve) => api.close(resolve));
+    await discord.close();
   }
 };
 

@@ -32,6 +32,7 @@
     "plan:check": "node scripts/check-plan-copy.mjs",
     "billing:check": "node scripts/check-stripe-checkout.mjs",
     "blacklist:check": "node scripts/check-blacklist.mjs",
+    "admin:check": "node scripts/check-admin.mjs",
     "oauth:check": "node scripts/check-oauth.mjs",
     "killfeed:check": "node scripts/check-killfeed-save.mjs",
     "identity:check": "node scripts/check-multi-console.mjs",

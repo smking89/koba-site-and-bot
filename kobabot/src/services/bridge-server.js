@@ -259,7 +259,9 @@ async function route({ method, parts, body, query }) {
   if (area === 'access' && method === 'GET' && /^\d{17,20}$/.test(String(itemId ?? ''))) {
     const member = await guild.members.fetch(String(itemId)).catch(() => null);
     const owner = guild.ownerId === String(itemId);
-    return { member: Boolean(member), owner, canManage: owner || Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild)) };
+    // Role IDs let the site's staff dashboard work out a staff level without its own copy of the bot token.
+    const roles = member ? [...(member.roles?.cache?.keys?.() ?? [])].filter((id) => id !== guild.id) : [];
+    return { member: Boolean(member), owner, canManage: owner || Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild)), roles };
   }
 
   if (area === 'console' && method === 'POST') {
