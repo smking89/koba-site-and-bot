@@ -100,6 +100,7 @@ const NAV = [
   { id: "safety", label: "Safety", show: () => me.can.safety },
   { id: "quotes", label: "Quote leads", show: () => true },
   { id: "email", label: "Email", show: () => me.can.email },
+  { id: "skins", label: "Skins", show: () => me.can.skins },
   { id: "audit", label: "Audit log", show: () => me.can.audit },
 ];
 
@@ -418,6 +419,201 @@ async function viewAudit(query = "") {
   );
 }
 
+const GEN_LABEL = { both: "Both", new: "New-Gen", old: "Old-Gen" };
+const today = () => new Date().toISOString().slice(0, 10);
+
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return resolve(null);
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return reject(new Error("Use a PNG, JPEG, WebP or GIF picture."));
+    if (file.size > 2_000_000) return reject(new Error("Pictures must be under 2 MB."));
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("That picture could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Add or edit one skin. Resolves with the server's answer, or null when cancelled. */
+function skinDialog(skin, items) {
+  return new Promise((resolve) => {
+    const field = (label, input, hint) => h("div", { class: "field" }, h("label", { for: input.id }, label), input, hint ? h("span", { class: "soft" }, hint) : null);
+    const list = h("datalist", { id: "skin-items" }, items.map((item) => h("option", { value: item.shortname }, `${item.name} (${item.category})`)));
+    const name = h("input", { class: "input", id: "s-name", required: true, maxlength: 80, value: skin?.name ?? "" });
+    const item = h("input", { class: "input mono", id: "s-item", required: true, list: "skin-items", value: skin?.item ?? "", placeholder: "rifle.ak", autocomplete: "off" });
+    const skinId = h("input", { class: "input mono", id: "s-id", inputmode: "numeric", maxlength: 20, value: skin?.skinId ?? "" });
+    const generation = h("select", { class: "input", id: "s-gen" }, ["both", "new", "old"].map((g) => h("option", { value: g, selected: (skin?.generation ?? "both") === g ? true : null }, GEN_LABEL[g])));
+    const released = h("input", { class: "input", id: "s-rel", type: "date", value: skin?.releasedAt ?? "" });
+    const seen = h("input", { class: "input", id: "s-seen", type: "date", value: skin?.lastSeenAt ?? "" });
+    const tags = h("input", { class: "input", id: "s-tags", maxlength: 200, value: (skin?.tags ?? []).join(", "), placeholder: "halloween, bundle" });
+    const imageUrl = h("input", { class: "input", id: "s-img", value: skin?.ownImage ? skin.image : "", placeholder: "https://… or upload below" });
+    const upload = h("input", { class: "input", id: "s-file", type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" });
+    const hidden = h("input", { type: "checkbox", id: "s-hidden", checked: skin?.hidden ? true : null });
+    const error = h("div", { class: "notice bad", role: "alert", hidden: true });
+    const save = h("button", { class: "btn btn--primary", type: "submit" }, skin ? "Save skin" : "Add skin");
+    const form = h("form", { class: "stack" },
+      h("h2", {}, skin ? `Edit ${skin.name}` : "Add a skin"),
+      error, list,
+      field("Name", name),
+      field("Base item shortname", item, "The item this skin goes on, from the KOBA catalogue."),
+      h("div", { class: "row" }, field("Skin ID", skinId), field("Generation", generation)),
+      h("div", { class: "row" }, field("Released", released), field("Last in the shop", seen)),
+      field("Tags", tags, "Comma separated."),
+      field("Picture address", imageUrl),
+      field("Or upload a picture", upload, "Empty uses the base item's picture."),
+      h("label", { class: "soft", for: "s-hidden" }, hidden, " Hide from the public store"),
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Cancel"), save),
+    );
+    const dialog = h("dialog", {}, form);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      save.disabled = true;
+      try {
+        const imageData = await readImage(upload.files?.[0]);
+        const payload = { id: skin?.id, name: name.value, item: item.value.trim().toLowerCase(), skinId: skinId.value.trim(), generation: generation.value, releasedAt: released.value, lastSeenAt: seen.value, tags: tags.value, hidden: hidden.checked, image: imageUrl.value.trim(), ...(imageData ? { imageData } : {}) };
+        const result = await api("/api/admin/skins", { method: "POST", body: payload });
+        if (!result.ok) throw new Error(result.error);
+        dialog.close();
+        dialog.remove();
+        resolve(result);
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+        save.disabled = false;
+      }
+    });
+    dialog.addEventListener("close", () => {
+      if (dialog.isConnected) {
+        dialog.remove();
+        resolve(null);
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    name.focus();
+  });
+}
+
+function importDialog() {
+  return new Promise((resolve) => {
+    const text = h("textarea", { class: "input mono", id: "imp-text", rows: 10, placeholder: "name,item,skin_id,generation,release_date,last_seen_date,image,tags\nNeon Ak,rifle.ak,102428,new,2026-11-20,2026-11-26,https://…,neon" });
+    const file = h("input", { class: "input", id: "imp-file", type: "file", accept: ".csv,.json,text/csv,application/json" });
+    const error = h("div", { class: "notice bad", role: "alert", hidden: true });
+    file.addEventListener("change", async () => {
+      const chosen = file.files?.[0];
+      if (chosen) text.value = await chosen.text();
+    });
+    const go = h("button", { class: "btn btn--primary", type: "submit" }, "Import");
+    const form = h("form", { class: "stack" },
+      h("h2", {}, "Import skins"),
+      h("p", { class: "muted" }, "CSV with a header row, or a JSON list. Rows with a known skin ID (or the same name and item) update that skin; the rest are added. If any row has a problem, nothing is imported."),
+      error,
+      h("div", { class: "field" }, h("label", { for: "imp-file" }, "File"), file),
+      h("div", { class: "field" }, h("label", { for: "imp-text" }, "Or paste"), text),
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Cancel"), go),
+    );
+    const dialog = h("dialog", {}, form);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      go.disabled = true;
+      const result = await api("/api/admin/skins/import", { method: "POST", body: { text: text.value } });
+      go.disabled = false;
+      if (!result.ok) {
+        error.replaceChildren(h("div", {}, result.error), ...(result.problems ?? []).map((line) => h("div", { class: "soft" }, line)));
+        error.hidden = false;
+        return;
+      }
+      dialog.close();
+      dialog.remove();
+      resolve(result);
+    });
+    dialog.addEventListener("close", () => {
+      if (dialog.isConnected) {
+        dialog.remove();
+        resolve(null);
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+async function viewSkins(query = "") {
+  shell("skins", h("h1", {}, "Skins"), h("p", { class: "muted" }, "Loading…"));
+  let data = await api("/api/admin/skins");
+  const main = document.getElementById("main");
+  if (!data.ok) return notice(main, data.error, "bad");
+  const selected = new Set();
+  const search = h("input", { class: "input", id: "sq", type: "search", value: query, placeholder: "Name, item or skin ID" });
+  const shopDate = h("input", { class: "input", id: "shop-date", type: "date", value: today() });
+  const markBtn = h("button", { class: "btn", type: "button" }, "Mark ticked as in the shop");
+  const tableWrap = h("div", {});
+  const status = h("div", {});
+
+  const say = (text, kind) => notice(status, text, kind);
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    const rows = data.skins.filter((skin) => !q || [skin.name, skin.item, skin.itemName, skin.skinId, ...(skin.tags ?? [])].some((v) => String(v ?? "").toLowerCase().includes(q)));
+    markBtn.disabled = !selected.size;
+    tableWrap.replaceChildren(
+      rows.length
+        ? h("div", { class: "table-wrap" }, h("table", {},
+            h("thead", {}, h("tr", {}, h("th", {}, ""), h("th", {}, "Skin"), h("th", {}, "Item"), h("th", {}, "Skin ID"), h("th", {}, "Gen"), h("th", {}, "Released"), h("th", {}, "Last in shop"), h("th", {}, ""))),
+            h("tbody", {}, rows.slice(0, 300).map((skin) => {
+              const box = h("input", { type: "checkbox", checked: selected.has(skin.id) ? true : null, "aria-label": `Select ${skin.name}` });
+              box.addEventListener("change", () => { box.checked ? selected.add(skin.id) : selected.delete(skin.id); markBtn.disabled = !selected.size; });
+              return h("tr", {},
+                h("td", {}, box),
+                h("td", {}, h("div", { class: "skin-cell" }, skin.image ? h("img", { src: skin.image, alt: "", loading: "lazy" }) : null, h("div", {}, h("strong", {}, skin.name), skin.hidden ? h("div", { class: "soft" }, "hidden") : null))),
+                h("td", {}, skin.itemName, h("div", { class: "soft mono" }, skin.item)),
+                h("td", { class: "mono" }, skin.skinId || "—"),
+                h("td", {}, GEN_LABEL[skin.generation] ?? skin.generation),
+                h("td", {}, skin.releasedAt || "—"),
+                h("td", {}, skin.lastSeenAt || "—"),
+                h("td", {}, h("div", { class: "row" },
+                  h("button", { class: "btn btn--sm", type: "button", onclick: async () => { const r = await skinDialog(skin, data.items); if (r) { data = r; say(`Saved ${skin.name}.`, "ok"); draw(); } } }, "Edit"),
+                  h("button", { class: "btn btn--sm btn--danger", type: "button", onclick: async () => {
+                    const answer = await confirmAction({ title: `Delete ${skin.name}`, text: "It disappears from the store and the Kit Builder.", confirm: "Delete", danger: true });
+                    if (!answer) return;
+                    const r = await api(`/api/admin/skins/${encodeURIComponent(skin.id)}`, { method: "DELETE", body: { reason: answer.reason } });
+                    if (!r.ok) return say(r.error, "bad");
+                    data = r; selected.delete(skin.id); say(`Deleted ${skin.name}.`, "ok"); draw();
+                  } }, "Delete"),
+                )),
+              );
+            })),
+          ))
+        : h("div", { class: "empty card" }, data.skins.length ? "No skins match." : "No skins yet. Add one, or import a CSV or JSON file."),
+      rows.length > 300 ? h("p", { class: "soft" }, `Showing 300 of ${rows.length}. Search to narrow it down.`) : null,
+    );
+  };
+  search.addEventListener("input", draw);
+  markBtn.addEventListener("click", async () => {
+    const r = await api("/api/admin/skins/seen", { method: "POST", body: { ids: [...selected], date: shopDate.value } });
+    if (!r.ok) return say(r.error, "bad");
+    data = r; selected.clear(); say(`Marked ${r.marked} skin(s) as in the shop on ${shopDate.value}.`, "ok"); draw();
+  });
+  main.replaceChildren(
+    h("h1", {}, "Skins"),
+    h("p", { class: "lead" }, `The skin store's master table: ${data.skins.length} skin(s). Changes show on the store within a minute.`),
+    status,
+    h("div", { class: "card stack" },
+      h("div", { class: "row" },
+        h("div", { class: "field" }, h("label", { for: "sq" }, "Search"), search),
+        h("button", { class: "btn btn--primary", type: "button", onclick: async () => { const r = await skinDialog(null, data.items); if (r) { data = r; say("Skin added.", "ok"); draw(); } } }, "Add skin"),
+        h("button", { class: "btn", type: "button", onclick: async () => { const r = await importDialog(); if (r) { data = r; say(`Imported: ${r.added} new, ${r.updated} updated.`, "ok"); draw(); } } }, "Import…"),
+      ),
+      h("div", { class: "row" },
+        h("div", { class: "field" }, h("label", { for: "shop-date" }, "Thursday shop date"), shopDate),
+        markBtn,
+      ),
+    ),
+    tableWrap,
+  );
+  draw();
+}
+
 async function route() {
   if (!me) return;
   const [name, ...rest] = location.hash.replace(/^#/, "").split("/");
@@ -429,6 +625,7 @@ async function route() {
     if (name === "quotes") return await viewQuotes();
     if (name === "email" && me.can.email) return await viewEmail();
     if (name === "audit" && me.can.audit) return await viewAudit(arg);
+    if (name === "skins" && me.can.skins) return await viewSkins(arg);
     return await viewOverview();
   } catch (err) {
     if (err?.message !== "signed out") {

@@ -181,7 +181,6 @@
       host: data.get("host"),
       port: data.get("port"),
       password: data.get("password"),
-      secure: data.get("secure") === "on",
     });
     state.busy = false;
     if (!result.ok) {
@@ -256,7 +255,6 @@
           <label class="kit-server__field">Server IP or host<input name="host" required maxlength="253" placeholder="123.45.67.89" spellcheck="false"></label>
           <label class="kit-server__field">WebRCON port<input name="port" required inputmode="numeric" pattern="[0-9]{4,5}" maxlength="5" placeholder="28016"></label>
           <label class="kit-server__field">WebRCON password<input name="password" type="password" required maxlength="128" autocomplete="off"></label>
-          <label class="kit-server__check"><input name="secure" type="checkbox"> Secure connection (wss)</label>
           <button class="btn btn--primary btn--sm" type="submit">Connect</button>
           <p class="kit-server__hint">Kept only while this page is open, then forgotten. Only kit commands are sent.</p>
         </form>`;

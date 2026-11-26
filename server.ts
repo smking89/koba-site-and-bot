@@ -28,6 +28,7 @@ import { esc } from "./public/js/ui.js";
 import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./email-routing.mjs";
 import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
+import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -74,6 +75,7 @@ function loadDB(): DB {
       // The staff dashboard's audit log and notes arrived later still.
       merged.adminAudit = Array.isArray((saved as any).adminAudit) ? (saved as any).adminAudit : [];
       merged.staffNotes = Array.isArray((saved as any).staffNotes) ? (saved as any).staffNotes : [];
+      merged.skins = Array.isArray((saved as any).skins) ? (saved as any).skins : [];
       // The bot blacklist arrived with the internal route. Older files have no
       // list, and a malformed entry must never block (or unblock) anyone.
       const uniqueBlacklist = (list: unknown): BlacklistEntry[] => {
@@ -556,16 +558,17 @@ const QUOTE_MAX_REQUESTS = 3;
 const quoteRequests = new Map<string, number[]>();
 
 /**
- * The dashboard runs behind Plesk nginx, so every request arrives from loopback
- * and a socket-address bucket would throttle all visitors as one client. Only a
- * loopback peer may name the client, and only a well-formed address is trusted,
- * so a forged header cannot fill the map with arbitrary keys.
+ * The dashboard runs behind a proxy (Plesk nginx, or the Cloudflare tunnel here), so every request arrives from loopback
+ * and a socket-address bucket would throttle all visitors as one client. Only a loopback peer may name the client.
+ * Each proxy appends the address it saw to the END of X-Forwarded-For; anything earlier was written by the visitor and
+ * can be faked, so only the last entry counts. Only a well-formed address is trusted, so a forged header cannot fill
+ * the rate-limit maps with arbitrary keys.
  */
 function clientAddress(req: any): string {
   const socket = String(req.socket?.remoteAddress ?? "").replace(/^::ffff:/, "");
   const loopback = socket === "127.0.0.1" || socket === "::1";
   if (loopback) {
-    const forwarded = String(req.headers?.["x-forwarded-for"] ?? "").split(",")[0].trim();
+    const forwarded = String(req.headers?.["x-forwarded-for"] ?? "").split(",").map((entry) => entry.trim()).filter(Boolean).pop() ?? "";
     const candidate = (forwarded || String(req.headers?.["x-real-ip"] ?? "").trim()).replace(/^::ffff:/, "");
     if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(candidate) || /^[0-9a-f:]{2,45}$/i.test(candidate)) return candidate;
   }
@@ -4255,6 +4258,13 @@ async function handleRequest(req: any, res: any) {
     }
   }
 
+  // The skin store and the Kit Builder's skin picker read the same list. Hidden entries stay on the staff dashboard.
+  if (path === "/api/skins" && req.method === "GET") {
+    const skins = (db.skins ?? []).filter((entry) => !entry.hidden).map((entry) => publicSkin(entry, CATALOG_BY_SHORTNAME));
+    res.setHeader("Cache-Control", "public, max-age=60");
+    return json(res, 200, { ok: true, skins, categories: STORE_CATEGORIES });
+  }
+
   if (path === "/api/kit-catalog" && req.method === "GET") {
     return json(res, 200, { ok: true, items: KIT_CATALOG, categories: KIT_CATEGORIES });
   }
@@ -5657,6 +5667,8 @@ async function handleRequest(req: any, res: any) {
   return serveFile(res, join(PUBLIC, "index.html"));
 }
 
+const CATALOG_BY_SHORTNAME = new Map(KIT_CATALOG.map((item: any) => [String(item.shortname), item]));
+
 const kitRcon = createKitRcon({ allowPrivate: process.env.KIT_RCON_ALLOW_PRIVATE === "true" });
 
 const admin = createAdmin(adminConfigFromEnv(process.env, join(ROOT, "admin-ui")), {
@@ -5671,6 +5683,12 @@ const admin = createAdmin(adminConfigFromEnv(process.env, join(ROOT, "admin-ui")
   resendWebhookLog,
   csvCell,
   csvDate,
+  catalog: CATALOG_BY_SHORTNAME,
+  saveImage: saveImageDataUrl,
+  pictureDirs: [
+    { prefix: "/uploads/", dir: UPLOAD_DIR },
+    { prefix: "/assets/items/", dir: join(PUBLIC, "assets", "items") },
+  ],
   status: () => ({
     uptimeSec: Math.round(process.uptime()),
     stripe: Boolean(STRIPE_SECRET_KEY),

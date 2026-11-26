@@ -8,12 +8,13 @@
  *   The connection closes when the page says it is leaving, after 5 minutes without use, or after an hour.
  * - Only Rust Console kit-manager commands pass (the same check KOBAbot uses), so this is not a general console.
  * - Only public internet addresses are reached: private, loopback, link-local and reserved ranges are refused after DNS,
- *   and ws:// connects to the checked IP itself, so a name cannot be re-pointed at an internal host between check and use.
+ *   and the connection goes to the checked IP itself, so a name cannot be re-pointed at an internal host between check
+ *   and use. That is also why only plain ws:// is offered: wss:// would have to connect by name.
  * - Each connection belongs to the visitor's IP address, and the number of connections and attempts per address is capped.
  */
 import { lookup } from "node:dns/promises";
 import { randomBytes } from "node:crypto";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 const NAME = String.raw`"[^"\\;\u0000-\u001f\u007f]{1,48}"`;
 const SHORTNAME = String.raw`"?[a-z0-9][a-z0-9._-]{0,47}"?`;
@@ -34,38 +35,34 @@ export function isKitCommand(command: unknown) {
   return text.length <= 300 && KIT_COMMANDS.some((pattern) => pattern.test(text));
 }
 
-function ipv4Public(ip: string) {
-  const [a, b, c] = ip.split(".").map(Number);
-  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
-  if (a === 100 && b >= 64 && b <= 127) return false;
-  if (a === 169 && b === 254) return false;
-  if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && b === 168) return false;
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
-  if (a === 198 && (b === 18 || b === 19)) return false;
-  if (a === 198 && b === 51 && c === 100) return false;
-  if (a === 203 && b === 0 && c === 113) return false;
-  return true;
-}
+// Node's BlockList parses and compares addresses as numbers, so no spelling of an address (hex groups, "::", IPv4 inside
+// IPv6) can slip past a text comparison.
+const IPV4_BLOCKED = new BlockList();
+for (const [net, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12],
+  ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24],
+  ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
+] as const) IPV4_BLOCKED.addSubnet(net, bits, "ipv4");
+// IPv6: only global unicast (2000::/3) is allowed at all, which already rules out loopback, link-local, unique-local,
+// multicast and every IPv4-mapped or IPv4-compatible form. These ranges inside it can still lead somewhere private.
+const IPV6_GLOBAL = new BlockList();
+IPV6_GLOBAL.addSubnet("2000::", 3, "ipv6");
+const IPV6_BLOCKED = new BlockList();
+for (const [net, bits] of [
+  ["2001::", 32], // Teredo: carries an IPv4 address
+  ["2001:2::", 48],
+  ["2001:10::", 28],
+  ["2001:20::", 28],
+  ["2001:db8::", 32],
+  ["2002::", 16], // 6to4: carries an IPv4 address
+] as const) IPV6_BLOCKED.addSubnet(net, bits, "ipv6");
 
 /** True only for addresses on the public internet. */
 export function isPublicAddress(ip: string) {
   const kind = isIP(ip);
-  if (kind === 4) return ipv4Public(ip);
-  if (kind !== 6) return false;
-  const v6 = ip.toLowerCase();
-  const mapped = /^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(v6);
-  if (mapped) return ipv4Public(mapped[1]);
-  if (v6 === "::" || v6 === "::1") return false;
-  // Any other IPv4 wrapped in IPv6 (hex form, NAT64, IPv4-compatible) is refused rather than decoded.
-  if (v6.startsWith("::") || v6.startsWith("64:ff9b:")) return false;
-  const first = Number.parseInt(v6.split(":")[0] || "0", 16);
-  if ((first & 0xfe00) === 0xfc00) return false; // unique local fc00::/7
-  if ((first & 0xffc0) === 0xfe80) return false; // link-local fe80::/10
-  if ((first & 0xff00) === 0xff00) return false; // multicast
-  if (v6.startsWith("2001:db8:") || v6.startsWith("2001:0db8:")) return false;
-  if (v6.startsWith("2002:")) return false; // 6to4 can wrap any IPv4
-  return true;
+  if (kind === 4) return !IPV4_BLOCKED.check(ip, "ipv4");
+  if (kind === 6) return IPV6_GLOBAL.check(ip, "ipv6") && !IPV6_BLOCKED.check(ip, "ipv6");
+  return false;
 }
 
 export class KitRconError extends Error {
@@ -103,6 +100,8 @@ const MAX_TOTAL = 200;
 const ATTEMPTS_PER_WINDOW = 6;
 const ATTEMPT_WINDOW_MS = 10 * 60_000;
 const COMMANDS_PER_MINUTE = 60;
+const CONNECTS_PER_MINUTE = 60; // across every visitor
+const FAILS_PER_TARGET = 5; // wrong passwords on one server before it is locked for the window
 
 export function createKitRcon(options: Options = {}) {
   const WebSocketImpl = options.WebSocketImpl ?? (globalThis as any).WebSocket;
@@ -113,6 +112,8 @@ export function createKitRcon(options: Options = {}) {
   const timeoutMs = options.timeoutMs ?? 8000;
   const sessions = new Map<string, Session>();
   const attempts = new Map<string, number[]>();
+  const targetFails = new Map<string, number[]>();
+  let globalConnects: number[] = [];
 
   function close(token: string) {
     const session = sessions.get(token);
@@ -131,11 +132,14 @@ export function createKitRcon(options: Options = {}) {
   function sweep() {
     const t = now();
     for (const [token, session] of sessions) if (t - session.lastUsed > idleMs || t - session.createdAt > lifeMs) close(token);
-    for (const [ip, list] of attempts) {
-      const fresh = list.filter((at) => t - at < ATTEMPT_WINDOW_MS);
-      if (fresh.length) attempts.set(ip, fresh);
-      else attempts.delete(ip);
+    for (const map of [attempts, targetFails]) {
+      for (const [key, list] of map) {
+        const fresh = list.filter((at) => t - at < ATTEMPT_WINDOW_MS);
+        if (fresh.length) map.set(key, fresh);
+        else map.delete(key);
+      }
     }
+    globalConnects = globalConnects.filter((at) => t - at < 60_000);
   }
   const timer = setInterval(sweep, 30_000);
   (timer as any).unref?.();
@@ -148,6 +152,8 @@ export function createKitRcon(options: Options = {}) {
     if (!name || (!isIP(name) && !HOSTNAME.test(name))) throw new KitRconError("Enter the server's IP address or host name.");
     if (!Number.isFinite(portNumber) || portNumber < 1024 || portNumber > 65535) throw new KitRconError("Enter the WebRCON port (1024 to 65535).");
     if (!pass || pass.length > 128 || /[\u0000-\u001f\u007f]/.test(pass)) throw new KitRconError("Enter the WebRCON password.");
+    if (secure) throw new KitRconError("Secure (wss) WebRCON is not supported here. Use the server's plain WebRCON port.");
+    if (globalConnects.length >= CONNECTS_PER_MINUTE) throw new KitRconError("The Kit Builder is busy. Try again in a minute.", 503);
 
     const recent = (attempts.get(clientIp) ?? []).filter((at) => now() - at < ATTEMPT_WINDOW_MS);
     if (recent.length >= ATTEMPTS_PER_WINDOW) throw new KitRconError("Too many connection attempts. Wait a few minutes and try again.", 429);
@@ -168,8 +174,12 @@ export function createKitRcon(options: Options = {}) {
       throw new KitRconError("That address is not a public game server.");
     }
     const ip = addresses[0];
-    const hostForUrl = secure ? name : isIP(ip) === 6 ? `[${ip}]` : ip;
-    const url = `${secure ? "wss" : "ws"}://${hostForUrl}:${portNumber}/${encodeURIComponent(pass)}`;
+    const targetKey = `${ip}:${portNumber}`;
+    if ((targetFails.get(targetKey) ?? []).filter((at) => now() - at < ATTEMPT_WINDOW_MS).length >= FAILS_PER_TARGET) {
+      throw new KitRconError("Too many failed attempts on that server. Wait 10 minutes and try again.", 429);
+    }
+    globalConnects.push(now());
+    const url = `ws://${isIP(ip) === 6 ? `[${ip}]` : ip}:${portNumber}/${encodeURIComponent(pass)}`;
 
     const socket = new WebSocketImpl(url);
     const label = `${name}:${portNumber}`;
@@ -183,6 +193,7 @@ export function createKitRcon(options: Options = {}) {
         settled = true;
         clearTimeout(timeout);
         if (error) {
+          targetFails.set(targetKey, [...(targetFails.get(targetKey) ?? []), now()]);
           try {
             socket.close();
           } catch {

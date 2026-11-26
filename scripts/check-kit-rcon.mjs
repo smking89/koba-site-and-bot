@@ -33,7 +33,8 @@ for (const command of ['say hi', 'kit list; quit', 'kit info "a"\nquit', 'kit ad
   check(`refused: ${JSON.stringify(command)}`, !isKitCommand(command));
 }
 for (const ip of ["8.8.8.8", "203.0.114.5", "2606:4700::1111"]) check(`public: ${ip}`, isPublicAddress(ip));
-for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.10", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1", "2002:7f00:1::1", "not-an-ip"]) {
+for (const ip of ["127.0.0.1", "10.1.2.3", "172.20.0.1", "192.168.1.10", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "64:ff9b::a00:1", "2002:7f00:1::1", "not-an-ip",
+  "::7f00:1", "::127.0.0.1", "::ffff:0:7f00:1", "0:0:0:0:0:ffff:7f00:1", "0::ffff:a00:1", "2001:0:5ef5:79fd::1", "2001:db8::1", "fd12:3456::1", "FE80::1"]) {
   check(`not public: ${ip}`, !isPublicAddress(ip));
 }
 
@@ -60,7 +61,7 @@ await new Promise((resolve) => game.once("listening", resolve));
 const gamePort = game.address().port;
 
 const temp = mkdtempSync(join(tmpdir(), "koba-kitrcon-"));
-for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts"]) cpSync(join(ROOT, file), join(temp, file));
+for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts"]) cpSync(join(ROOT, file), join(temp, file));
 symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 const children = [];
 async function boot(port, env) {
@@ -102,6 +103,11 @@ try {
   check("a chained command is refused", sneaky.status === 400 && !received.some((m) => m.includes("quit")), JSON.stringify(sneaky));
   const elsewhere = await post(open, "/api/kit-rcon/command", { token: conn.token, command: "kit list" }, { "x-forwarded-for": "198.51.100.7" });
   check("the connection only works for the visitor who opened it", elsewhere.status === 410, JSON.stringify(elsewhere));
+  // A visitor can write anything at the start of X-Forwarded-For; the proxy's own entry is the last one.
+  const spoofed = await post(open, "/api/kit-rcon/command", { token: conn.token, command: "kit list" }, { "x-forwarded-for": "198.51.100.7, 127.0.0.1" });
+  check("a faked first X-Forwarded-For entry does not change who the visitor is", spoofed.ok === true, JSON.stringify(spoofed));
+  const wss = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD, secure: true });
+  check("wss is refused (it would connect by name, not the checked address)", wss.status === 400 && /wss/i.test(wss.error), JSON.stringify(wss));
   const second = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD });
   const third = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD });
   check("a visitor can hold two connections, not three", second.ok && third.status === 429, `${second.ok} ${third.status}`);
@@ -113,6 +119,10 @@ try {
   check("disconnecting closes the game connection", closed.ok && closed.closed === true && openSockets === before - 1, `${JSON.stringify(closed)} open ${before}→${openSockets}`);
   const after = await post(open, "/api/kit-rcon/command", { token: conn.token, command: "kit list" });
   check("a closed connection cannot be used again", after.status === 410, JSON.stringify(after));
+  // Wrong passwords from five different visitors lock that server for everyone, so a password cannot be guessed in parallel.
+  for (let index = 0; index < 5; index += 1) await post(open, "/api/kit-rcon/connect", { ...target, password: `guess-${index}` }, { "x-forwarded-for": `203.0.114.${index + 1}` });
+  const locked = await post(open, "/api/kit-rcon/connect", { ...target, password: PASSWORD }, { "x-forwarded-for": "203.0.114.50" });
+  check("five wrong passwords lock that server, even for a new visitor", locked.status === 429 && /failed attempts/i.test(locked.error), JSON.stringify(locked));
   const targets = await fetch(`http://127.0.0.1:${open}/api/kit-builder/targets`).then((res) => res.json());
   check("signed-out visitors get no business servers", targets.ok && targets.business === false, JSON.stringify(targets));
   const business = await post(open, "/api/kit-builder/command", { guildId: "1", serverId: "all", command: "kit list" });

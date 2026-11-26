@@ -8,7 +8,7 @@ const STORAGE_DRAFT = "koba.kitBuilder.draft.v1";
 const STORAGE_SAVED = "koba.kitBuilder.saved.v1";
 const GALLERY_PAGE = 80;
 const TOTAL_SLOTS = SLOT_GROUPS.reduce((total, group) => total + group.slots, 0);
-// Keep this in sync with the public Skin Directory: it presents these
+// Appearance-facing catalogue categories (items that commonly have skins); the
 // appearance-facing catalogue categories (with art or a fallback tile).
 const SKIN_SHOP_CATEGORIES = new Set(["weapons", "clothing", "armor", "building", "vehicles", "deployables"]);
 const SKIN_SHOP_ID = "skin-shop";
@@ -35,6 +35,8 @@ const state = {
 };
 
 let catalogue = new Map();
+// Skins from the KOBA Skin Store (GET /api/skins), by KOBA skin id. Loaded once; the picker and share links use them.
+let skinsById = new Map();
 let categoryList = [];
 let saveTimer = null;
 let editingItem = null;
@@ -90,6 +92,7 @@ function imageSource(item) {
   const src = String(item?.image ?? "").trim();
   if (!src) return "";
   if (/^\/assets\/items\/[A-Za-z0-9._%-]+$/.test(src)) return src;
+  if (/^\/uploads\/[a-f0-9]{40}\.(?:png|jpg|webp|gif)$/.test(src)) return src;
   if (/^https?:\/\//i.test(src)) return src;
   return "";
 }
@@ -151,7 +154,7 @@ function formatCondition(value) {
 function renderCategories() {
   const entries = [
     { id: "all", label: "All" },
-    { id: SKIN_SHOP_ID, label: "Skin Shop" },
+    { id: SKIN_SHOP_ID, label: skinsById.size ? "Has skins" : "Skin Shop" },
     ...categoryList.filter((category) => category.id !== "all" && category.id !== SKIN_SHOP_ID),
   ];
   els.categories.innerHTML = entries
@@ -164,7 +167,11 @@ function renderCategories() {
 
 function inCategory(item) {
   if (state.category === "all") return true;
-  if (state.category === SKIN_SHOP_ID) return SKIN_SHOP_CATEGORIES.has(item.category);
+  if (state.category === SKIN_SHOP_ID) {
+    // Items with skins in the KOBA Skin Store; until the store has skins, the item types that usually take them.
+    if (skinsById.size) return [...skinsById.values()].some((skin) => skin.item === item.shortname);
+    return SKIN_SHOP_CATEGORIES.has(item.category);
+  }
   return item.category === state.category;
 }
 
@@ -228,11 +235,36 @@ function renderSelection() {
       <label>Quantity<input type="number" min="1" max="9999" step="1" value="${item.qty}" data-edit-qty /></label>
       <label>Condition<input type="number" min="0" max="1" step="0.01" value="${formatCondition(item.condition)}" data-edit-cond /></label>
     </div>
+    ${skinPicker(item)}
     <div class="kit-selection__actions">
       <button class="btn btn--ghost btn--sm" type="button" data-edit-selected>Edit</button>
       <button class="btn btn--ghost btn--sm" type="button" data-duplicate>Duplicate</button>
       <button class="btn btn--danger btn--sm" type="button" data-remove>Remove</button>
     </div>`;
+}
+
+/** Applies a store skin to an item in the kit (or clears it with null). The slot shows the skin's own picture. */
+function setSkin(item, skin) {
+  if (!skin) {
+    delete item.skin;
+    delete item.image;
+    return;
+  }
+  item.skin = { id: skin.id, name: skin.name, skinId: skin.skinId || "" };
+  if (skin.ownImage) item.image = skin.image;
+  else delete item.image;
+}
+
+function skinPicker(item) {
+  const options = [...skinsById.values()].filter((skin) => skin.item === item.shortname).sort((a, b) => a.name.localeCompare(b.name));
+  if (!options.length && !item.skin) return "";
+  return `<label class="kit-skin">Skin
+      <select data-edit-skin>
+        <option value="">Default look</option>
+        ${options.map((skin) => `<option value="${esc(skin.id)}"${item.skin?.id === skin.id ? " selected" : ""}>${esc(skin.name)}${skin.skinId ? ` · ${esc(skin.skinId)}` : ""}</option>`).join("")}
+      </select>
+    </label>
+    <p class="kit-skin__note">Rust Console kit commands cannot set a skin, so the server hands out the default look. The skin is saved with this kit and its share link. <a href="/skins">Browse the Skin Store</a></p>`;
 }
 
 function renderCommands() {
@@ -285,6 +317,7 @@ function currentPayload() {
       c: Number(item.condition.toFixed(2)),
       t: item.container,
       p: item.slot,
+      ...(item.skin ? { k: item.skin.id } : {}),
     })),
   };
 }
@@ -332,6 +365,12 @@ function applyPayload(payload) {
       container: group.id,
       slot,
     });
+    if (entry.k) {
+      const item = state.items[state.items.length - 1];
+      const skin = skinsById.get(String(entry.k));
+      if (skin && skin.item === item.shortname) setSkin(item, skin);
+      else item.skin = { id: String(entry.k), name: "Skin", skinId: "" };
+    }
   }
 }
 
@@ -865,6 +904,12 @@ function bindEvents() {
   els.selection.addEventListener("change", (event) => {
     const item = selectedItem();
     if (!item) return;
+    if (event.target.matches("[data-edit-skin]")) {
+      setSkin(item, skinsById.get(event.target.value) ?? null);
+      renderAll();
+      scheduleDraftSave();
+      return;
+    }
     if (event.target.matches("[data-edit-qty]")) {
       item.qty = Math.round(clamp(Number(event.target.value), 1, 9999));
       event.target.value = String(item.qty);
@@ -971,6 +1016,8 @@ async function init() {
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error("Catalogue unavailable");
     catalogue = new Map((data.items ?? []).map((item) => [item.shortname, item]));
+    const skinData = await fetch("/api/skins", { cache: "no-store" }).then((res) => res.json()).catch(() => null);
+    skinsById = new Map((skinData?.ok ? skinData.skins : []).map((skin) => [skin.id, skin]));
     categoryList = data.categories?.length ? data.categories : [{ id: "all", label: "All" }];
   } catch {
     catalogue = new Map();
@@ -1013,6 +1060,19 @@ async function init() {
     const slot = firstEmpty(container);
     if (slot === null) toast(`${groupFor(container)?.label ?? "That container"} is full.`, "error");
     else addCatalogueItem(catalogueItem, { container, slot });
+  }
+
+  // From the Skin Store's "Add to a kit": put the skin on that item (the one just added, or one already in the kit).
+  const requestedSkin = skinsById.get(new URL(location.href).searchParams.get("skin") ?? "");
+  if (requestedSkin && catalogueItem && requestedSkin.item === catalogueItem.shortname) {
+    const target = [...state.items].reverse().find((item) => item.shortname === catalogueItem.shortname && !item.skin) ?? state.items.find((item) => item.shortname === catalogueItem.shortname);
+    if (target) {
+      setSkin(target, requestedSkin);
+      state.selected = target.uid;
+      renderAll();
+      scheduleDraftSave();
+      toast(`${requestedSkin.name} added to the kit.`);
+    }
   }
 }
 

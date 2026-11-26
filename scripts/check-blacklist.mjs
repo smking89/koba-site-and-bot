@@ -190,7 +190,7 @@ try {
   await new Promise((resolve) => stripe.listen(0, "127.0.0.1", resolve));
   const stripePort = stripe.address().port;
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts"]) {
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts"]) {
     cpSync(join(ROOT, file), join(temp, file));
   }
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");

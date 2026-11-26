@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Skin Directory — KOBA</title>
+    <title>Skin Store — KOBA</title>
     <meta
       name="description"
-      content="Browse Rust Console skins, clothing, armour, weapons, vehicles and build pieces in the KOBA Skin Directory, then turn any look into a kit."
+      content="Browse Rust Console skins in the KOBA Skin Store: weapons, clothing, tools and items, this week's shop, and straight into the Kit Builder."
     />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="/theme.css?v=20261124c" />
     <link rel="stylesheet" href="/landing-helios.css?v=20261124c" />
     <link rel="stylesheet" href="/legal.css?v=20261124c" />
-    <link rel="stylesheet" href="/skins.css?v=20261124c" />
+    <link rel="stylesheet" href="/skins.css?v=20261126a" />
   </head>
   <body class="home-helios info-page skins-page">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -32,7 +32,7 @@
         <nav class="site-nav" id="site-nav" aria-label="Main navigation">
           <a href="/#overview">Overview</a>
           <a href="/#features">Features</a>
-          <a href="/skins" aria-current="page">Skin Directory</a>
+          <a href="/skins" aria-current="page">Skin Store</a>
           <a href="/#tools">Tools</a>
           <a href="/coc">KOBAbot COC</a>
           <a href="/kit-builder">Kit Builder</a>
@@ -48,37 +48,65 @@
       <section class="skins-hero">
         <div class="container skins-hero__grid">
           <div>
-            <p class="eyebrow"><span class="eyebrow__dot"></span>Rust Console · Appearance index</p>
+            <p class="eyebrow"><span class="eyebrow__dot"></span>Rust Console · Skin store</p>
             <h1>Find your look. Build the kit.</h1>
             <p class="skins-hero__lead">
-              Browse gear, clothing, armour, weapons, vehicles and build pieces for Rust Console.
-              Pick an appearance and take it straight into the Kit Builder.
+              Browse Rust Console skins for weapons, clothing, tools and items, see what was in the shop this week,
+              and take any skin straight into the Kit Builder.
             </p>
           </div>
           <aside class="skins-hero__stat">
-            <span>Directory</span>
+            <span>Skin store</span>
             <strong id="skins-total">Loading…</strong>
-            <p>Appearance and gear entries from the same catalogue the Kit Builder uses.</p>
+            <p id="skins-total-sub">Kept up to date by the KOBA team after each Thursday shop rotation.</p>
           </aside>
         </div>
       </section>
 
       <section class="container skins-directory" aria-labelledby="skins-title">
-        <h2 id="skins-title" class="sr-only">Skin directory</h2>
-        <div class="skins-toolbar">
+        <h2 id="skins-title" class="sr-only">Skin store</h2>
+        <div class="store-tabs" role="tablist" aria-label="Which skins">
+          <button type="button" role="tab" data-tab="all" aria-selected="true" class="is-active">All skins</button>
+          <button type="button" role="tab" data-tab="new" aria-selected="false">New releases</button>
+          <button type="button" role="tab" data-tab="shop" aria-selected="false">In the shop this week</button>
+        </div>
+        <div class="skins-toolbar store-toolbar">
           <label class="skins-search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
-            <input id="skins-search" type="search" placeholder="Search skins, clothing, weapons…" autocomplete="off" spellcheck="false" aria-label="Search the skin directory" />
+            <input id="skins-search" type="search" placeholder="Search skins, items or skin IDs" autocomplete="off" spellcheck="false" aria-label="Search skins" />
           </label>
-          <span class="skins-count" id="skins-count">Loading catalogue…</span>
+          <label class="store-select"><span class="sr-only">Item</span><select id="skins-item" aria-label="Item"><option value="">All items</option></select></label>
+          <label class="store-select"><span class="sr-only">Sort by</span>
+            <select id="skins-sort" aria-label="Sort by">
+              <option value="newest">Newest release</option>
+              <option value="oldest">Oldest release</option>
+              <option value="seen">Latest shop appearance</option>
+              <option value="name">Name A–Z</option>
+              <option value="name-desc">Name Z–A</option>
+            </select>
+          </label>
         </div>
-
-        <div class="skins-cats" id="skins-cats" role="tablist" aria-label="Skin categories"></div>
-        <div class="skins-grid" id="skins-grid" aria-live="polite"></div>
-        <div class="skins-more">
-          <button class="btn btn--ghost btn--sm" id="skins-more" type="button" hidden>Load more</button>
+        <div class="store-filters">
+          <div class="skins-cats" id="skins-cats" role="group" aria-label="Category"></div>
+          <button class="store-clear" id="skins-clear" type="button" hidden>Clear filters</button>
         </div>
+        <p class="skins-count" id="skins-count" aria-live="polite">Loading skins…</p>
+        <div class="skins-grid store-grid" id="skins-grid"></div>
+        <nav class="store-pager" aria-label="Pages">
+          <button class="btn btn--ghost btn--sm" id="skins-prev" type="button">← Previous</button>
+          <span id="skins-page"></span>
+          <button class="btn btn--ghost btn--sm" id="skins-next" type="button">Next →</button>
+        </nav>
+        <p class="store-note">
+          A reference catalogue of Rust Console skins. Skins are bought in game, and a listing does not mean a skin is in the shop
+          right now. Rust Console kit commands cannot set a skin, so a kit hands out the default look. Artwork belongs to its owners.
+          KOBA is not affiliated with Double Eleven or Facepunch Studios.
+        </p>
       </section>
+
+      <dialog class="store-dialog" id="skin-dialog" aria-labelledby="skin-dialog-title">
+        <div class="store-dialog__body" id="skin-dialog-body"></div>
+      </dialog>
     </main>
 
     <footer class="hs-footer">
@@ -95,7 +123,7 @@
             <a href="/#overview">Overview</a>
             <a href="/#features">Features</a>
             <a href="/#dashboards">Dashboards</a>
-            <a href="/skins">Skin Directory</a>
+            <a href="/skins">Skin Store</a>
           </nav>
           <nav class="hs-footer__col" aria-label="Tools">
             <h3>Tools</h3>
@@ -120,6 +148,6 @@
     </footer>
 
     <script src="/landing.js?v=20261124c" defer></script>
-    <script type="module" src="/skins.js?v=20261124c"></script>
+    <script type="module" src="/skins.js?v=20261126a"></script>
   </body>
 </html>

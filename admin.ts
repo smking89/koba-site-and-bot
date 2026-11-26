@@ -14,6 +14,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";
+import { SkinError, normalizeSkin, parseSkinImport, publicSkin } from "./skins.ts";
 
 export const ADMIN_LEVELS = ["support", "mod", "admin", "superadmin"] as const;
 export type AdminLevel = (typeof ADMIN_LEVELS)[number];
@@ -98,6 +99,12 @@ export type AdminDeps = {
   csvCell: (value: unknown) => string;
   csvDate: (value: unknown) => string;
   status: () => Record<string, unknown>;
+  /** The KOBA item catalogue by shortname, for the skin store. */
+  catalog: Map<string, any>;
+  /** Saves an uploaded data: URL image and returns its /uploads/ path. */
+  saveImage: (dataUrl: unknown) => string;
+  /** Folders whose pictures the staff site may show: uploads and the item catalogue's images. */
+  pictureDirs?: { prefix: string; dir: string }[];
   fetchImpl?: typeof fetch;
   now?: () => number;
 };
@@ -123,7 +130,7 @@ const MIME: Record<string, string> = {
 
 const SECURITY_HEADERS = {
   "Content-Security-Policy":
-    "default-src 'self'; img-src 'self' data: https://cdn.discordapp.com; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; img-src 'self' data: https:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -291,6 +298,16 @@ export function createAdmin(config: AdminConfig, deps: AdminDeps) {
 
     if (!path.startsWith("/api/admin/")) {
       if (method !== "GET" && method !== "HEAD") return reply(res, 405, { ok: false, error: "Not allowed." });
+      // Skin and item pictures, read-only, so the Skins section can show them. Only image files in those two folders.
+      for (const { prefix, dir } of deps.pictureDirs ?? []) {
+        if (!path.startsWith(prefix)) continue;
+        const file = normalize(join(dir, decodeURIComponent(path.slice(prefix.length))));
+        if (!file.startsWith(normalize(dir) + "/") || !/\.(png|jpe?g|webp|gif)$/i.test(file) || !existsSync(file) || !statSync(file).isFile()) {
+          return reply(res, 404, { ok: false, error: "Not found." });
+        }
+        res.writeHead(200, { "Content-Type": `image/${extname(file).slice(1).replace("jpg", "jpeg")}`, "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff" });
+        return res.end(req.method === "HEAD" ? undefined : readFileSync(file));
+      }
       return serveUi(req, res, path);
     }
 
@@ -385,6 +402,7 @@ export function createAdmin(config: AdminConfig, deps: AdminDeps) {
           permanentBlocks: atLeast(level, "admin"),
           email: atLeast(level, "admin"),
           audit: atLeast(level, "admin"),
+          skins: atLeast(level, "admin"),
         },
       });
     }
@@ -551,6 +569,112 @@ export function createAdmin(config: AdminConfig, deps: AdminDeps) {
           deps.save();
           return reply(res, 200, { ok: true });
         }
+      }
+    }
+
+    if (path.startsWith("/api/admin/skins")) {
+      if (!atLeast(level, "admin")) return deny("admin");
+      db.skins ??= [];
+      const list = () => ({
+        skins: [...db.skins].sort((a: any, b: any) => b.updatedAt - a.updatedAt).map((entry: any) => ({ ...publicSkin(entry, deps.catalog), hidden: entry.hidden, updatedAt: entry.updatedAt, updatedBy: entry.updatedBy })),
+        items: [...deps.catalog.values()].map((item: any) => ({ shortname: item.shortname, name: item.name, category: item.category })),
+      });
+      const fail = (err: unknown) => reply(res, 400, { ok: false, error: err instanceof SkinError || err instanceof Error ? err.message : "That skin could not be saved." });
+      if (path === "/api/admin/skins" && method === "GET") return reply(res, 200, { ok: true, ...list() });
+
+      if (path === "/api/admin/skins" && method === "POST") {
+        const body = await deps.readBody(req);
+        const existing = body?.id ? db.skins.find((entry: any) => entry.id === String(body.id)) : undefined;
+        if (body?.id && !existing) return reply(res, 404, { ok: false, error: "That skin no longer exists." });
+        try {
+          const input = { ...body };
+          if (body?.imageData) input.image = deps.saveImage(body.imageData);
+          else if (body?.image === undefined && existing) input.image = existing.image;
+          const entry = normalizeSkin(input, deps.catalog, session.name, existing, now());
+          if (entry.skinId && db.skins.some((other: any) => other.id !== entry.id && other.skinId === entry.skinId)) throw new SkinError(`Skin ID ${entry.skinId} is already in the store.`);
+          if (existing) Object.assign(existing, entry);
+          else db.skins.unshift(entry);
+          audit(session, existing ? "edited a skin" : "added a skin", `${entry.name} (${entry.item})`, "");
+          deps.save();
+          return reply(res, 200, { ok: true, id: entry.id, ...list() });
+        } catch (err) {
+          return fail(err);
+        }
+      }
+
+      if (path === "/api/admin/skins/import" && method === "POST") {
+        const body = await deps.readBody(req);
+        let rows: any[];
+        try {
+          rows = parseSkinImport(String(body?.text ?? ""));
+        } catch (err) {
+          return fail(err);
+        }
+        if (rows.length > 5000) return reply(res, 400, { ok: false, error: "Import at most 5,000 skins at a time." });
+        // All or nothing: a file with mistakes changes nothing, and every bad row is reported.
+        const problems: string[] = [];
+        const planned: { entry: any; existing?: any }[] = [];
+        const seenIds = new Set<string>();
+        rows.forEach((row, index) => {
+          try {
+            const skinId = String(row?.skinId ?? row?.skin_id ?? row?.catalog_id ?? "").trim();
+            const itemKey = String(row?.item ?? row?.base_item_shortname ?? row?.shortname ?? "").trim().toLowerCase();
+            const existing = db.skins.find((entry: any) => (skinId && entry.skinId === skinId) || (!skinId && entry.name.toLowerCase() === String(row?.name ?? "").trim().toLowerCase() && entry.item === itemKey));
+            const entry = normalizeSkin(row, deps.catalog, session.name, existing, now());
+            if (entry.skinId) {
+              if (seenIds.has(entry.skinId)) throw new SkinError(`skin ID ${entry.skinId} appears twice in this file`);
+              seenIds.add(entry.skinId);
+            }
+            planned.push({ entry, existing });
+          } catch (err) {
+            if (problems.length < 25) problems.push(`Row ${index + 2}: ${err instanceof Error ? err.message : "could not be read"}`);
+            else if (problems.length === 25) problems.push("…and more.");
+          }
+        });
+        if (problems.length) return reply(res, 400, { ok: false, error: "Nothing was imported. Fix these rows and try again.", problems });
+        let added = 0;
+        for (const { entry, existing } of planned) {
+          if (existing) Object.assign(existing, entry);
+          else {
+            db.skins.unshift(entry);
+            added += 1;
+          }
+        }
+        audit(session, "imported skins", `${added} new, ${planned.length - added} updated`, "");
+        deps.save();
+        return reply(res, 200, { ok: true, added, updated: planned.length - added, ...list() });
+      }
+
+      if (path === "/api/admin/skins/seen" && method === "POST") {
+        const body = await deps.readBody(req);
+        const ids = new Set((Array.isArray(body?.ids) ? body.ids : []).map(String));
+        const day = String(body?.date ?? "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return reply(res, 400, { ok: false, error: "Choose the shop date." });
+        let marked = 0;
+        for (const entry of db.skins) {
+          if (!ids.has(entry.id)) continue;
+          entry.lastSeenAt = day;
+          entry.updatedAt = now();
+          entry.updatedBy = session.name;
+          marked += 1;
+        }
+        if (!marked) return reply(res, 400, { ok: false, error: "Tick the skins that were in the shop." });
+        audit(session, `marked ${marked} skin(s) in the shop`, day, "");
+        deps.save();
+        return reply(res, 200, { ok: true, marked, ...list() });
+      }
+
+      const one = /^\/api\/admin\/skins\/(sk-[a-f0-9-]{1,40})$/.exec(path);
+      if (one && method === "DELETE") {
+        const body = await deps.readBody(req);
+        const reason = reasonOf(body);
+        if (!reason) return reply(res, 400, { ok: false, error: "Give a reason. It goes into the audit log." });
+        const entry = db.skins.find((item: any) => item.id === one[1]);
+        if (!entry) return reply(res, 404, { ok: false, error: "That skin no longer exists." });
+        db.skins = db.skins.filter((item: any) => item.id !== entry.id);
+        audit(session, "deleted a skin", `${entry.name} (${entry.item})`, reason);
+        deps.save();
+        return reply(res, 200, { ok: true, ...list() });
       }
     }
 
