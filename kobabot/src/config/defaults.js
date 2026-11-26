@@ -392,6 +392,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
 
   leaderboards: {
     enabled: true,
+    // Staff (owner, admins, staff roles) are left off boards and the dashboard's player stats.
+    hideStaff: true,
   },
 
   challenges: {
@@ -539,6 +541,22 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   settlement: {
     walletTaxPercent: 0,
     wipeSeason: 1,
+  },
+
+  // Kill feed by cause (traps, vehicles, NPCs, scientists, natural deaths) and server/monument event messages.
+  // Per cause: { enabled, inGame, inGameEnabled, discord, color, channel: 'pve'|'pvp'|'events', thumbnail, image }.
+  deathMessages: {
+    enabled: true,
+    channels: { pve: null, pvp: null, events: null },
+    causes: {},
+  },
+
+  // A trigger word or quick-chat phrase in game chat answers with the events running.
+  eventsCountdown: {
+    enabled: false,
+    trigger: '!events',
+    quickChat: '',
+    chatType: 'any',
   },
 
   // Map details per game server, set on the Business dashboard: { [serverId]: { mapSize, mapSeed, iconUrl } }.

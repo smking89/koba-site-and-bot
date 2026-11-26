@@ -14,6 +14,8 @@ import { isNpc } from './parser.js';
 import { isStaffMember } from '../staff-service.js';
 import { closeSession, openSession } from '../../db/repositories/sessions.js';
 import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
+import { classifyDeath, classifyEvent, deliverCause, PLAYER_KILLED_SCIENTIST, rememberUnmatched } from '../death-messages.js';
+import { countdownReply, recordEvent } from '../events-countdown.js';
 
 const log = createLogger('telemetry');
 
@@ -54,7 +56,11 @@ export class TelemetryRouter {
           await this.handleChat(server, event);
           break;
         case 'pve':
+          await this.handleWorldEvent(server, event);
           await this.handlePve(server, event);
+          break;
+        case 'world_event':
+          await this.handleWorldEvent(server, event);
           break;
         case 'admin':
           await this.handleAdmin(server, event);
@@ -67,7 +73,41 @@ export class TelemetryRouter {
     }
   }
 
+  /** The death-message cause for a kill line, if any. Its messages go out on their own, before the usual feed. */
+  async handleDeathCause(server, event) {
+    const cause = classifyDeath(event, { knownPlayer: (name) => Boolean(resolveIdentity(event.guildId, name)?.userId) });
+    if (!cause) {
+      rememberUnmatched(event.guildId, event.killer?.name ?? event.cause, event.raw);
+      return null;
+    }
+    // A trap, vehicle, NPC or natural death is not a player kill.
+    if (cause.id !== PLAYER_KILLED_SCIENTIST.id) event.npc = true;
+    const name = cause.id === PLAYER_KILLED_SCIENTIST.id ? event.killer?.name : event.victim?.name;
+    await deliverCause({
+      guildId: event.guildId,
+      causeId: cause.id,
+      values: { name: name ?? 'Someone', victim: event.victim?.name ?? '', killer: event.killer?.name ?? event.cause ?? '', server: server.label ?? '', grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
+      connection: server,
+      resolveChannel: (guildId, channelId) => this.resolveChannel(guildId, channelId),
+    }).catch((error) => log.warn('Death message failed', error));
+    return cause;
+  }
+
+  async handleWorldEvent(server, event) {
+    const cause = classifyEvent(event.raw);
+    if (!cause) return;
+    recordEvent(server.serverId ?? server.id, cause.id);
+    await deliverCause({
+      guildId: event.guildId,
+      causeId: cause.id,
+      values: { name: '', victim: '', killer: '', server: server.label ?? '', grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
+      connection: server,
+      resolveChannel: (guildId, channelId) => this.resolveChannel(guildId, channelId),
+    }).catch((error) => log.warn('Event message failed', error));
+  }
+
   async handleKill(server, event) {
+    await this.handleDeathCause(server, event);
     const settings = getGuildSettings(event.guildId);
     const killer = resolveIdentity(event.guildId, event.killer?.name);
     const victim = resolveIdentity(event.guildId, event.victim?.name);
@@ -181,6 +221,7 @@ export class TelemetryRouter {
   }
 
   async handleSuicide(server, event) {
+    if (event.cause) await this.handleDeathCause(server, event);
     const settings = getGuildSettings(event.guildId);
     if (!settings.telemetry.deaths) return;
 
@@ -319,6 +360,9 @@ export class TelemetryRouter {
   async handleChat(server, event) {
     onGameChat(event, this.client);
     if (!event.message) return;
+
+    const reply = countdownReply({ guildId: event.guildId, serverId: server.serverId ?? server.id, player: event.player?.name, message: event.message, channel: event.channel ?? null });
+    if (reply && server.send) await server.send(`say ${reply.replace(/[\r\n;]+/g, ' ').slice(0, 240)}`).catch(() => null);
 
     if (/^!night\b/i.test(event.message)) {
       const identity = resolveIdentity(event.guildId, event.player?.name);

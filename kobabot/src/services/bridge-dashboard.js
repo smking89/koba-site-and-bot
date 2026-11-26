@@ -255,6 +255,14 @@ function actorName(actorId, guild) {
 
 function describeAudit(row, guild) {
   const base = { id: row.id, at: Number(row.created_at), actor: actorName(row.actor_id, guild), area: row.key };
+  if (row.key === 'console') {
+    const info = parse(row.new_value) ?? {};
+    return { ...base, area: 'Console', action: 'Console command', detail: `${info.label ?? 'A server'}: ${String(info.command ?? '').slice(0, 200)}` };
+  }
+  if (row.key === 'leaderboardPost') {
+    const info = parse(row.new_value) ?? {};
+    return { ...base, area: 'Leaderboards', action: 'Leaderboard posted', detail: `${info.label ?? 'Leaderboard'} in #${info.channel ?? 'a channel'}` };
+  }
   if (row.key === 'gameServers') {
     const info = parse(row.new_value) ?? {};
     const target = info.host ? ` (${info.host}${info.port ? `:${info.port}` : ''})` : '';

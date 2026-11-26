@@ -36,16 +36,21 @@ import * as settings from "./views/settings.js";
 import * as account from "./views/account.js";
 import * as servers from "./views/servers.js";
 import * as auditLog from "./views/audit.js";
+import * as live from "./views/live.js";
+import * as health from "./views/health.js";
+import * as stats from "./views/stats.js";
+import * as deathMessages from "./views/death-messages.js";
 
-const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog };
+const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog, live, health, stats, "death-messages": deathMessages };
 
 // The phone tab bar holds four pages plus "More", which opens the full menu: five icons, one menu button.
 // [view, label, switch] — the switch is a KOBAbot system switch shown beside the item (see bridge-dashboard.js).
 const OWNER_NAV = [
-  { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["servers", "Server settings"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
+  { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["live", "Live console"], ["health", "Server health"], ["servers", "Server settings"], ["server", "Server tools"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
+  { group: "STATS", items: [["stats", "Player stats", "leaderboards"], ["killfeed", "Kill feed", "killfeed"], ["death-messages", "Death & events"]] },
   { group: "PLAYER SYSTEMS", items: [["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"]] },
   { group: "COMMERCE", items: [["shop", "Shop & Kits", "shop"], ["orders", "Orders"], ["economy", "Currencies"], ["store", "Ads"]] },
-  { group: "DISCORD", items: [["discord", "KOBAbot"], ["killfeed", "Kill feed", "killfeed"], ["teams", "Roles"]] },
+  { group: "DISCORD", items: [["discord", "KOBAbot"], ["teams", "Roles"]] },
   { group: "Account", items: [["audit", "Audit log"], ["owner", "Bot setup"], ["account", "Settings"]] },
 ];
 
@@ -58,7 +63,7 @@ const PLAYER_VIEWS = new Set(["player", "link", "marketplace", "store", "orders"
 const TABS_BY_ROLE = {
   owner: [
     ["overview", "Overview", "overview"],
-    ["server", "Console", "server"],
+    ["live", "Console", "terminal"],
     ["players", "Players", "players"],
     ["shop", "Shop", "shop"],
   ],
@@ -362,6 +367,8 @@ async function refresh({ silent = false } = {}) {
     if (current === "setup" && document.querySelector("#view [data-setup-card]")) return;
     if (silent && current === "owner" && document.querySelector("#view [data-setup-card]")?.dataset.dirty === "1") return;
     if (current === "public-page" && document.querySelector("#view [data-page-editor]")) return;
+    // Pages that load their own data from KOBAbot keep their filters, forms and scroll position.
+    if (silent && VIEWS[current]?.ownData && document.querySelector("#view")?.children.length) return;
     const selection = document.getSelection()?.toString().trim();
     if (!silent || (!interacting() && !selection && !document.querySelector(".modal-backdrop, .drawer-backdrop"))) render();
   } catch (err) {

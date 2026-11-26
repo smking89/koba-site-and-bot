@@ -82,7 +82,7 @@ export async function leaderboardRows({ guildId, guild = null, metric = 'wallet'
       try {
         const member = await guild.members.fetch(String(row.user_id));
         // Staff never appear on a board, even if they have stats.
-        if (isStaffMember(member, guildId)) continue;
+        if (getGuildSettings(guildId).leaderboards?.hideStaff !== false && isStaffMember(member, guildId)) continue;
         name = cleanName(member.displayName) || cleanName(member.user?.username) || name;
       } catch {
         // A player who left the server still keeps their board position.

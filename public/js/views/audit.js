@@ -5,6 +5,8 @@ import { bridgeGet } from "../api.js";
 
 export const title = "Audit log";
 export const subtitle = "Who changed what, and when, for this Discord server";
+/** Loads its own data from KOBAbot, so the dashboard's 5-second refresh leaves it alone. */
+export const ownData = true;
 
 const AREA_LABELS = { gameServers: "Game servers", serverProfiles: "Map details", battlePass: "Battle pass", orp: "Raid protection", streak: "Daily rewards", clan: "Teams and clans", games: "Minigames" };
 const areaLabel = (key) => AREA_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());

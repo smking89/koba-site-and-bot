@@ -37,6 +37,7 @@ import { wipesRoute } from './bridge-wipes.js';
 import { toolsRoute } from './bridge-tools.js';
 import { configView, saveSection, serversView } from './bridge-config.js';
 import { dashboardRoute } from './bridge-dashboard.js';
+import { liveRoute } from './bridge-live.js';
 import { listServers } from '../db/repositories/servers.js';
 import { liveStats } from './server-live-service.js';
 import { cleanUpdate, postOfficialUpdate } from './official-updates.js';
@@ -525,6 +526,10 @@ async function route({ method, parts, body, query }) {
   if (['roles', 'announcements', 'onboarding'].includes(area)) {
     const rest = parts.slice(4);
     return toolsRoute({ guild, method, area, itemId: rest[0], action: rest[1], body });
+  }
+  if (area === 'live' || area === 'sensor' || area === 'stats' || area === 'death-messages' || area === 'countdown') {
+    const rest = parts.slice(4);
+    return liveRoute({ guild, method, area, itemId: rest[0], action: rest[1], body, query, actorId: siteActor(body) });
   }
   if (area === 'tools' || area === 'game-servers' || area === 'audit') {
     const rest = parts.slice(4);

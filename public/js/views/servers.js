@@ -6,6 +6,8 @@ import { bridgeGet, bridgeSend } from "../api.js";
 
 export const title = "Server settings";
 export const subtitle = "Game servers, RCON connections, map details and system switches";
+/** Loads its own data from KOBAbot, so the dashboard's 5-second refresh leaves it alone. */
+export const ownData = true;
 
 const enc = encodeURIComponent;
 

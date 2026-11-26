@@ -124,6 +124,42 @@ export function parseLine(rawLine, context = {}) {
   const line = String(rawLine ?? '').replaceAll(/\u0000/g, '').trim();
   if (!line) return null;
 
+  // Console chat and quick chat: "[CHAT TEAM] Name : message". Checked first, so a chat message that
+  // reads like a kill ("bob was killed by me") is never taken for one.
+  const bracketChat = /^\[CHAT (?<channel>TEAM|SERVER|LOCAL|GLOBAL)\]\s+(?<name>.+?)\s+:\s+(?<message>.+)$/i.exec(line);
+  if (bracketChat?.groups) {
+    return {
+      kind: 'chat',
+      channel: bracketChat.groups.channel.toLowerCase(),
+      quickChat: /^d\d+_quick_chat_/i.test(bracketChat.groups.message.trim()),
+      player: splitPlayer(bracketChat.groups.name),
+      message: bracketChat.groups.message.trim(),
+      raw: line,
+      at: Date.now(),
+      ...context,
+    };
+  }
+
+  // World events the server announces: "[EVENT] event_helicopter" and similar.
+  if (/^\[EVENT/i.test(line)) {
+    return { kind: 'world_event', raw: line, at: Date.now(), ...context };
+  }
+
+  // "Name was suicide by Suicide" / "Name was suicide by fall": a death with no killer.
+  const suicideBy = /^(?<victim>.+?)\s+was suicide by\s+(?<cause>.+)$/i.exec(line);
+  if (suicideBy?.groups) {
+    return {
+      kind: 'suicide',
+      victim: splitPlayer(suicideBy.groups.victim),
+      cause: suicideBy.groups.cause.trim(),
+      coordinates: extractCoordinates(line),
+      suicide: true,
+      raw: line,
+      at: Date.now(),
+      ...context,
+    };
+  }
+
   for (const pattern of KILL_PATTERNS) {
     const match = pattern.regex.exec(line);
     if (match?.groups) {
@@ -193,7 +229,7 @@ export function parseLine(rawLine, context = {}) {
     }
   }
 
-  if (PVE_PATTERN.test(line) && /\b(spawn|inbound|approaching|incoming|landed|destroyed)\b/i.test(line)) {
+  if (PVE_PATTERN.test(line) && /\b(spawn|spawned|inbound|approaching|incoming|landed|destroyed|respawned|spotted)\b/i.test(line)) {
     return { kind: 'pve', subject: PVE_PATTERN.exec(line)[0], raw: line, at: Date.now(), ...context };
   }
 
@@ -246,6 +282,11 @@ export function parseServerInfo(message) {
         if (['players', 'playercount', 'onlineplayers', 'activeplayers'].includes(normalized)) found.players ??= numeric;
         if (['maxplayers', 'maxplayercount', 'slots', 'maxslots'].includes(normalized)) found.maxPlayers ??= numeric;
         if (['queue', 'queued', 'queuedplayers', 'queuecount', 'inqueue', 'playersinqueue'].includes(normalized)) found.queue ??= numeric;
+        // Server health, when the build reports it (vanilla Rust does; console builds vary).
+        if (['framerate', 'fps', 'serverfps'].includes(normalized)) found.fps ??= numeric;
+        if (['entitycount', 'entities', 'ents'].includes(normalized)) found.entities ??= numeric;
+        if (['memory', 'memoryusage', 'memorymb', 'usedmemory'].includes(normalized)) found.memory ??= numeric;
+        if (['uptime', 'uptimeseconds'].includes(normalized)) found.uptime ??= numeric;
       }
       walk(value);
     }
@@ -264,5 +305,13 @@ export function parseServerInfo(message) {
   }
 
   if (found.players == null && found.queue == null) return null;
-  return { players: found.players ?? 0, maxPlayers: found.maxPlayers ?? null, queue: found.queue ?? null };
+  return {
+    players: found.players ?? 0,
+    maxPlayers: found.maxPlayers ?? null,
+    queue: found.queue ?? null,
+    fps: found.fps ?? null,
+    entities: found.entities ?? null,
+    memory: found.memory ?? null,
+    uptime: found.uptime ?? null,
+  };
 }

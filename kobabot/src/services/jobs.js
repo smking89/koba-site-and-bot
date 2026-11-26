@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { createLogger } from '../core/logger.js';
 import { RconManager } from './rcon/manager.js';
+import { startHealthSampler } from './live-feed.js';
 import { startScheduler } from './scheduler-service.js';
 import { startPlaytimeLoop } from './playtime-service.js';
 import { startStatsChannelsLoop } from './stats-channels.js';
@@ -58,6 +59,7 @@ export function startJobs(client) {
   const stopQueueWatchdog = startQueueWatchdog(client, { rconManager });
   const stopOnboarding = startOnboardingLoop(client, { rconManager });
   const stopPlanSync = startPlanSyncLoop({ client });
+  const stopHealthSampler = startHealthSampler(rconManager);
   const stopBlacklist = startBlacklistLoop({ client });
   const stopOfficialUpdates = startOfficialUpdatesLoop(client);
   const stopAutoBackups = startAutoBackupLoop(client);
@@ -231,6 +233,7 @@ export function startJobs(client) {
       clearInterval(marketLoop);
       stopOnboarding();
       stopPlanSync();
+      stopHealthSampler();
       stopBlacklist();
       stopOfficialUpdates();
       stopAutoBackups();

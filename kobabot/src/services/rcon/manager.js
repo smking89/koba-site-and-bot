@@ -1,3 +1,4 @@
+import { recordFrame } from '../live-feed.js';
 import { ValidationError } from '../../core/errors.js';
 import { EventEmitter } from 'node:events';
 import { env } from '../../config/env.js';
@@ -143,6 +144,8 @@ export class RconManager extends EventEmitter {
   }
 
   handleFrame(connection, frame) {
+    // Every line also goes to the dashboard's live feed, including lines the event parser does not use.
+    if (frame.type === 'chat' || !this.isPollReply(frame)) recordFrame(connection, frame);
     if (frame.type === 'chat') {
       const event = parseLine(frame.message, { guildId: connection.guildId, serverId: connection.serverId });
       if (event) this.router.handle(connection, event);
@@ -171,6 +174,12 @@ export class RconManager extends EventEmitter {
       const event = parseLine(line, { guildId: connection.guildId, serverId: connection.serverId });
       if (event) this.router.handle(connection, event);
     }
+  }
+
+  /** serverinfo replies that arrive without their identifier are polling noise, not console output. */
+  isPollReply(frame) {
+    const text = String(frame?.message ?? '').trim();
+    return text.startsWith('{') && /"(?:Hostname|Players|MaxPlayers|Framerate)"/i.test(text);
   }
 
   ingestPlayerList(serverId, message) {

@@ -16,6 +16,8 @@
     "test:link": "node --experimental-sqlite --no-warnings --test scripts/link-flow.test.mjs",
     "test:dashboard": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/dashboard.test.mjs",
     "test:founder-roles": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/founder-roles.test.mjs",
+    "test:live": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/live.test.mjs",
+    "test:death-messages": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/death-messages.test.mjs",
     "test:official": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/official-posts.test.mjs",
     "check": "node --experimental-sqlite scripts/check.js",
     "smoke": "node --experimental-sqlite scripts/smoke.js",
