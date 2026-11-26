@@ -522,6 +522,8 @@ export function createSeed() {
     emailLastWebhookAt: 0,
     quotes: [] as QuoteRequest[],
     billingChanges: [] as BillingChange[],
+    /** Founder lifetime slots held by open checkouts, keyed by Stripe session id; persisted so a restart cannot oversell. */
+    founderHolds: [] as { key: string; accountId: string; until: number }[],
     blacklist: { guilds: [] as BlacklistEntry[], users: [] as BlacklistEntry[] },
     /** Staff dashboard (admin.koba.games): every staff action, newest first, and staff notes on accounts. */
     adminAudit: [] as AdminAuditEntry[],
@@ -561,6 +563,10 @@ export type Account = {
   /** Founder perks (profile badge, Discord role) from a lifetime purchase. */
   founder?: boolean;
   founderAt?: number;
+  /** The lifetime tier taken back by an open chargeback on its payment; given back if the dispute is won. */
+  lifetimeDisputed?: "pro" | "max";
+  /** Paid when every founder slot was already sold (a race): staff should refund or honour it. */
+  founderOverLimit?: boolean;
   /**
    * Dispute ids that currently revoke the plan. Non-empty means the account is
    * treated as Basic by KOBAbot, even while Stripe still calls the subscription

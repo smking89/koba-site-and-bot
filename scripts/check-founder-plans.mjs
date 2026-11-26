@@ -7,7 +7,8 @@
  *
  *   npm run founder:check
  */
-import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -97,27 +98,45 @@ try {
   await new Promise((resolve) => stripe.listen(0, "127.0.0.1", resolve));
   for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
-  const child = spawn(process.execPath, ["--experimental-strip-types", "server.ts"], {
-    cwd: temp,
-    stdio: ["ignore", "ignore", "pipe"],
-    env: {
-      ...process.env,
-      PORT: String(appPort), HOST: "127.0.0.1", APP_ORIGIN: appBase, BOT_API_SECRET: BOT_SECRET,
-      STRIPE_SECRET_KEY: "sk_test_koba", STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}/v1`,
-      STRIPE_PRICE_PRO: "price_pro", STRIPE_PRICE_MAX: "price_max", STRIPE_PRICE_SEAT: "price_seat",
-      STRIPE_PRICE_PRO_3MO: "price_pro_3mo", STRIPE_PRICE_PRO_6MO: "price_pro_6mo", STRIPE_PRICE_MAX_3MO: "price_max_3mo", STRIPE_PRICE_MAX_6MO: "price_max_6mo",
-      STRIPE_PRICE_PRO_LIFETIME: "price_pro_life", STRIPE_PRICE_MAX_LIFETIME: "price_max_life", FOUNDER_LIFETIME_SLOTS: "2",
-    },
-  });
-  children.push(child);
-  child.stderr.on("data", (chunk) => process.stderr.write(`  ${chunk}`));
-  for (let i = 0; i < 80; i += 1) {
-    try { if ((await fetch(`${appBase}/api/health`)).ok) break; } catch {}
-    await new Promise((r) => setTimeout(r, 200));
-  }
+  const env = {
+    ...process.env,
+    PORT: String(appPort), HOST: "127.0.0.1", APP_ORIGIN: appBase, BOT_API_SECRET: BOT_SECRET,
+    STRIPE_SECRET_KEY: "sk_test_koba", STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}/v1`,
+    STRIPE_PRICE_PRO: "price_pro", STRIPE_PRICE_MAX: "price_max", STRIPE_PRICE_SEAT: "price_seat",
+    STRIPE_PRICE_PRO_3MO: "price_pro_3mo", STRIPE_PRICE_PRO_6MO: "price_pro_6mo", STRIPE_PRICE_MAX_3MO: "price_max_3mo", STRIPE_PRICE_MAX_6MO: "price_max_6mo",
+    STRIPE_PRICE_PRO_LIFETIME: "price_pro_life", STRIPE_PRICE_MAX_LIFETIME: "price_max_life", FOUNDER_LIFETIME_SLOTS: "2",
+  };
+  const startApp = async () => {
+    const child = spawn(process.execPath, ["--experimental-strip-types", "server.ts"], { cwd: temp, stdio: ["ignore", "ignore", "pipe"], env });
+    children.push(child);
+    child.stderr.on("data", (chunk) => { if (!/over the .*-slot limit/.test(String(chunk))) process.stderr.write(`  ${chunk}`); });
+    for (let i = 0; i < 80; i += 1) {
+      try { if ((await fetch(`${appBase}/api/health`)).ok) break; } catch {}
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return child;
+  };
+  let app = await startApp();
+  // Owners that buy lifetime need a linked Discord; set it straight in the throwaway database.
+  const pending = {};
+  for (const name of ["a", "b", "c", "d", "e"]) pending[name] = await owner(`founder-${name}`, `10000000000000000${["a", "b", "c", "d", "e"].indexOf(name) + 1}`);
+  const nodiscord = await owner("founder-nodiscord", "100000000000000009");
+  app.kill("SIGTERM");
+  await once(app, "exit");
+  const dbFile = join(temp, "data", "db.json");
+  const saved = JSON.parse(readFileSync(dbFile, "utf8"));
+  for (const [index, name] of ["b", "c", "d", "e"].entries()) saved.accounts.find((entry) => entry.id === pending[name].id).discordId = `70000000000000000${index + 1}`;
+  writeFileSync(dbFile, JSON.stringify(saved));
+  app = await startApp();
+  const relogin = async (who) => {
+    const email = saved.accounts.find((entry) => entry.id === who.id).email;
+    const res = await fetch(`${appBase}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: "test-password-123" }) });
+    return { ...who, cookie: (res.headers.get("set-cookie") || "").split(";")[0] };
+  };
+  for (const name of Object.keys(pending)) pending[name] = await relogin(pending[name]);
 
   // ── bundles ──
-  const a = await owner("bundle", "100000000000000001");
+  const a = pending.a;
   let res = await call("/api/plan/checkout", { method: "POST", cookie: a.cookie, body: { tier: "pro", interval: "quarter" } });
   check("a 3-month checkout uses the 3-month price", res.status === 200 && sessions.at(-1)["line_items[0][price]"] === "price_pro_3mo" && sessions.at(-1).mode === "subscription" && sessions.at(-1)["metadata[interval]"] === "quarter", JSON.stringify(res.data));
   res = await call("/api/plan/checkout", { method: "POST", cookie: a.cookie, body: { tier: "max", interval: "half" } });
@@ -133,14 +152,16 @@ try {
   check("lifetime is refused while a subscription is running", res.status === 409 && res.data.code === "subscription_active", JSON.stringify(res.data));
 
   // ── founder lifetime ──
-  const b = await owner("founder-b", "100000000000000002");
-  const c = await owner("founder-c", "100000000000000003");
-  const d = await owner("founder-d", "100000000000000004");
+  const { b, c, d, e } = pending;
+  const nd = await relogin(nodiscord);
+  res = await call("/api/plan/lifetime", { method: "POST", cookie: nd.cookie, body: { tier: "pro" } });
+  check("lifetime needs a linked Discord", res.status === 409 && res.data.code === "discord_required", JSON.stringify(res.data));
   res = await call("/api/plan/lifetime", { method: "POST", cookie: b.cookie, body: { tier: "max" } });
   const lifetimeBody = sessions.at(-1);
   check("lifetime is a one-time payment at the lifetime price", res.status === 200 && lifetimeBody.mode === "payment" && lifetimeBody["line_items[0][price]"] === "price_max_life" && lifetimeBody["metadata[lifetime]"] === "1" && Number(lifetimeBody.expires_at) > Date.now() / 1000, JSON.stringify(lifetimeBody));
   res = await call("/api/plan/lifetime", { method: "POST", cookie: c.cookie, body: { tier: "pro" } });
   check("the second founder slot is held", res.status === 200);
+  const cSessionId = `cs_${sessionSeq}`;
   res = await call("/api/plan/lifetime", { method: "POST", cookie: d.cookie, body: { tier: "pro" } });
   check("with every slot held, lifetime is sold out", res.status === 410 && res.data.code === "sold_out", JSON.stringify(res.data));
   res = await call("/api/plan/lifetime", { method: "POST", cookie: d.cookie, body: { tier: "gold" } });
@@ -160,7 +181,17 @@ try {
   plan = await guildPlan(b.guild);
   check("a stray cancelled subscription does not take lifetime away", plan.plan === "max" && plan.lifetime === true, JSON.stringify(plan));
 
-  await deliver("checkout.session.expired", { id: "cs_c", client_reference_id: c.id, metadata: { accountId: c.id, tier: "pro", lifetime: "1" } });
+  const cSession = cSessionId;
+  await deliver("checkout.session.expired", { id: "cs_some_older_session", client_reference_id: c.id, metadata: { accountId: c.id, tier: "pro", lifetime: "1" } });
+  res = await call("/api/plan/lifetime", { method: "POST", cookie: d.cookie, body: { tier: "pro" } });
+  check("an older session expiring does not free a newer checkout's slot", res.status === 410, JSON.stringify(res.data));
+  app.kill("SIGTERM");
+  await once(app, "exit");
+  app = await startApp();
+  for (const who of [b, c, d, e]) Object.assign(who, await relogin(who));
+  res = await call("/api/plan/lifetime", { method: "POST", cookie: d.cookie, body: { tier: "pro" } });
+  check("held slots survive a restart", res.status === 410, JSON.stringify(res.data));
+  await deliver("checkout.session.expired", { id: cSession, client_reference_id: c.id, metadata: { accountId: c.id, tier: "pro", lifetime: "1" } });
   res = await call("/api/plan/lifetime", { method: "POST", cookie: d.cookie, body: { tier: "pro" } });
   check("an expired checkout gives its slot back", res.status === 200, JSON.stringify(res.data));
   await deliver("checkout.session.completed", { id: "cs_d", client_reference_id: d.id, customer: `cus_${d.id}`, payment_status: "paid", payment_intent: "pi_d", amount_total: 17999, currency: "usd", metadata: { accountId: d.id, tier: "pro", lifetime: "1" } });
@@ -172,14 +203,25 @@ try {
   res = await call("/api/internal/founders", { headers: { authorization: `Bearer ${BOT_SECRET}` } });
   check("KOBAbot can read the founder list", res.status === 200 && Array.isArray(res.data.discordIds), JSON.stringify(res.data));
 
+  // A chargeback on D's lifetime payment takes it away, paying for something else does not bring it back, winning does.
+  await deliver("charge.dispute.created", { id: "dp_d", charge: "ch_d", payment_intent: "pi_d", customer: `cus_${d.id}`, status: "needs_response", amount: 17999, currency: "usd", metadata: {} });
+  plan = await guildPlan(d.guild);
+  check("a chargeback on the lifetime payment takes lifetime away", plan.plan === "basic" && !plan.lifetime, JSON.stringify(plan));
+  await deliver("checkout.session.completed", { id: "cs_d_other", client_reference_id: d.id, customer: `cus_${d.id}`, payment_status: "paid", amount_total: 999, currency: "usd", metadata: { accountId: d.id, tier: "pro", interval: "month" } });
+  plan = await guildPlan(d.guild);
+  check("paying for something else does not restore a charged-back lifetime", !plan.lifetime, JSON.stringify(plan));
+  await deliver("charge.dispute.closed", { id: "dp_d", charge: "ch_d", payment_intent: "pi_d", customer: `cus_${d.id}`, status: "won", amount: 17999, currency: "usd", metadata: {} });
+  plan = await guildPlan(d.guild);
+  check("a won dispute gives the lifetime back", plan.lifetime === true && plan.founder === true, JSON.stringify(plan));
+
   await deliver("charge.refunded", { id: "ch_b_partial", payment_intent: "pi_b", refunded: false, amount_refunded: 1000, currency: "usd" });
   plan = await guildPlan(b.guild);
   check("a partial refund keeps lifetime", plan.plan === "max" && plan.lifetime === true);
   await deliver("charge.refunded", { id: "ch_b", payment_intent: "pi_b", refunded: true, amount_refunded: 29999, currency: "usd" });
   plan = await guildPlan(b.guild);
   check("a full refund takes lifetime and the founder perks back", plan.plan === "basic" && plan.lifetime === false && plan.founder === false, JSON.stringify(plan));
-  res = await call("/api/plan/lifetime", { method: "POST", cookie: c.cookie, body: { tier: "pro" } });
-  check("a refunded slot can be sold again", res.status === 200, JSON.stringify(res.data));
+  const both = await Promise.all([c, e].map((who) => call("/api/plan/lifetime", { method: "POST", cookie: who.cookie, body: { tier: "pro" } })));
+  check("two buyers racing for the last slot: exactly one gets it", both.filter((r) => r.status === 200).length === 1 && both.filter((r) => r.status === 410).length === 1, JSON.stringify(both.map((r) => r.status)));
 } catch (error) {
   console.error(`\nfounder check failed: ${error?.stack ?? error}`);
   failures += 1;

@@ -350,16 +350,21 @@ const STRIPE_LIFETIME_PRICES: Record<BillingTier, string> = {
 };
 const FOUNDER_SLOTS = Math.max(0, Math.trunc(Number(process.env.FOUNDER_LIFETIME_SLOTS ?? 10)) || 0);
 // A checkout holds a slot while it is open (Stripe's shortest session is 30 minutes), so the last slot cannot sell twice.
+// Holds are saved with the database and keyed by Stripe session, so a restart or an old session cannot free a slot early.
 const FOUNDER_HOLD_MS = 31 * 60_000;
-const founderHolds = new Map<string, number>();
+const ASYNC_PAYMENT_HOLD_MS = 7 * 86_400_000;
+function founderHolds() {
+  if (!Array.isArray(db.founderHolds)) db.founderHolds = [];
+  const now = Date.now();
+  db.founderHolds = db.founderHolds.filter((hold) => hold.until > now);
+  return db.founderHolds;
+}
 function foundersSold() {
   return db.accounts.filter((entry) => entry.planLifetime).length;
 }
 function founderSlotsLeft(exceptAccountId = "") {
-  const now = Date.now();
-  for (const [id, until] of founderHolds) if (until <= now) founderHolds.delete(id);
-  const held = [...founderHolds.keys()].filter((id) => id !== exceptAccountId).length;
-  return Math.max(0, FOUNDER_SLOTS - foundersSold() - held);
+  const held = new Set(founderHolds().filter((hold) => hold.accountId !== exceptAccountId).map((hold) => hold.accountId));
+  return Math.max(0, FOUNDER_SLOTS - foundersSold() - held.size);
 }
 const stripePrice = (tier: BillingTier, interval: BillingInterval) => STRIPE_PRICES[tier][interval];
 
@@ -3319,11 +3324,16 @@ function keepLifetimeFloor(account: Account) {
 
 /** Grants a paid founder lifetime checkout. Safe to run twice for the same payment. */
 function grantLifetime(account: Account, tier: BillingTier, paymentIntent: string) {
+  if (!account.planLifetime && db.accounts.filter((entry) => entry.planLifetime && entry.id !== account.id).length >= FOUNDER_SLOTS) {
+    // Paid after the last slot sold. The customer keeps what they paid for; staff decide whether to refund.
+    account.founderOverLimit = true;
+    console.error(`Founder lifetime paid over the ${FOUNDER_SLOTS}-slot limit by account ${account.id}; review it in the staff dashboard.`);
+  }
   account.planLifetime = TIER_RANK[tier] >= TIER_RANK[account.planLifetime ?? "basic"] ? tier : account.planLifetime;
   if (paymentIntent) account.lifetimePaymentIntent = paymentIntent;
   account.founder = true;
   account.founderAt = account.founderAt ?? Date.now();
-  founderHolds.delete(account.id);
+  db.founderHolds = founderHolds().filter((hold) => hold.accountId !== account.id);
   keepLifetimeFloor(account);
   save();
 }
@@ -3483,6 +3493,11 @@ async function handleStripeEvent(event: any) {
     if (fundsReturned) {
       const released = await accountForDispute(dispute).catch(() => null);
       if (released) restorePlanAfterChargeback(released, dispute);
+      // A won dispute on the lifetime payment gives the lifetime back.
+      if (released?.lifetimeDisputed && String(dispute?.payment_intent || "") === released.lifetimePaymentIntent) {
+        grantLifetime(released, released.lifetimeDisputed, released.lifetimePaymentIntent);
+        released.lifetimeDisputed = undefined;
+      }
       if (!releaseDisputeBlock(dispute)) {
         if (released) save();
         return;
@@ -3506,12 +3521,20 @@ async function handleStripeEvent(event: any) {
     }
     blockDisputeTargets(account, dispute);
     revokePlanForChargeback(account, dispute);
+    // A chargeback on the lifetime payment takes the lifetime away for good unless the dispute is won,
+    // so paying again for something else (which lifts other chargeback holds) cannot bring it back.
+    if (account.planLifetime && String(dispute?.payment_intent || "") === account.lifetimePaymentIntent) {
+      account.lifetimeDisputed = account.planLifetime;
+      revokeLifetime(account);
+    }
     logDispute(account, dispute, event, "blocked");
     save();
     return;
   }
-  if (event.type === "checkout.session.expired" && object.metadata?.lifetime === "1") {
-    founderHolds.delete(String(object.client_reference_id || object.metadata?.accountId || ""));
+  if ((event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") && object.metadata?.lifetime === "1") {
+    // Only this session's own hold is released; a newer checkout by the same owner keeps its slot.
+    db.founderHolds = founderHolds().filter((hold) => hold.key !== String(object.id || ""));
+    save();
     return;
   }
   if (event.type === "charge.refunded") {
@@ -3577,6 +3600,11 @@ async function handleStripeEvent(event: any) {
     if (object.metadata?.lifetime === "1") {
       // A one-time founder payment. Async methods complete later, so only a paid session grants it.
       if (tier && String(object.payment_status || "") === "paid") grantLifetime(account, tier, String(object.payment_intent || ""));
+      else {
+        // A bank payment settles later: keep the slot until it succeeds or fails.
+        for (const hold of founderHolds()) if (hold.key === String(object.id || "")) hold.until = Date.now() + ASYNC_PAYMENT_HOLD_MS;
+        save();
+      }
       return;
     }
     if (object.subscription) account.stripeSubscriptionId = String(object.subscription);
@@ -4924,12 +4952,18 @@ async function handleRequest(req: any, res: any) {
     if (activeSubscription(account)) {
       return json(res, 409, { ok: false, code: "subscription_active", error: "Cancel your current subscription in Manage billing first, then buy lifetime, so you are not charged twice." });
     }
-    if (founderSlotsLeft(account.id) <= 0) return json(res, 410, { ok: false, code: "sold_out", error: "Founder lifetime is sold out." });
+    // The Founder role goes to a Discord account, and a linked Discord makes slot hoarding with throwaway accounts harder.
+    if (!account.discordId) return json(res, 409, { ok: false, code: "discord_required", error: "Link your Discord account first. The Founder role is given to it." });
     const lockKey = `lifetime:${account.id}`;
     if (billingLocks.has(lockKey)) return json(res, 409, { ok: false, code: "checkout_in_progress", error: "A checkout is already being created. Please wait a moment." });
     if (!allowBillingAttempt(lockKey)) {
       return json(res, 429, { ok: false, code: "rate_limited", error: "Too many checkout attempts. Please wait a few minutes before trying again.", retryAfter: Math.ceil(BILLING_ATTEMPT_WINDOW_MS / 1000) });
     }
+    // The check and the hold happen together, before any await, so two buyers cannot both take the last slot.
+    if (founderSlotsLeft(account.id) <= 0) return json(res, 410, { ok: false, code: "sold_out", error: "Founder lifetime is sold out." });
+    const hold = { key: `pending:${account.id}:${Date.now()}`, accountId: account.id, until: Date.now() + FOUNDER_HOLD_MS };
+    db.founderHolds = [...founderHolds().filter((entry) => entry.accountId !== account.id), hold];
+    save();
     billingLocks.add(lockKey);
     try {
       const customer = await ensureStripeCustomer(account);
@@ -4950,10 +4984,13 @@ async function handleRequest(req: any, res: any) {
         idempotencyKey: `koba-lifetime-${account.id}-${tier}-${Math.floor(Date.now() / 300_000)}`,
       });
       if (!checkout?.url) throw new Error("Stripe did not return a checkout URL.");
-      founderHolds.set(account.id, Date.now() + FOUNDER_HOLD_MS);
+      hold.key = String(checkout.id || hold.key);
+      save();
       recordBillingAttempt(lockKey);
       return json(res, 200, { ok: true, url: checkout.url, tier, provider: "stripe" });
     } catch (err) {
+      db.founderHolds = founderHolds().filter((entry) => entry !== hold);
+      save();
       console.error("Stripe lifetime checkout failed:", err instanceof Error ? err.message : err);
       return json(res, 502, { ok: false, error: "Card checkout is temporarily unavailable. Please try again." });
     } finally {
