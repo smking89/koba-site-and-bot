@@ -781,8 +781,6 @@ async function callBridge(pathname: string, { method = "GET", body, timeout = 60
 // The bridge secret lets this site act on every server the bot is in, so each
 // account must prove it manages the one it names. KOBAbot answers from Discord.
 const GUILD_ACCESS_TTL_MS = 60_000;
-// While the bot is unreachable, an account it recently confirmed may still queue work.
-const GUILD_ACCESS_STALE_MS = 24 * 3_600_000;
 const guildAccess = new Map<string, { ok: boolean; at: number }>();
 async function assertGuildAccess(session: Session | null, guildId: string) {
   const account = accountForSession(session);
@@ -797,11 +795,13 @@ async function assertGuildAccess(session: Session | null, guildId: string) {
       const result = await callBridge(`/v1/guilds/${guildId}/access/${account.discordId}`, { timeout: 4000 });
       ok = result.canManage === true;
       if (guildAccess.size > 1000) guildAccess.clear();
-      guildAccess.set(key, { ok, at: Date.now() });
+      if (ok) guildAccess.set(key, { ok, at: Date.now() });
+      else guildAccess.delete(key);
     } catch (err) {
-      const outage = err instanceof BridgeError && err.status === 502;
-      if (!outage || !cached?.ok || Date.now() - cached.at > GUILD_ACCESS_STALE_MS) throw err;
-      ok = true;
+      // Fail closed: while the bot cannot confirm Manage Server, nothing that needs it goes through,
+      // even for an owner verified earlier. An older answer must not stand in for a fresh one.
+      guildAccess.delete(key);
+      throw err;
     }
   }
   if (!ok) throw new BridgeError("You need the Manage Server permission on that Discord server.", 403);
@@ -5592,6 +5592,7 @@ async function handleRequest(req: any, res: any) {
     if (!isRead && session.role !== "owner" && !isDailyClaim && !isPassClaim) return json(res, 403, { ok: false, error: "Owner access only." });
     if (parts.some((part) => !part || part === "." || part === "..")) return json(res, 400, { ok: false, error: "Invalid bridge path." });
     const ownKobaId = parts[0] === "players" && Boolean(session.kobaId) && parts[1]?.toLowerCase() === String(session.kobaId).toLowerCase();
+    const query = new URLSearchParams(url.search);
     let body = isRead ? undefined : await readBody(req);
     try {
       if (session.role === "owner" && !ownKobaId) {
@@ -5599,12 +5600,15 @@ async function handleRequest(req: any, res: any) {
         // official updates, other players) are not part of the dashboard.
         if (parts[0] !== "guilds" || !parts[1]) return json(res, 403, { ok: false, error: "That bridge route is not available." });
         await assertGuildAccess(session, parts[1]);
-        if (body) {
-          body = { ...body, actor: session.name };
-          if ("actorId" in body) body.actorId = accountForSession(session)?.discordId;
-        }
+        // The bot acts as the signed-in owner, never as someone the browser names: the actor is always
+        // set here, in the body and in the query string, whatever the request sent.
+        const actorId = accountForSession(session)?.discordId ?? "";
+        if (!isRead) body = { ...(body && typeof body === "object" ? body : {}), actor: session.name, actorId };
+        query.delete("actorId");
+        if (query.has("actor") || isRead) query.set("actor", actorId);
       }
-      const target = `/v1/${parts.map(encodeURIComponent).join("/")}${url.search}`;
+      const search = query.toString();
+      const target = `/v1/${parts.map(encodeURIComponent).join("/")}${search ? `?${search}` : ""}`;
       return json(res, 200, await callBridge(target, { method: req.method, body, timeout: isPassClaim ? 20000 : 6000 }));
     } catch (err: any) {
       return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Bot bridge error" });

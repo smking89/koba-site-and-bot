@@ -359,7 +359,9 @@ async function route({ method, parts, body, query }) {
   // must prove they manage this Discord server; the bridge secret alone is not
   // enough to spend an owner's trial.
   if (area === 'plan') {
-    const seatActor = String(body?.actorId ?? query?.get('actor') ?? '').trim();
+    // Changes only trust the actor in the body, which the site always sets to the signed-in owner. A query value may only
+    // select whose seats are shown.
+    const seatActor = String((method === 'GET' ? body?.actorId ?? query?.get('actor') : body?.actorId) ?? '').trim();
     const hasSeatActor = /^\d{17,20}$/.test(seatActor);
     if (method === 'GET' && !itemId) {
       return { plan: guildPlan(guild.id), trial: trialForGuild(guild.id), seats: hasSeatActor ? seatView(seatActor) : null };

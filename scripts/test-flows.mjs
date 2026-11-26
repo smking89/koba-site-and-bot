@@ -37,6 +37,7 @@ const commands = [];
 let bridgeDown = false;
 let bridgeDelayMs = 0;
 let failOnCommand = "";
+const planCalls = [];
 let checks = 0;
 const failures = [];
 
@@ -131,6 +132,24 @@ const bridge = createServer((req, res) => {
   const accessRoute = /^\/v1\/guilds\/(\d+)\/access\/(\d+)$/.exec(url.pathname);
   if (accessRoute && req.method === "GET") {
     return send(200, { ok: true, member: true, owner: false, canManage: accessRoute[1] === GUILD && accessRoute[2] === OWNER_DISCORD });
+  }
+  // Plan routes record who the bot was told is acting, so the actor checks below can see it.
+  if (/^\/v1\/guilds\/\d+\/plan(\/|$)/.test(url.pathname)) {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => {
+      let body = null;
+      try {
+        body = raw ? JSON.parse(raw) : null;
+      } catch {
+        body = null;
+      }
+      planCalls.push({ method: req.method, actor: url.searchParams.get("actor"), actorId: body?.actorId ?? null });
+      send(200, { ok: true });
+    });
+    return;
   }
   const consoleRoute = /^\/v1\/guilds\/(\d+)\/console$/.exec(url.pathname);
   if (consoleRoute && req.method === "POST") {
@@ -336,6 +355,17 @@ try {
   expect(status.data.ok === true && status.data.pendingDeletes === 1, "owner status reports the pending-delete badge");
   const recovered = await waitForState(owner.cookie, (data) => data.entities.spawned.find((row) => row.id === stillPending[0].id)?.status === "removed");
   expect(Boolean(recovered), "a healthy status poll retries the pending delete");
+
+  // ── the bridge always acts as the signed-in owner ────────────────────────
+  const VICTIM = "999999999999999990";
+  const spoofPost = await call(`/api/bot/guilds/${GUILD}/plan/attach?actor=${VICTIM}&actorId=${VICTIM}`, { method: "POST", cookie: owner.cookie, body: { actorId: VICTIM } });
+  const postCall = planCalls.at(-1);
+  expect(spoofPost.data.ok === true && postCall?.method === "POST", "owner plan change reaches the bot");
+  expect(postCall?.actorId === OWNER_DISCORD && postCall?.actor === OWNER_DISCORD, `a change names the signed-in owner, not the one in the request (${JSON.stringify(postCall)})`);
+  await call(`/api/bot/guilds/${GUILD}/plan/detach?actor=${VICTIM}`, { method: "POST", cookie: owner.cookie });
+  expect(planCalls.at(-1)?.actorId === OWNER_DISCORD && planCalls.at(-1)?.actor === OWNER_DISCORD, "a change without a body still names the signed-in owner");
+  await call(`/api/bot/guilds/${GUILD}/plan?actor=${VICTIM}`, { cookie: owner.cookie });
+  expect(planCalls.at(-1)?.method === "GET" && planCalls.at(-1)?.actor === OWNER_DISCORD, "reading seats shows the signed-in owner's seats");
 
   // ── presets: dedupe and round-trip ───────────────────────────────────────
   const stamp = Date.now().toString(36);

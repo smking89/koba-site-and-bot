@@ -321,4 +321,6 @@ guild.members = savedMembers;
 for (const command of ['teleport "a" "b"; quit', 'teleport "a"\nquit', 'quit']) {
   r = await call('POST', '/v1/guilds/111/console', { command }); assert.equal(r.status, 400, command); assert.match(r.json.error, /cannot contain|not allowed/);
 }
+// a seat change trusts only the actor in the body: a query string cannot choose whose seats move
+r = await call('POST', '/v1/guilds/111/plan/attach?actor=222222222222222222', {}); assert.equal(r.status, 400); assert.match(r.json.error, /Link Discord/);
 stop(); console.log('bridge: all passed'); process.exit(0);
