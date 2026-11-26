@@ -553,6 +553,14 @@ export type Account = {
   planStatus?: "active" | "trialing" | "past_due" | "canceled" | "unpaid" | "incomplete" | "incomplete_expired" | "paused";
   planExpiresAt?: number | null;
   planTrial?: boolean;
+  /** How the subscription renews, so add-on seats only go on intervals they can share a subscription with. */
+  planInterval?: "month" | "quarter" | "half" | "year";
+  /** A founder lifetime plan: this tier for good, without a subscription. Its slots are the tier's own server limits. */
+  planLifetime?: "pro" | "max" | null;
+  lifetimePaymentIntent?: string;
+  /** Founder perks (profile badge, Discord role) from a lifetime purchase. */
+  founder?: boolean;
+  founderAt?: number;
   /**
    * Dispute ids that currently revoke the plan. Non-empty means the account is
    * treated as Basic by KOBAbot, even while Stripe still calls the subscription
@@ -586,7 +594,7 @@ export type BillingChange = {
   /** `dispute` is a chargeback: it blocked access, or a won dispute released it. */
   op: "add" | "remove" | "plan" | "cancel" | "dispute";
   quantity: number;
-  interval: "month" | "year";
+  interval: "month" | "quarter" | "half" | "year" | "lifetime";
   /** Set for `plan` entries: which tier was bought. */
   plan?: "pro" | "max";
   /** Extra servers after the change. */

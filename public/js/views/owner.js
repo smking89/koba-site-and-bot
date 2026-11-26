@@ -1,5 +1,5 @@
 import { esc, fmt, icon, timeAgo, toast } from "../ui.js";
-import { addPlanServer, botStatus, botOverview, bridgeGet, bridgeSend, checkoutPlan, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, removePlanServer, saveGuild, startTrial, unlinkGuild } from "../api.js";
+import { addPlanServer, botStatus, botOverview, bridgeGet, bridgeSend, checkoutPlan, checkoutLifetime, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, removePlanServer, saveGuild, startTrial, unlinkGuild } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
 
@@ -52,7 +52,7 @@ export function render(state, ctx) {
     session: ctx?.session,
     displayName: ctx?.session?.name ?? "Business account",
     compact: true,
-    tags: `<span class="tag tag--green">Business account</span>${ctx?.session?.region ? `<span class="tag" title="${esc(regionLabel(ctx.session.region))}">${esc(regionCode(ctx.session.region))}</span>` : ""}${ctx?.session?.email ? `<span class="tag tag--mono">${esc(ctx.session.email)}</span>` : ""}`,
+    tags: `<span class="tag tag--green">Business account</span>${ctx?.session?.founder ? `<span class="tag tag--founder" title="Founder lifetime owner">★ Founder</span>` : ""}${ctx?.session?.region ? `<span class="tag" title="${esc(regionLabel(ctx.session.region))}">${esc(regionCode(ctx.session.region))}</span>` : ""}${ctx?.session?.email ? `<span class="tag tag--mono">${esc(ctx.session.email)}</span>` : ""}`,
     subtitle: "Your owner profile · the avatar and banner also appear in the sidebar",
   });
   return `
@@ -239,6 +239,10 @@ export function mount(root, ctx) {
     }
     const plan = result.plan ?? { id: "basic", label: "Basic" };
     const limits = plan.limits ?? {};
+    const lifetime = result.lifetime ?? {};
+    const founderTag = lifetime.owned
+      ? `<span class="tag tag--founder" title="Founder lifetime plan">★ Founder · ${lifetime.owned === "max" ? "Max" : "Pro"} for life</span>`
+      : "";
     const addon = result.addon ?? {};
     const extraServers = Math.max(0, Number(addon.extraServers) || 0);
     const addonMax = Number(addon.max) || 10;
@@ -281,6 +285,9 @@ export function mount(root, ctx) {
     const seatSwap = seats?.active && !attachedHere && otherSeats.length
       ? `<select data-seat-from aria-label="Server to move the seat from" style="min-height:32px;max-width:210px">${otherSeats.map((seat) => `<option value="${esc(seat.id)}">${esc(seat.name || seat.id)}</option>`).join("")}</select><button class="btn btn--sm btn--ghost" type="button" data-seat="transfer">Move that seat here</button>`
       : "";
+    const bundleHint = addon.bundle
+      ? `<span class="hint">Extra servers are billed monthly or yearly. On a 3- or 6-month plan, contact business@koba.games to add one.</span>`
+      : "";
     const linkHint = addon.linkRequired
       ? `<span class="hint">Link Discord to add game servers. <a href="#/link">Link now</a></span>`
       : "";
@@ -290,7 +297,7 @@ export function mount(root, ctx) {
     const trialEnds = plan.expiresAt ? new Date(plan.expiresAt).toLocaleDateString() : "";
     const summary = `<div class="row row--wrap" style="gap:8px"><span class="tag tag--mono">${esc(plan.label || plan.id || "Basic")}</span>
       ${plan.trial ? `<span class="tag tag--green">2-month trial${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : plan.id !== "basic" ? `<span class="tag tag--green">${esc(plan.source || "active")}${trialEnds ? ` · ends ${esc(trialEnds)}` : ""}</span>` : `<span class="tag">no card required</span>`}
-      <span class="hint">${fmt(limits.discordServers ?? 1)} Discord · ${fmt(limits.rconServers ?? 1)} game server${Number(limits.rconServers) === 1 ? "" : "s"}</span>${addonTag}${seatTag}</div>`;
+      <span class="hint">${fmt(limits.discordServers ?? 1)} Discord · ${fmt(limits.rconServers ?? 1)} game server${Number(limits.rconServers) === 1 ? "" : "s"}</span>${addonTag}${seatTag}${founderTag}</div>`;
     const portalButton = result.portalAvailable
       ? `<button class="btn btn--sm btn--ghost" type="button" data-billing-portal>Manage billing</button>`
       : "";
@@ -298,26 +305,46 @@ export function mount(root, ctx) {
       pro: { month: Boolean(result.checkoutAvailable), year: false },
       max: { month: Boolean(result.checkoutAvailable), year: false },
     };
-    const buyButtons = ["pro", "max"].flatMap((tier) =>
-      [["month", "monthly"], ["year", "yearly"]]
-        .filter(([interval]) => options[tier]?.[interval])
-        .map(([interval, label]) => `<button class="btn btn--sm btn--ghost" type="button" data-buy-plan="${tier}" data-buy-interval="${interval}">Buy ${tier === "max" ? "Max" : "Pro"} ${label}</button>`),
-    ).join("");
-    const hasMonthly = ["pro", "max"].some((tier) => options[tier]?.month);
-    const hasYearly = ["pro", "max"].some((tier) => options[tier]?.year);
-    const intervalCopy = hasMonthly && hasYearly ? "monthly or yearly" : hasYearly ? "yearly" : "monthly";
+    // Card checkout: pick how often to pay, then the tier. Only periods with a Stripe price are listed.
+    const PERIODS = [["month", "Monthly"], ["quarter", "Every 3 months"], ["half", "Every 6 months"], ["year", "Yearly"]];
+    const PRICES = {
+      pro: { month: "$9.99/mo", quarter: "$26.99 / 3 mo", half: "$49.99 / 6 mo", year: "$99/yr" },
+      max: { month: "$17.99/mo", quarter: "$47.99 / 3 mo", half: "$89.99 / 6 mo", year: "$179/yr" },
+    };
+    const periods = PERIODS.filter(([interval]) => ["pro", "max"].some((tier) => options[tier]?.[interval]));
+    const buyButtons = periods.length
+      ? `<div class="buy-row">
+          <label class="buy-row__period"><span class="sr-only">How often to pay</span>
+            <select data-buy-period>${periods.map(([interval, label]) => `<option value="${interval}">${label}</option>`).join("")}</select></label>
+          ${["pro", "max"].map((tier) => `<button class="btn btn--sm btn--ghost" type="button" data-buy-plan="${tier}" data-buy-interval="${periods[0][0]}">Buy ${tier === "max" ? "Max" : "Pro"} · <span data-buy-price>${PRICES[tier][periods[0][0]]}</span></button>`).join("")}
+        </div>`
+      : "";
     const buyChoices = buyButtons
-      ? `<span class="hint" style="width:100%">Already decided? Card checkout is available ${intervalCopy}.</span>${buyButtons}`
+      ? `<span class="hint" style="width:100%">Already decided? Pay by card monthly, every 3 or 6 months, or yearly.</span>${buyButtons}`
+      : "";
+    // Founder lifetime: one payment, limited slots, slots tied to the tier's own server limits.
+    const lifetimeOffer = lifetime.available && !lifetime.owned
+      ? lifetime.left > 0
+        ? `<div class="founder-offer">
+            <div><strong>★ Founder lifetime</strong> <span class="tag tag--amber">${fmt(lifetime.left)} of ${fmt(lifetime.slots)} left</span>
+              <p class="hint">Pay once, keep the plan for good: Pro covers 1 game server, Max covers 3. Swap which servers they cover any time. Includes the Founder badge and Discord role.</p></div>
+            <div class="row row--wrap" style="gap:8px">
+              ${lifetime.pro ? `<button class="btn btn--sm btn--primary" type="button" data-buy-lifetime="pro">Pro for life · $179.99</button>` : ""}
+              ${lifetime.max ? `<button class="btn btn--sm btn--primary" type="button" data-buy-lifetime="max">Max for life · $299.99</button>` : ""}
+            </div>
+            ${result.subscriptionActive ? `<p class="hint">Cancel your current subscription in Manage billing first, so you are not charged twice.</p>` : ""}
+          </div>`
+        : `<p class="hint" style="width:100%">★ Founder lifetime is sold out.</p>`
       : "";
     if (plan.id !== "basic") {
-      const canBuy = !result.subscriptionActive && Boolean(buyButtons);
+      const canBuy = !result.subscriptionActive && !lifetime.owned && Boolean(buyButtons);
       const copy = canBuy
         ? `Choose a card plan whenever you're ready to keep ${plan.trial ? "the trial" : "the plan"}.`
         : portalButton
           ? "Use Manage billing to update payment details, switch plans or cancel."
           : "Manage seats, billing and server limits from KOBAbot's <span class=\"mono\">/checkout</span> panel.";
       planBody.innerHTML = `${summary}<p class="hint" style="margin-top:10px">Your ${esc(plan.trial ? "trial" : "plan")} is active. ${copy}</p>${seatHistoryLine}
-        <div class="row row--wrap" style="margin-top:10px;gap:8px">${canBuy ? buyChoices : ""}${addServerButtons}${removeServerButton}${seatButton}${seatSwap}${portalButton}${disconnectButton}${linkHint}</div>`;
+        <div class="row row--wrap" style="margin-top:10px;gap:8px">${canBuy ? buyChoices : ""}${addServerButtons}${removeServerButton}${bundleHint}${seatButton}${seatSwap}${portalButton}${disconnectButton}${linkHint}</div>${lifetimeOffer}`;
       planBody.querySelectorAll("[data-seat]").forEach((button) =>
         button.addEventListener("click", async () => {
           const action = button.dataset.seat;
@@ -457,7 +484,7 @@ export function mount(root, ctx) {
             }
             const money = `${settled ? "" : "≈"}${fmtMoney(value, entry.settledCurrency || entry.currency)}`;
             if (entry.op === "plan") {
-              return `${entry.plan === "max" ? "Max" : "Pro"} ${entry.interval === "year" ? "yearly" : "monthly"} · ${money} · ${when}`;
+              return `${entry.plan === "max" ? "Max" : "Pro"} ${({ year: "yearly", quarter: "every 3 months", half: "every 6 months", lifetime: "lifetime" })[entry.interval] ?? "monthly"} · ${money} · ${when}`;
             }
             return `${entry.op === "remove" ? "−" : "+"}${entry.quantity} server${entry.quantity === 1 ? "" : "s"} · ${money}${Number(value) < 0 ? " credit" : ""} · ${when}`;
           })
@@ -493,15 +520,33 @@ export function mount(root, ctx) {
     }).join("");
     planBody.innerHTML = `${summary}
       <p class="hint" style="margin-top:10px">${requested ? `You chose <strong>${esc(requested === "max" ? "Max" : "Pro")}</strong> at sign-up. ` : ""}The trial starts immediately for this server and is once per Discord owner. It covers 1 Discord server and 1 game server.</p>
-      <div class="row row--wrap" style="margin-top:10px;gap:8px">${choices}${buyChoices}${portalButton}${disconnectButton}</div>`;
+      <div class="row row--wrap" style="margin-top:10px;gap:8px">${choices}${buyChoices}${portalButton}${disconnectButton}</div>${lifetimeOffer}`;
     planBody.querySelectorAll("[data-buy-plan]").forEach((button) =>
       button.addEventListener("click", async () => {
         const tier = button.dataset.buyPlan;
-        const interval = button.dataset.buyInterval === "year" ? "year" : "month";
+        const interval = button.dataset.buyInterval || "month";
         button.disabled = true;
         const checkout = await checkoutPlan(tier, interval);
         button.disabled = false;
         if (!checkout.ok || !checkout.url) return toast(checkout.error || "Checkout is not configured yet.", "error");
+        location.href = checkout.url;
+      }),
+    );
+    planBody.querySelector("[data-buy-period]")?.addEventListener("change", (event) => {
+      const interval = event.target.value;
+      planBody.querySelectorAll("[data-buy-plan]").forEach((button) => {
+        button.dataset.buyInterval = interval;
+        const price = button.querySelector("[data-buy-price]");
+        if (price) price.textContent = PRICES[button.dataset.buyPlan]?.[interval] ?? "";
+        button.disabled = !options[button.dataset.buyPlan]?.[interval];
+      });
+    });
+    planBody.querySelectorAll("[data-buy-lifetime]").forEach((button) =>
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        const checkout = await checkoutLifetime(button.dataset.buyLifetime);
+        button.disabled = false;
+        if (!checkout.ok || !checkout.url) return toast(checkout.error || "Founder checkout is not open yet.", "error");
         location.href = checkout.url;
       }),
     );

@@ -38,6 +38,8 @@ export const env = Object.freeze({
     devGuildId: str('DISCORD_DEV_GUILD_ID'),
     developerIds: list('DEVELOPER_IDS'),
     officialGuildId: str('OFFICIAL_GUILD_ID'),
+    // Founder lifetime owners get this role in the official KOBA Discord.
+    founderRoleId: str('FOUNDER_ROLE_ID'),
     developerLogChannelId: str('DEVELOPER_LOG_CHANNEL_ID'),
   }),
 

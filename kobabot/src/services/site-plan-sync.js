@@ -125,8 +125,49 @@ export async function syncAllGuildPlans(options = {}) {
   return changed;
 }
 
+const SNOWFLAKE = /^\d{15,25}$/;
+
+/**
+ * Gives the Founder role in the official KOBA Discord to every founder lifetime owner the site lists, and takes it
+ * back from anyone no longer listed (a refunded lifetime). Does nothing until FOUNDER_ROLE_ID and OFFICIAL_GUILD_ID are set.
+ */
+export async function syncFounderRoles({ client = null, fetchImpl = fetch } = {}) {
+  const roleId = env.discord.founderRoleId;
+  const guildId = env.discord.officialGuildId;
+  if (!roleId || !guildId || !env.site.botApiSecret) return { ok: false, reason: 'not-configured' };
+  const guild = client?.guilds?.cache?.get(guildId);
+  if (!guild) return { ok: false, reason: 'no-guild' };
+  const role = guild.roles?.cache?.get(roleId);
+  if (!role) return { ok: false, reason: 'no-role' };
+  const response = await fetchImpl(`${env.site.apiUrl}/api/internal/founders`, {
+    headers: { Authorization: `Bearer ${env.site.botApiSecret}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) return { ok: false, reason: `site-${response.status}` };
+  const body = await response.json().catch(() => null);
+  if (!body?.ok || !Array.isArray(body.discordIds)) return { ok: false, reason: 'bad-answer' };
+  const founders = new Set(body.discordIds.map(String).filter((id) => SNOWFLAKE.test(id)));
+  let added = 0;
+  let removed = 0;
+  for (const id of founders) {
+    const member = await guild.members.fetch(id).catch(() => null);
+    if (!member || member.roles.cache.has(roleId)) continue;
+    await member.roles.add(roleId, 'KOBA founder lifetime').then(() => { added += 1; }).catch((error) => log.warn(`Could not give the Founder role to ${id}`, error));
+  }
+  for (const member of role.members?.values?.() ?? []) {
+    if (founders.has(member.id)) continue;
+    await member.roles.remove(roleId, 'No longer a KOBA founder').then(() => { removed += 1; }).catch((error) => log.warn(`Could not take the Founder role from ${member.id}`, error));
+  }
+  if (added || removed) log.info(`Founder roles: ${added} given, ${removed} taken back.`);
+  return { ok: true, added, removed };
+}
+
 export function startPlanSyncLoop({ client = null, intervalMs = 3 * 60_000 } = {}) {
-  const run = () => syncAllGuildPlans({ client }).catch((error) => log.warn('Plan sync failed', error));
+  const run = () =>
+    syncAllGuildPlans({ client })
+      .catch((error) => log.warn('Plan sync failed', error))
+      .then(() => syncFounderRoles({ client }))
+      .catch((error) => log.warn('Founder role sync failed', error));
   const first = setTimeout(run, 20_000);
   const timer = setInterval(run, intervalMs);
   first.unref?.();

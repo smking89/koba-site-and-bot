@@ -265,3 +265,23 @@
     });
   }
 })();
+
+// Founder lifetime: show how many slots are left, or that it is sold out.
+(async () => {
+  const offer = document.querySelector("[data-founder-offer]");
+  const left = offer?.querySelector("[data-founder-left]");
+  if (!offer || !left) return;
+  try {
+    const res = await fetch("/api/founder-slots", { headers: { Accept: "application/json" } });
+    const data = await res.json();
+    if (!data.ok) return;
+    if (!data.open) left.textContent = `limited to ${data.slots} owners · opening soon`;
+    else if (data.left > 0) left.textContent = `${data.left} of ${data.slots} left`;
+    else {
+      left.textContent = "sold out";
+      offer.classList.add("is-sold-out");
+    }
+  } catch {
+    /* the static wording stays */
+  }
+})();

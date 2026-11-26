@@ -30,6 +30,7 @@
     "entities:check": "node --experimental-strip-types scripts/check-entities.mjs",
     "package:zips": "scripts/package-zips.sh",
     "plan:check": "node scripts/check-plan-copy.mjs",
+    "founder:check": "node scripts/check-founder-plans.mjs",
     "billing:check": "node scripts/check-stripe-checkout.mjs",
     "blacklist:check": "node scripts/check-blacklist.mjs",
     "admin:check": "node scripts/check-admin.mjs",

@@ -85,6 +85,10 @@ export function startTrial(tier) {
   return request("/api/plan/trial", { method: "POST", body: { tier } });
 }
 
+export function checkoutLifetime(tier) {
+  return request("/api/plan/lifetime", { method: "POST", body: { tier } });
+}
+
 export function checkoutPlan(tier, interval = "month") {
   return request("/api/plan/checkout", { method: "POST", body: { tier, interval } });
 }

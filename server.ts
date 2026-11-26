@@ -321,20 +321,46 @@ const DEFAULT_GUILD_ID = process.env.KOBABOT_GUILD_ID || "";
 // Stripe Checkout is created server-side so the secret never reaches the browser.
 // Price IDs are recurring; the legacy static URL remains as a monthly fallback.
 type BillingTier = "pro" | "max";
-type BillingInterval = "month" | "year";
+type BillingInterval = "month" | "quarter" | "half" | "year";
+const BILLING_INTERVALS: BillingInterval[] = ["month", "quarter", "half", "year"];
+const billingInterval = (value: unknown): BillingInterval => (BILLING_INTERVALS.includes(value as BillingInterval) ? (value as BillingInterval) : "month");
+/** Plain words for each interval, for errors and logs. */
+const INTERVAL_WORDS: Record<BillingInterval, string> = { month: "monthly", quarter: "every 3 months", half: "every 6 months", year: "yearly" };
 const STRIPE_SECRET_KEY = String(process.env.STRIPE_SECRET_KEY || "").trim();
 const STRIPE_WEBHOOK_SECRET = String(process.env.STRIPE_WEBHOOK_SECRET || "").trim();
 const STRIPE_API_BASE = (process.env.STRIPE_API_BASE || "https://api.stripe.com/v1").replace(/\/+$/, "");
 const STRIPE_PRICES: Record<BillingTier, Record<BillingInterval, string>> = {
   pro: {
     month: String(process.env.STRIPE_PRICE_PRO || "").trim(),
+    quarter: String(process.env.STRIPE_PRICE_PRO_3MO || "").trim(),
+    half: String(process.env.STRIPE_PRICE_PRO_6MO || "").trim(),
     year: String(process.env.STRIPE_PRICE_PRO_ANNUAL || process.env.STRIPE_PRICE_PRO_YEARLY || "").trim(),
   },
   max: {
     month: String(process.env.STRIPE_PRICE_MAX || "").trim(),
+    quarter: String(process.env.STRIPE_PRICE_MAX_3MO || "").trim(),
+    half: String(process.env.STRIPE_PRICE_MAX_6MO || "").trim(),
     year: String(process.env.STRIPE_PRICE_MAX_ANNUAL || process.env.STRIPE_PRICE_MAX_YEARLY || "").trim(),
   },
 };
+// Founder lifetime: one payment (Stripe one-time prices), a fixed number of slots in all, never renewed.
+const STRIPE_LIFETIME_PRICES: Record<BillingTier, string> = {
+  pro: String(process.env.STRIPE_PRICE_PRO_LIFETIME || "").trim(),
+  max: String(process.env.STRIPE_PRICE_MAX_LIFETIME || "").trim(),
+};
+const FOUNDER_SLOTS = Math.max(0, Math.trunc(Number(process.env.FOUNDER_LIFETIME_SLOTS ?? 10)) || 0);
+// A checkout holds a slot while it is open (Stripe's shortest session is 30 minutes), so the last slot cannot sell twice.
+const FOUNDER_HOLD_MS = 31 * 60_000;
+const founderHolds = new Map<string, number>();
+function foundersSold() {
+  return db.accounts.filter((entry) => entry.planLifetime).length;
+}
+function founderSlotsLeft(exceptAccountId = "") {
+  const now = Date.now();
+  for (const [id, until] of founderHolds) if (until <= now) founderHolds.delete(id);
+  const held = [...founderHolds.keys()].filter((id) => id !== exceptAccountId).length;
+  return Math.max(0, FOUNDER_SLOTS - foundersSold() - held);
+}
 const stripePrice = (tier: BillingTier, interval: BillingInterval) => STRIPE_PRICES[tier][interval];
 
 // Extra Discord or game servers are sold as one more recurring item on the
@@ -408,14 +434,23 @@ function prorationDateFrom(value: unknown): { ok: true; date: number } | { ok: f
   return seconds <= now + 5 && now - seconds <= QUOTE_MAX_AGE_SECONDS ? { ok: true, date: seconds } : { ok: false };
 }
 
-/** Which billing interval a subscription actually uses, for the log's wording. */
-function intervalForSubscription(subscription: any): "month" | "year" {
+/** Which billing interval a subscription actually uses, for the log's wording and the add-on rules. */
+function intervalForSubscription(subscription: any): BillingInterval {
   const items: any[] = Array.isArray(subscription?.items?.data) ? subscription.items.data : [];
   for (const item of items) {
-    const recurring = String(item?.price?.recurring?.interval || "");
-    if (recurring === "year" || recurring === "month") return recurring;
     const priceId = String(item?.price?.id || "");
-    if (priceId && (Object.values(STRIPE_PRICES).some((prices) => prices.year === priceId) || seatPrice("year") === priceId)) return "year";
+    for (const prices of Object.values(STRIPE_PRICES)) {
+      const match = BILLING_INTERVALS.find((interval) => prices[interval] && prices[interval] === priceId);
+      if (match) return match;
+    }
+  }
+  for (const item of items) {
+    const recurring = String(item?.price?.recurring?.interval || "");
+    const count = Math.trunc(Number(item?.price?.recurring?.interval_count) || 1);
+    if (recurring === "year") return "year";
+    if (recurring === "month") return count === 6 ? "half" : count === 3 ? "quarter" : "month";
+    const priceId = String(item?.price?.id || "");
+    if (priceId && seatPrice("year") === priceId) return "year";
   }
   return "month";
 }
@@ -592,6 +627,9 @@ function allowQuoteRequest(address: string) {
   }
   return true;
 }
+
+/** 3- and 6-month plans: extra-server seats cannot share their subscription. */
+const bundleInterval = (account: Account) => account.planInterval === "quarter" || account.planInterval === "half";
 
 const activeSubscription = (account: Account) =>
   Boolean(account.stripeSubscriptionId) && ["active", "trialing", "past_due"].includes(String(account.planStatus ?? ""));
@@ -1210,6 +1248,10 @@ function publicPagePayload(record: PublicPageRecord) {
       tracked: db.players.length,
     },
     marketplace: { open: db.store.open, items: marketplaceItems },
+    founder: (() => {
+      const owner = db.accounts.find((entry) => entry.id === record.ownerId);
+      return Boolean(owner?.founder && !planRevoked(owner));
+    })(),
     clans: page.show.clans ? [...clans.values()].sort((a, b) => b.members - a.members || b.kills - a.kills).slice(0, 6) : [],
   };
 }
@@ -3255,6 +3297,46 @@ function applyStripeSubscription(account: Account, subscription: any, fallbackTi
       }, 0)
     : 0;
   account.extraServers = entitled ? Math.min(MAX_EXTRA_SERVERS, itemSeats) : 0;
+  account.planInterval = intervalForSubscription(subscription);
+  keepLifetimeFloor(account);
+  save();
+}
+
+const TIER_RANK: Record<string, number> = { basic: 0, pro: 1, max: 2 };
+/** A lifetime plan is a floor: a subscription can lift the account above it, never drop it below. */
+function keepLifetimeFloor(account: Account) {
+  const lifetime = account.planLifetime;
+  if (!lifetime) return;
+  if ((TIER_RANK[account.plan ?? "basic"] ?? 0) <= TIER_RANK[lifetime]) {
+    // A subscription that has ended is forgotten here, so the lifetime's "active" status is never mistaken for it.
+    if (!activeSubscription(account)) account.stripeSubscriptionId = undefined;
+    account.plan = lifetime;
+    account.planStatus = "active";
+    account.planExpiresAt = null;
+    account.planTrial = false;
+  }
+}
+
+/** Grants a paid founder lifetime checkout. Safe to run twice for the same payment. */
+function grantLifetime(account: Account, tier: BillingTier, paymentIntent: string) {
+  account.planLifetime = TIER_RANK[tier] >= TIER_RANK[account.planLifetime ?? "basic"] ? tier : account.planLifetime;
+  if (paymentIntent) account.lifetimePaymentIntent = paymentIntent;
+  account.founder = true;
+  account.founderAt = account.founderAt ?? Date.now();
+  founderHolds.delete(account.id);
+  keepLifetimeFloor(account);
+  save();
+}
+
+/** A refunded lifetime payment takes the plan and the founder perks back. */
+function revokeLifetime(account: Account) {
+  account.planLifetime = null;
+  account.founder = false;
+  if (!activeSubscription(account)) {
+    account.plan = "basic";
+    account.planExpiresAt = null;
+    account.planStatus = "canceled";
+  }
   save();
 }
 
@@ -3428,6 +3510,35 @@ async function handleStripeEvent(event: any) {
     save();
     return;
   }
+  if (event.type === "checkout.session.expired" && object.metadata?.lifetime === "1") {
+    founderHolds.delete(String(object.client_reference_id || object.metadata?.accountId || ""));
+    return;
+  }
+  if (event.type === "charge.refunded") {
+    // Only a full refund of a founder lifetime payment takes the plan back; partial refunds are goodwill.
+    const intent = String(object.payment_intent || "");
+    const account = intent ? db.accounts.find((entry) => entry.lifetimePaymentIntent === intent) : undefined;
+    if (account && object.refunded === true) {
+      revokeLifetime(account);
+      logBillingChange({
+        accountId: account.id,
+        email: account.email,
+        op: "cancel",
+        quantity: 1,
+        interval: "lifetime",
+        target: 0,
+        proratedAt: Math.floor(Date.now() / 1000),
+        amountDue: -Math.abs(Number(object.amount_refunded) || 0),
+        currency: String(object.currency || "usd"),
+        status: "refunded",
+        sourceId: object.id ? `refund:${object.id}` : undefined,
+        invoiceId: null,
+        settledAmount: null,
+        settledCurrency: null,
+      });
+    }
+    return;
+  }
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const account =
       db.accounts.find((entry) => entry.id === String(object.client_reference_id || object.metadata?.accountId || "")) ??
@@ -3443,7 +3554,7 @@ async function handleStripeEvent(event: any) {
         email: account.email,
         op: "plan",
         quantity: 1,
-        interval: object.metadata?.interval === "year" ? "year" : "month",
+        interval: object.metadata?.lifetime === "1" ? "lifetime" : billingInterval(object.metadata?.interval),
         target: Math.max(0, Number(account.extraServers) || 0),
         proratedAt: Math.floor(Number(object.created) || Date.now() / 1000),
         amountDue: Number.isFinite(total) ? total : null,
@@ -3462,6 +3573,11 @@ async function handleStripeEvent(event: any) {
     if (String(object.payment_status || "") === "paid" && planRevoked(account)) {
       account.chargebackDisputes = [];
       save();
+    }
+    if (object.metadata?.lifetime === "1") {
+      // A one-time founder payment. Async methods complete later, so only a paid session grants it.
+      if (tier && String(object.payment_status || "") === "paid") grantLifetime(account, tier, String(object.payment_intent || ""));
+      return;
     }
     if (object.subscription) account.stripeSubscriptionId = String(object.subscription);
     if (object.subscription) {
@@ -4265,6 +4381,12 @@ async function handleRequest(req: any, res: any) {
     return json(res, 200, { ok: true, skins, categories: STORE_CATEGORIES });
   }
 
+  // Public: how many founder lifetime slots remain, for the pricing page.
+  if (path === "/api/founder-slots" && req.method === "GET") {
+    const open = Boolean(stripeReady && (STRIPE_LIFETIME_PRICES.pro || STRIPE_LIFETIME_PRICES.max));
+    return json(res, 200, { ok: true, open, slots: FOUNDER_SLOTS, left: founderSlotsLeft() });
+  }
+
   if (path === "/api/kit-catalog" && req.method === "GET") {
     return json(res, 200, { ok: true, items: KIT_CATALOG, categories: KIT_CATEGORIES });
   }
@@ -4283,7 +4405,12 @@ async function handleRequest(req: any, res: any) {
       ok: true,
       // `revoked` lets the dashboard explain a chargeback hold even before the
       // bridge answers, e.g. on an account that has not linked Discord yet.
-      session: current ? { ...current, revoked: planRevoked(accountForSession(current)), profile: profileFor(current) } : null,
+      session: current
+        ? (() => {
+            const account = accountForSession(current);
+            return { ...current, revoked: planRevoked(account), founder: Boolean(account?.founder && !planRevoked(account)), profile: profileFor(current) };
+          })()
+        : null,
       providers: { discord: providerReady("discord"), xbox: providerReady("xbox") },
       // Shown on the sign-in screen when a provider is not configured, so the
       // exact callback URL can be copied into the Discord or Entra app.
@@ -4619,12 +4746,22 @@ async function handleRequest(req: any, res: any) {
       const account = accountForSession(session);
       const actor = account?.discordId ? `?actor=${encodeURIComponent(account.discordId)}` : "";
       const result = await callBridge(`/v1/guilds/${guildId}/plan${actor}`);
-      const checkoutOptions = {
-        pro: { month: checkoutOption("pro", "month"), year: checkoutOption("pro", "year") },
-        max: { month: checkoutOption("max", "month"), year: checkoutOption("max", "year") },
+      const checkoutOptions = Object.fromEntries(
+        (["pro", "max"] as BillingTier[]).map((tier) => [tier, Object.fromEntries(BILLING_INTERVALS.map((interval) => [interval, checkoutOption(tier, interval)]))]),
+      );
+      const lifetime = {
+        available: Boolean(stripeReady && (STRIPE_LIFETIME_PRICES.pro || STRIPE_LIFETIME_PRICES.max)),
+        pro: Boolean(stripeReady && STRIPE_LIFETIME_PRICES.pro),
+        max: Boolean(stripeReady && STRIPE_LIFETIME_PRICES.max),
+        slots: FOUNDER_SLOTS,
+        left: founderSlotsLeft(account?.id ?? ""),
+        owned: account?.planLifetime ?? null,
+        founder: Boolean(account?.founder),
       };
       const addon = {
-        available: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account) && !planRevoked(account)),
+        available: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account) && !planRevoked(account) && !bundleInterval(account)),
+        // Stripe keeps every item on one subscription to the same billing period, and seats are sold monthly or yearly.
+        bundle: Boolean(account && bundleInterval(account)),
         // The game server half works without Discord; attaching the seat half needs a
         // linked Discord account, so the dashboard asks for one instead of blocking the sale.
         linkRequired: Boolean(stripeReady && seatPrice("month") && account && activeSubscription(account) && !account.discordId),
@@ -4639,6 +4776,8 @@ async function handleRequest(req: any, res: any) {
         checkoutAvailable: checkoutReady,
         checkoutProvider: stripeReady ? "stripe" : legacyCheckoutUrl ? "external" : null,
         checkoutOptions,
+        lifetime,
+        planInterval: account?.planInterval ?? null,
         portalAvailable: Boolean(stripeConfigured && account?.stripeCustomerId),
         subscriptionActive: Boolean(account && activeSubscription(account)),
         revoked: planRevoked(account),
@@ -4653,6 +4792,7 @@ async function handleRequest(req: any, res: any) {
     const session = sessionOf(req);
     const account = accountForSession(session);
     if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    if (account.planLifetime) return json(res, 409, { ok: false, code: "lifetime_active", error: "This account already has a lifetime plan, so it does not need a trial." });
     if (planRevoked(account)) {
       return json(res, 403, { ok: false, code: "plan_revoked", error: "Access is on Basic after a chargeback. Solve the dispute or buy a plan to start a trial." });
     }
@@ -4685,7 +4825,10 @@ async function handleRequest(req: any, res: any) {
     if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
     const body = await readBody(req);
     const tier = billingTier(body.tier) ?? "pro";
-    const interval: BillingInterval = body.interval === "year" ? "year" : "month";
+    const interval = billingInterval(body.interval);
+    if (account.planLifetime && TIER_RANK[tier] <= TIER_RANK[account.planLifetime]) {
+      return json(res, 409, { ok: false, code: "lifetime_active", error: `This account already has ${account.planLifetime === "max" ? "Max" : "Pro"} for life. Nothing to buy.` });
+    }
     if (activeSubscription(account)) {
       return json(res, 409, {
         ok: false,
@@ -4713,7 +4856,7 @@ async function handleRequest(req: any, res: any) {
           return json(res, 501, {
             ok: false,
             code: "interval_unavailable",
-            error: interval === "year" ? "Annual card checkout is not connected yet. Choose monthly or start the trial." : "Card checkout is not connected for this plan yet. Start the trial or contact business@koba.games.",
+            error: interval !== "month" ? `Paying ${INTERVAL_WORDS[interval]} is not connected yet. Choose another billing period or start the trial.` : "Card checkout is not connected for this plan yet. Start the trial or contact business@koba.games.",
           });
         }
         try {
@@ -4753,9 +4896,66 @@ async function handleRequest(req: any, res: any) {
       }
       return json(res, 501, {
         ok: false,
-        code: interval === "year" ? "interval_unavailable" : "checkout_unavailable",
-        error: interval === "year" ? "Annual card checkout is not connected yet. Choose monthly or start the trial." : "Card checkout is not connected on this site yet. Start the 60-day trial or contact business@koba.games.",
+        code: interval !== "month" ? "interval_unavailable" : "checkout_unavailable",
+        error: interval !== "month" ? `Paying ${INTERVAL_WORDS[interval]} is not connected yet. Choose another billing period or start the trial.` : "Card checkout is not connected on this site yet. Start the 60-day trial or contact business@koba.games.",
       });
+    } finally {
+      billingLocks.delete(lockKey);
+    }
+  }
+
+  // Founder lifetime: one payment for Pro or Max for good, while founder slots last.
+  if (path === "/api/plan/lifetime" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
+    const body = await readBody(req);
+    const tier = billingTier(body.tier);
+    if (!tier) return json(res, 400, { ok: false, error: "Choose Pro or Max." });
+    const price = STRIPE_LIFETIME_PRICES[tier];
+    if (!stripeReady || !price) return json(res, 501, { ok: false, code: "lifetime_unavailable", error: "Founder lifetime checkout is not open yet." });
+    if (planRevoked(account)) return json(res, 403, { ok: false, code: "plan_revoked", error: "Lifetime cannot be bought while a chargeback is open. Contact business@koba.games." });
+    if (account.planLifetime && TIER_RANK[account.planLifetime] >= TIER_RANK[tier]) {
+      return json(res, 409, { ok: false, code: "lifetime_active", error: "This account already has this lifetime plan." });
+    }
+    if (account.planLifetime) {
+      return json(res, 409, { ok: false, code: "lifetime_upgrade", error: "To move a Pro lifetime plan to Max, contact business@koba.games so the price you paid is counted." });
+    }
+    if (activeSubscription(account)) {
+      return json(res, 409, { ok: false, code: "subscription_active", error: "Cancel your current subscription in Manage billing first, then buy lifetime, so you are not charged twice." });
+    }
+    if (founderSlotsLeft(account.id) <= 0) return json(res, 410, { ok: false, code: "sold_out", error: "Founder lifetime is sold out." });
+    const lockKey = `lifetime:${account.id}`;
+    if (billingLocks.has(lockKey)) return json(res, 409, { ok: false, code: "checkout_in_progress", error: "A checkout is already being created. Please wait a moment." });
+    if (!allowBillingAttempt(lockKey)) {
+      return json(res, 429, { ok: false, code: "rate_limited", error: "Too many checkout attempts. Please wait a few minutes before trying again.", retryAfter: Math.ceil(BILLING_ATTEMPT_WINDOW_MS / 1000) });
+    }
+    billingLocks.add(lockKey);
+    try {
+      const customer = await ensureStripeCustomer(account);
+      const origin = requestOrigin(req);
+      const checkout = await stripeRequest<any>("checkout/sessions", {
+        body: {
+          mode: "payment",
+          customer,
+          client_reference_id: account.id,
+          line_items: [{ price, quantity: 1 }],
+          success_url: `${origin}/app/?checkout=success#/owner`,
+          cancel_url: `${origin}/app/?checkout=cancelled#/owner`,
+          expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+          billing_address_collection: "auto",
+          metadata: { accountId: account.id, tier, lifetime: "1" },
+          payment_intent_data: { metadata: { accountId: account.id, tier, lifetime: "1" } },
+        },
+        idempotencyKey: `koba-lifetime-${account.id}-${tier}-${Math.floor(Date.now() / 300_000)}`,
+      });
+      if (!checkout?.url) throw new Error("Stripe did not return a checkout URL.");
+      founderHolds.set(account.id, Date.now() + FOUNDER_HOLD_MS);
+      recordBillingAttempt(lockKey);
+      return json(res, 200, { ok: true, url: checkout.url, tier, provider: "stripe" });
+    } catch (err) {
+      console.error("Stripe lifetime checkout failed:", err instanceof Error ? err.message : err);
+      return json(res, 502, { ok: false, error: "Card checkout is temporarily unavailable. Please try again." });
     } finally {
       billingLocks.delete(lockKey);
     }
@@ -4806,6 +5006,9 @@ async function handleRequest(req: any, res: any) {
     const body = await readBody(req);
     const request = seatRequestFrom(body);
     if (!isSeatRequest(request)) return json(res, request.status, { ok: false, code: request.code, error: request.error });
+    if (request.op === "add" && bundleInterval(account)) {
+      return json(res, 409, { ok: false, code: "bundle_interval", error: `Extra servers are billed monthly or yearly, and your plan renews ${INTERVAL_WORDS[account.planInterval as BillingInterval]}. Contact business@koba.games to add a server.` });
+    }
     const { op, interval, price, quantity } = request;
     // One id per click, reused on a retry: a request that timed out after Stripe
     // applied it is replayed instead of buying the server twice.
@@ -5016,6 +5219,9 @@ async function handleRequest(req: any, res: any) {
     const body = await readBody(req);
     const request = seatRequestFrom(body);
     if (!isSeatRequest(request)) return json(res, request.status, { ok: false, code: request.code, error: request.error });
+    if (request.op === "add" && bundleInterval(account)) {
+      return json(res, 409, { ok: false, code: "bundle_interval", error: `Extra servers are billed monthly or yearly, and your plan renews ${INTERVAL_WORDS[account.planInterval as BillingInterval]}. Contact business@koba.games to add a server.` });
+    }
     const { op, interval, price, quantity } = request;
     // Price checks never queue behind a change, and never lock a customer out of
     // one; they only stop a loop from spending somebody's Stripe quota.
@@ -5188,9 +5394,19 @@ async function handleRequest(req: any, res: any) {
       planStatus: revoked ? "revoked" : planExpired ? "expired" : account.planStatus ?? null,
       planExpiresAt: planExpired || revoked ? null : account.planExpiresAt ?? null,
       extraServers: plan === "basic" ? 0 : Math.max(0, Number(account.extraServers) || 0),
+      lifetime: !revoked && Boolean(account.planLifetime),
+      founder: !revoked && Boolean(account.founder),
       // KOBAbot turns each extra server into a Discord-server seat for this account.
       ownerDiscordId: account.discordId ?? null,
     });
+  }
+
+  // KOBAbot gives founders the Founder role in the KOBA Discord.
+  if (path === "/api/internal/founders" && req.method === "GET") {
+    if (!BOT_API_SECRET) return json(res, 503, { ok: false, error: "BOT_API_SECRET is not set on the dashboard." });
+    if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
+    const discordIds = db.accounts.filter((entry) => entry.founder && entry.discordId && !planRevoked(entry)).map((entry) => String(entry.discordId));
+    return json(res, 200, { ok: true, discordIds: [...new Set(discordIds)] });
   }
 
   if (path === "/api/auth/region" && req.method === "POST") {

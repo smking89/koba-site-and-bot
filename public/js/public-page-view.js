@@ -83,6 +83,7 @@ export function pageMarkup(data = {}, { preview = false } = {}) {
           <div class="pp-name-line">
             <${preview ? "h2" : "h1"}>${esc(page.name || "Your server")}</${preview ? "h2" : "h1"}>
             <span class="pp-chip">Server page</span>
+            ${data.founder ? `<span class="pp-chip pp-chip--founder" title="A KOBA founder">★ Founder</span>` : ""}
           </div>
           <div class="pp-handle">@${esc(page.slug || "yourserver")}${serverLine ? ` <span class="pp-server-line">${serverLine}</span>` : ""}</div>
           <p class="pp-about">${esc(page.about || "Tell people what your community is about.")}</p>
