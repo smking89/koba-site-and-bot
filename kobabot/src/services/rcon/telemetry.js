@@ -17,6 +17,7 @@ import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
 import { classifyDeath, classifyEvent, deliverCause, PLAYER_KILLED_SCIENTIST, rememberUnmatched } from '../death-messages.js';
 import { countdownReply, recordEvent } from '../events-countdown.js';
 import { chatAction, goHome, recordCombat, setHome } from '../homes-service.js';
+import { castVote, isSkipNightTrigger } from '../skip-night.js';
 import { getTeamForUser } from '../../db/repositories/teams.js';
 
 const log = createLogger('telemetry');
@@ -370,12 +371,16 @@ export class TelemetryRouter {
     const reply = countdownReply({ guildId: event.guildId, serverId: server.serverId ?? server.id, player: event.player?.name, message: event.message, channel: event.channel ?? null });
     if (reply && server.send) await server.send(`say ${reply.replace(/[\r\n;]+/g, ' ').slice(0, 240)}`).catch(() => null);
 
-    if (/^!night\b/i.test(event.message)) {
-      const identity = resolveIdentity(event.guildId, event.player?.name);
-      const result = this.nightVotes?.addVote(event.guildId, identity?.userId ?? event.player?.name);
-      if (result?.isNew) {
-        log.info(`Night vote from ${event.player?.name} on ${server.label} (${result.votes} total).`);
+    // Skip-night vote: env.addtime once enough of the players online have voted.
+    if (isSkipNightTrigger(event.guildId, event.message)) {
+      const serverId = server.serverId ?? server.id;
+      const online = this.rconManager?.onlineCount?.(serverId) || this.rconManager?.serverInfo?.(serverId)?.players || 1;
+      const result = castVote({ guildId: event.guildId, serverId, voter: event.player?.name, online });
+      if (result?.skip && server.send) {
+        await server.send(`env.addtime ${result.hours}`).catch(() => null);
+        log.info(`Night skipped on ${server.label} (${result.votes}/${result.needed} votes).`);
       }
+      if (result?.say && server.send) await server.send(`say ${result.say.replace(/[\r\n;"]+/g, ' ').slice(0, 240)}`).catch(() => null);
     }
 
     // Frank answers FAQ keywords in Discord channels (see events/message-create).

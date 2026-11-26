@@ -527,7 +527,7 @@ async function route({ method, parts, body, query }) {
     const rest = parts.slice(4);
     return toolsRoute({ guild, method, area, itemId: rest[0], action: rest[1], body });
   }
-  if (area === 'live' || area === 'sensor' || area === 'stats' || area === 'death-messages' || area === 'countdown' || area === 'homes') {
+  if (area === 'live' || area === 'sensor' || area === 'stats' || area === 'death-messages' || area === 'countdown' || area === 'homes' || area === 'schedules' || area === 'skip-night') {
     const rest = parts.slice(4);
     return liveRoute({ guild, method, area, itemId: rest[0], action: rest[1], body, query, actorId: siteActor(body) });
   }

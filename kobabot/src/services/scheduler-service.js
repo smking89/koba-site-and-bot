@@ -6,6 +6,7 @@ import { sweepStale } from '../db/repositories/lfg.js';
 import { sweepSessions } from '../core/registry.js';
 import { sweepLimits } from '../core/rate-limit.js';
 import { sweepAnnouncements } from './announcement-service.js';
+import { runTask } from './task-runner.js';
 
 const log = createLogger('scheduler');
 
@@ -21,23 +22,12 @@ export function startScheduler(client, { rconManager, tickMs = 15_000 } = {}) {
 
   const executeTask = async (task) => {
     try {
-      if (task.kind === 'command') {
-        const server = rconManager?.connectionFor(task.guild_id);
-        if (!server) {
-          log.warn(`Task ${task.name} skipped: no connected WebRCON server for ${task.guild_id}.`);
-          return;
-        }
-        await server.send(task.command);
-      } else if (task.kind === 'broadcast') {
-        const payload = task.payload ? JSON.parse(task.payload) : {};
-        const channelId = payload.channelId ?? getGuildSettings(task.guild_id).channels.broadcasts;
-        const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
-        if (channel?.isTextBased()) await channel.send(payload.content ?? task.command ?? '').catch(() => null);
-      } else if (task.kind === 'log') {
-        log.info(`[task:${task.guild_id}] ${task.command}`);
-      }
+      const result = await runTask(task, { client, manager: rconManager });
+      if (!result.ok) log.warn(`Task "${task.name}" did not run: ${result.problem ?? 'nothing was sent'}.`);
+      return result;
     } catch (error) {
       log.error(`Task "${task.name}" failed`, error);
+      return { ok: false, sent: 0, problem: 'The task failed.' };
     } finally {
       markTaskRun(task.id, Number(task.interval_seconds));
     }

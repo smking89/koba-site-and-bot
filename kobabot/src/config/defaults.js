@@ -577,6 +577,18 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     quickChatTeamHome: '',
   },
 
+  // Skip night by vote (skip-night.js): env.addtime <hours> once enough online players vote.
+  skipNight: {
+    enabled: false,
+    trigger: '!night',
+    quickChat: '',
+    percent: 60,
+    minVotes: 2,
+    hours: 8,
+    voteWindowMinutes: 5,
+    cooldownMinutes: 30,
+  },
+
   // Map details per game server, set on the Business dashboard: { [serverId]: { mapSize, mapSeed, iconUrl } }.
   serverProfiles: {},
 });

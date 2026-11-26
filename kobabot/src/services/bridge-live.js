@@ -11,6 +11,10 @@ import { isStaffMember } from './staff-service.js';
 import { ALL_CAUSES, CAUSE_GROUPS, CHANNEL_KINDS, PLACEHOLDERS, deathMessageSettings, deliverCause, unmatchedFor } from './death-messages.js';
 import { activeEvents, countdownSettings } from './events-countdown.js';
 import { HOME_DEFAULTS, deleteHome, homeSettings, listHomes } from './homes-service.js';
+import { SKIP_NIGHT_DEFAULTS, skipNightSettings } from './skip-night.js';
+import { getTask, listTasks, removeTask, setTaskEnabled, upsertTask } from '../db/repositories/tasks.js';
+import { runTask, singleLine } from './task-runner.js';
+import { assertPlanLimit, countScheduledTasks } from './plan-service.js';
 
 /**
  * Business dashboard phase 2 routes on the bot bridge:
@@ -95,6 +99,8 @@ export async function liveRoute({ guild, method, area, itemId, body = {}, query,
     };
   }
 
+  if (area === 'schedules') return schedulesRoute({ guild, method, itemId, body, actorId, manager });
+  if (area === 'skip-night') return skipNightRoute({ guild, method, itemId, body, actorId });
   if (area === 'homes') return homesRoute({ guild, method, itemId, body, actorId });
   if (area === 'death-messages') return deathMessagesRoute({ guild, method, itemId, body, actorId, manager });
   if (area === 'countdown') return countdownRoute({ guild, method, itemId, body, actorId, manager });
@@ -318,6 +324,155 @@ async function homesRoute({ guild, method, itemId, body, actorId }) {
     if (!deleteHome(guild.id, serverId, ownerType, ownerId)) throw new ValidationError('That home was already removed.');
     recordSettingsAudit(guild.id, actorId, 'homes', null, { action: 'deleted', serverId, ownerType, ownerId });
     return { ...homesView(guild), message: 'Home removed.' };
+  }
+  return null;
+}
+
+/* ── skip night ─────────────────────────────────────────────────────────── */
+
+async function skipNightRoute({ guild, method, itemId, body, actorId }) {
+  if (method === 'GET' && !itemId) return { settings: skipNightSettings(guild.id) };
+  if (method === 'PUT' && !itemId) {
+    const next = {};
+    const limits = { percent: [1, 100], minVotes: [1, 50], hours: [1, 23], voteWindowMinutes: [1, 30], cooldownMinutes: [0, 720] };
+    for (const [field, fallback] of Object.entries(SKIP_NIGHT_DEFAULTS)) {
+      if (body?.[field] === undefined) continue;
+      if (typeof fallback === 'boolean') next[field] = body[field] === true;
+      else if (typeof fallback === 'number') {
+        const value = Math.trunc(Number(body[field]));
+        const [min, max] = limits[field];
+        if (!Number.isInteger(value) || value < min || value > max) throw new ValidationError(`${field} must be a whole number from ${min} to ${max}.`);
+        next[field] = value;
+      } else {
+        const text = clean(body[field], 80);
+        if (/\s/.test(text)) throw new ValidationError('The vote word and quick-chat phrase cannot contain spaces.');
+        next[field] = text;
+      }
+    }
+    const merged = { ...skipNightSettings(guild.id), ...next };
+    if (merged.enabled && !merged.trigger && !merged.quickChat) throw new ValidationError('Set a vote word or a quick-chat phrase.');
+    patchGuildSetting(guild.id, 'skipNight', merged, { actorId });
+    return { settings: skipNightSettings(guild.id), message: 'Skip night saved.' };
+  }
+  return null;
+}
+
+/* ── scheduled messages and command groups ──────────────────────────────── */
+
+const TASK_KINDS = ['say', 'command', 'broadcast'];
+const MAX_COMMANDS = 20;
+
+function taskView(task, servers) {
+  let payload = {};
+  try {
+    payload = task.payload ? JSON.parse(task.payload) : {};
+  } catch {
+    payload = {};
+  }
+  return {
+    id: task.id,
+    name: task.name,
+    kind: task.kind,
+    manual: payload.manual === true,
+    everyMinutes: Math.round(Number(task.interval_seconds) / 60),
+    enabled: Boolean(task.enabled),
+    serverId: payload.serverId ?? null,
+    server: payload.serverId === 'all' ? 'All servers' : servers.get(payload.serverId) ?? (payload.serverId ? 'Removed server' : 'First connected server'),
+    message: task.kind === 'say' ? payload.message ?? task.command ?? '' : task.kind === 'broadcast' ? payload.content ?? '' : '',
+    commands: task.kind === 'command' ? (Array.isArray(payload.commands) ? payload.commands : [task.command].filter(Boolean)) : [],
+    channelId: payload.channelId ?? null,
+    lastRunAt: task.last_run_at ? Number(task.last_run_at) : null,
+    nextRunAt: task.enabled && !payload.manual && task.next_run_at ? Number(task.next_run_at) : null,
+  };
+}
+
+function schedulesView(guild, manager) {
+  const servers = new Map(listServers(guild.id).map((server) => [server.id, server.label]));
+  return {
+    tasks: listTasks(guild.id).map((task) => taskView(task, servers)),
+    servers: serversFor(guild.id, manager),
+  };
+}
+
+function ownTask(guildId, id) {
+  const task = getTask(String(id ?? ''));
+  if (!task || task.guild_id !== guildId) throw new ValidationError('That task is not part of this Discord.');
+  return task;
+}
+
+async function schedulesRoute({ guild, method, itemId, body, actorId, manager }) {
+  if (method === 'GET' && !itemId) return schedulesView(guild, manager);
+
+  if (method === 'POST' && (!itemId || itemId === 'save')) {
+    const existing = body.id ? ownTask(guild.id, body.id) : null;
+    if (!existing) assertPlanLimit(guild.id, 'scheduledTasks', countScheduledTasks(guild.id), 'scheduled tasks');
+    const name = clean(body.name, 60);
+    if (!name) throw new ValidationError('Give the task a name.');
+    const kind = TASK_KINDS.includes(body.kind) ? body.kind : null;
+    if (!kind) throw new ValidationError('Choose what the task does.');
+    const manual = kind === 'command' && body.manual === true;
+    const everyMinutes = Math.trunc(Number(body.everyMinutes));
+    if (!manual && (!Number.isInteger(everyMinutes) || everyMinutes < 1 || everyMinutes > 10080)) throw new ValidationError('Run it every 1 to 10080 minutes (one week).');
+    const payload = { manual };
+    if (kind !== 'broadcast') {
+      const serverId = clean(body.serverId, 40) || 'all';
+      if (serverId !== 'all' && !listServers(guild.id).some((server) => server.id === serverId)) throw new ValidationError('That game server is not part of this Discord.');
+      payload.serverId = serverId;
+    }
+    let command = null;
+    if (kind === 'say') {
+      const message = singleLine(body.message, 240);
+      if (!message) throw new ValidationError('Write the message players will see.');
+      payload.message = message;
+      command = `say ${message}`;
+    } else if (kind === 'command') {
+      const commands = (Array.isArray(body.commands) ? body.commands : String(body.commands ?? '').split(/\r?\n/)).map((line) => String(line ?? '').trim()).filter(Boolean);
+      if (!commands.length) throw new ValidationError('Add at least one console command, one per line.');
+      if (commands.length > MAX_COMMANDS) throw new ValidationError(`A group can hold up to ${MAX_COMMANDS} commands.`);
+      for (const line of commands) {
+        if (line.length > 400) throw new ValidationError('Each command can be at most 400 characters.');
+        if (line.includes(';')) throw new ValidationError('Put each command on its own line instead of using semicolons.');
+      }
+      payload.commands = commands;
+      command = commands[0];
+    } else {
+      const content = String(body.message ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, 2000);
+      if (!content) throw new ValidationError('Write the Discord message.');
+      payload.content = content.replaceAll('@everyone', '@\u200beveryone').replaceAll('@here', '@\u200bhere');
+      payload.channelId = await textChannel(guild, body.channelId);
+      if (!payload.channelId) throw new ValidationError('Choose a Discord channel.');
+    }
+    const task = upsertTask({
+      id: existing?.id ?? null,
+      guildId: guild.id,
+      name,
+      kind,
+      intervalSeconds: manual ? 365 * 86_400 : everyMinutes * 60,
+      command,
+      payload,
+      enabled: manual ? false : body.enabled !== false,
+    });
+    recordSettingsAudit(guild.id, actorId, 'schedules', null, { action: existing ? 'edited' : 'added', name, kind });
+    return { ...schedulesView(guild, manager), savedId: task.id, message: `${name} saved.` };
+  }
+
+  if (!itemId) return null;
+  const task = ownTask(guild.id, itemId);
+  if (method === 'POST' && body.action === 'run') {
+    const result = await runTask(task, { client: runtime.client, manager });
+    recordSettingsAudit(guild.id, actorId, 'schedules', null, { action: 'ran', name: task.name, kind: task.kind });
+    if (!result.ok) throw new ValidationError(result.problem ?? 'Nothing was sent.');
+    return { ...schedulesView(guild, manager), message: `${task.name} ran (${result.sent} sent).` };
+  }
+  if (method === 'POST' && body.action === 'toggle') {
+    if (taskView(task, new Map()).manual) throw new ValidationError('Manual command groups run only when you press Run now.');
+    setTaskEnabled(task.id, body.enabled === true);
+    return { ...schedulesView(guild, manager), message: `${task.name} is ${body.enabled ? 'on' : 'off'}.` };
+  }
+  if (method === 'DELETE') {
+    removeTask(task.id);
+    recordSettingsAudit(guild.id, actorId, 'schedules', null, { action: 'deleted', name: task.name, kind: task.kind });
+    return { ...schedulesView(guild, manager), message: `${task.name} deleted.` };
   }
   return null;
 }
