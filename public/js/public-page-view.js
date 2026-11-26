@@ -64,11 +64,11 @@ export function pageMarkup(data = {}, { preview = false } = {}) {
   const show = page.show ?? {};
   const socials = SOCIALS.map((social) => socialLink(social.key, page.socials?.[social.key], preview)).join("");
   const banner = page.banner
-    ? ` style="background-image:linear-gradient(180deg, rgba(5,5,6,0.04), rgba(5,5,6,0.42)), url('${esc(page.banner)}')"`
+    ? ` style="background-image:url('${esc(page.banner)}')"`
     : "";
   const avatar = page.avatar
     ? `<img src="${esc(page.avatar)}" alt="${esc(page.name || "Server")} avatar">`
-    : `<span>${esc(initials(page.name || "KOBA"))}</span>`;
+    : '<img class="logo-placeholder" src="/assets/koba-mark-placeholder.png" alt="">';
   const serverLine = [server.platform, server.map].filter(Boolean).map((value) => esc(value)).join(" · ");
   const liveCount = `${fmt(live.online)}${server.maxPlayers ? `/${fmt(server.maxPlayers)}` : ""}`;
   const items = Array.isArray(marketplace.items) ? marketplace.items : [];

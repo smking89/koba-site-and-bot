@@ -101,7 +101,7 @@ export function render(state, ctx) {
     <section class="card">
       <div class="card-head"><div><h3>How verification works</h3><p>KOBAbot proves the console is yours, then asks for your KOBAid</p></div></div>
       <div class="link-step">
-        <span class="link-step__ico">${icon("gamepad")}</span>
+        <span class="link-step__ico"><span class="social-mark social-mark--xbox" aria-hidden="true"></span></span>
         <div><strong>Xbox</strong><p>Start with your gamertag, join the server and send the quick chat KOBAbot shows. It checks the feed, then DMs you for the KOBAid above.</p></div>
       </div>
       <div class="link-step">

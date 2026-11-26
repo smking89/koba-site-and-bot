@@ -581,6 +581,8 @@ export type Account = {
   /** Servers the owner explicitly disconnected, so owner auto-link does not re-add them. */
   unlinkedGuildIds?: string[];
   region?: "na" | "eu" | "oce" | "asia-sa";
+  /** Interest hashtags chosen in setup (at least 4), without the #. */
+  interests?: string[];
   timezone?: string;
   clockFormat?: "12h" | "24h";
   role: "owner" | "player";

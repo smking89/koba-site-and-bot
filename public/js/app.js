@@ -1,6 +1,6 @@
 // Dashboard shell: session roles, routing, polling, mobile drawer/tab bar and shared actions.
 
-import { getState, sendAction, getSession, login, register, logout, savePreferences, bridgeGet, bridgeSend } from "./api.js";
+import { getState, sendAction, getSession, login, register, logout, savePreferences, bridgeGet, bridgeSend, botStatus } from "./api.js";
 import { esc, icon, toast, countdown, initials, setTimePreferences, kobaIdLabel } from "./ui.js";
 import { authMarkup, mountAuth } from "./auth-view.js";
 
@@ -163,7 +163,8 @@ function setNav(open) {
 function route() {
   const hash = location.hash.replace(/^#\/?/, "");
   let next = VIEWS[hash] ? hash : homeFor(session?.role);
-  if (session && !session.region) next = "setup";
+  // Setup is finished once a region and at least 4 interests are saved (email, Discord and Xbox sign-ups alike).
+  if (session && (!session.region || (session.interests?.length ?? 0) < 4)) next = "setup";
   else if (next === "setup") next = homeFor(session?.role);
   else if (session?.role === "player" && next === "entities" && state?.derived?.entityAccess !== "moderator") next = "player";
   else if (session?.role === "player" && !PLAYER_VIEWS.has(next)) next = "player";
@@ -174,6 +175,8 @@ function route() {
   if (state) chrome();
   // The linked Discord can change on Bot setup; reload its switches when it does.
   if (session?.role === "owner" && session.guildId && session.guildId !== toolsGuild) loadTools();
+  // The tour is offered once, after setup is finished.
+  if (session && current !== "setup") setTimeout(() => current !== "setup" && offerTourOnce({ owner: session.role === "owner" }), 1200);
   window.scrollTo({ top: 0 });
 }
 
@@ -267,7 +270,7 @@ function renderUser() {
   const roleLabel = session.role === "owner" ? "Business account" : "Player account";
   const avatar = session.profile?.avatar;
   user.innerHTML = `
-    <div class="avatar${avatar ? " avatar--img" : ""}">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc(initials(session.name))}</div>
+    <div class="avatar${avatar ? " avatar--img" : ""}">${avatar ? `<img src="${esc(avatar)}" alt="">` : '<img class="logo-placeholder" src="/assets/koba-mark-placeholder.png" alt="">'}</div>
     <div class="user-text">
       <strong>${esc(session.name)}</strong>
       <span>${roleLabel} · ${esc(kobaIdLabel(session.kobaId))}</span>
@@ -279,28 +282,61 @@ function renderUser() {
   });
 }
 
+// The real game servers and KOBAbot status for a Business account; players see no server chrome at all.
+let liveInfo = { servers: null, wipeAt: null, botOnline: null, at: 0 };
+
+async function loadLive() {
+  if (session?.role !== "owner" || !session.guildId) return;
+  const guild = encodeURIComponent(session.guildId);
+  const [servers, summary, bot] = await Promise.all([
+    bridgeGet(`guilds/${guild}/game-servers`).catch(() => null),
+    bridgeGet(`guilds/${guild}/servers`).catch(() => null),
+    botStatus(session.guildId).catch(() => null),
+  ]);
+  const wipes = (summary?.servers ?? []).flatMap((server) => server.wipes ?? []).map((wipe) => Date.parse(wipe.nextWipeAt)).filter(Number.isFinite);
+  liveInfo = {
+    servers: servers?.ok ? servers.servers : null,
+    wipeAt: wipes.length ? Math.min(...wipes) : null,
+    botOnline: bot ? Boolean(bot.online) : null,
+    at: Date.now(),
+  };
+  chrome();
+}
+
 function chrome() {
-  if (!state || !session) return;
-  const s = state;
-  document.getElementById("server-chip").innerHTML = `
-    <span class="server-chip__dot" style="background:${s.server.status === "online" ? "var(--green)" : "var(--red)"}"></span>
-    <span class="server-chip__text">
-      <strong>${esc(s.server.name)}</strong>
-      <span>${esc(s.server.host)}:${s.server.rconPort} · ${esc(s.server.platform)}</span>
-    </span>
-    <span class="server-chip__chev">▾</span>`;
-
-  const online = Number(s.server.previewOnline) || s.derived.online;
-  document.getElementById("meta-online").innerHTML = `<span class="dot dot--green"></span> ${online}/${s.server.maxPlayers} online`;
+  if (!session) return;
+  const owner = session.role === "owner";
+  const chip = document.getElementById("server-chip");
   const mobileChip = document.getElementById("mobile-server-chip");
-  if (mobileChip) {
-    mobileChip.innerHTML = `<span class="server-chip__dot"></span><span class="server-chip__text"><strong>${esc(s.server.name)}</strong><span>${online}/${s.server.maxPlayers} online · wipe ${countdown(s.server.wipeAt)}</span></span><span class="server-chip__chev">▾</span>`;
+  const metaOnline = document.getElementById("meta-online");
+  const metaWipe = document.getElementById("meta-wipe");
+  const botPill = document.getElementById("bot-pill");
+  // Game servers belong to Business accounts. A player dashboard shows none of this.
+  for (const el of [chip, mobileChip, metaOnline, metaWipe, botPill]) if (el) el.hidden = !owner;
+  if (owner) {
+    const servers = liveInfo.servers ?? [];
+    const main = servers.find((server) => server.connected) ?? servers[0] ?? null;
+    const players = servers.reduce((total, server) => total + (server.connected && Number.isFinite(server.players) ? server.players : 0), 0);
+    const slots = servers.reduce((total, server) => total + (server.connected && Number.isFinite(server.maxPlayers) ? server.maxPlayers : 0), 0);
+    const title = main ? main.label : session.guildId ? (liveInfo.servers ? "No game server yet" : "Loading servers…") : "Connect your Discord";
+    const sub = main
+      ? `${main.host}:${main.port}${servers.length > 1 ? ` · +${servers.length - 1} more` : ""}`
+      : session.guildId ? "Add one in Server settings" : "Open Bot setup";
+    const dot = main?.connected ? "var(--green)" : "var(--dim)";
+    chip.innerHTML = `<span class="server-chip__dot" style="background:${dot}"></span>
+      <span class="server-chip__text"><strong>${esc(title)}</strong><span>${esc(sub)}</span></span>
+      <span class="server-chip__chev">▾</span>`;
+    const onlineText = servers.some((server) => server.connected) ? `${players}${slots ? `/${slots}` : ""} online` : "offline";
+    metaOnline.innerHTML = `<span class="dot ${servers.some((server) => server.connected) ? "dot--green" : "dot--muted"}"></span> ${esc(onlineText)}`;
+    metaWipe.hidden = !liveInfo.wipeAt;
+    if (liveInfo.wipeAt) metaWipe.textContent = `wipe ${countdown(liveInfo.wipeAt)}`;
+    if (mobileChip) mobileChip.innerHTML = `<span class="server-chip__dot" style="background:${dot}"></span><span class="server-chip__text"><strong>${esc(title)}</strong><span>${esc(main ? onlineText : sub)}</span></span><span class="server-chip__chev">▾</span>`;
+    botPill.innerHTML = `<span class="dot ${liveInfo.botOnline ? "dot--green" : "dot--muted"}"></span><span>${liveInfo.botOnline === null ? "Checking KOBAbot…" : liveInfo.botOnline ? "KOBAbot online" : "KOBAbot offline"}</span>`;
+    if (Date.now() - liveInfo.at > 30_000) {
+      liveInfo.at = Date.now();
+      loadLive();
+    }
   }
-  document.getElementById("meta-wipe").textContent = `wipe ${countdown(s.server.wipeAt)}`;
-
-  document.getElementById("bot-pill").innerHTML = `<span class="dot ${s.derived.botOnline ? "dot--green" : "dot--muted"}"></span><span>${
-    s.derived.botOnline ? `KOBAbot online · ${esc(s.bot.tag || "gateway")}` : "KOBAbot offline"
-  }</span>`;
 
   renderUser();
   renderNav();
@@ -387,7 +423,7 @@ async function refresh({ silent = false } = {}) {
 
 async function boot() {
   document.getElementById("server-chip").addEventListener("click", () => {
-    location.hash = `#/${session?.role === "player" ? "link" : "overview"}`;
+    location.hash = session?.role === "owner" ? (session.guildId ? "#/servers" : "#/owner") : "#/link";
   });
   document.getElementById("mobile-server-chip")?.addEventListener("click", () => setNav(true));
   document.getElementById("menu-btn").addEventListener("click", () => setNav(!navOpen));
@@ -451,7 +487,7 @@ async function boot() {
     owner: () => session?.role === "owner",
     onTour: startTour,
   });
-  setTimeout(() => offerTourOnce({ owner: session?.role === "owner" }), 1200);
+
   await refresh();
   if (!pollTimer) pollTimer = setInterval(() => refresh({ silent: true }), 5000);
 }

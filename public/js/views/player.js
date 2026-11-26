@@ -81,7 +81,7 @@ export function render(state, ctx) {
     displayName,
     tags: `<span class="tag ${consoleLinks.length ? "tag--green" : "tag--amber"}">${consoleLinks.length === 2 ? "Xbox + PlayStation verified" : consoleLink ? `${esc(consoleLabel)} verified` : "Console not linked"}</span><span class="tag">${session?.discordId ? "Discord linked" : "Discord not linked"}</span>`,
     subtitle: `KOBAid <button class="koba-copy-chip" type="button" data-copy-kobaid title="Copy KOBAid"><span class="mono">${esc(kobaIdLabel(session?.kobaId))}</span>${icon("copy")}</button>${consoleNames.length ? ` · ${consoleNames.map(esc).join(" · ")}` : ""}`,
-    actions: `<a class="btn btn--sm btn--ghost" href="#/link">${consoleLink ? "Manage console link" : "Link console"} ${icon("gamepad")}</a><button class="btn btn--sm btn--ghost" type="button" data-open-business>Business account ${icon("arrow")}</button>`,
+    actions: `<a class="btn btn--sm btn--ghost" href="#/link">${consoleLink ? "Manage console link" : "Link console"} ${icon("gamepad")}</a>`,
   });
 
   return `

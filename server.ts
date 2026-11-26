@@ -302,6 +302,7 @@ type Session = {
   consoles?: Account["consoles"];
   requestedPlan?: "pro" | "max";
   region?: PlayRegion;
+  interests?: string[];
   playerId?: string;
   guildId?: string;
   timezone?: string;
@@ -891,6 +892,7 @@ function sessionFor(account: Account): Session {
     consoles: account.consoles,
     requestedPlan: account.requestedPlan,
     region: account.region,
+    interests: account.interests ?? [],
     playerId: demo?.id,
     guildId: DEFAULT_GUILD_ID || undefined,
     timezone: account.timezone,
@@ -5453,10 +5455,23 @@ async function handleRequest(req: any, res: any) {
     const body = await readBody(req);
     const region = String(body.region ?? "") as PlayRegion;
     if (!PLAY_REGION_IDS.includes(region)) return json(res, 400, { ok: false, error: "Choose a valid play region." });
+    // Setup also asks for interests: at least 4 hashtags, letters, numbers and underscores, up to 12.
+    let interests: string[] | undefined;
+    if (body.interests !== undefined) {
+      if (!Array.isArray(body.interests)) return json(res, 400, { ok: false, error: "Choose your interests." });
+      interests = [...new Set(body.interests.map((tag: unknown) => String(tag ?? "").trim().toLowerCase().replace(/^#/, "")))].filter(Boolean) as string[];
+      if (interests.some((tag) => !/^[a-z0-9_]{2,24}$/.test(tag))) return json(res, 400, { ok: false, error: "Hashtags can use letters, numbers and underscores (2 to 24 characters)." });
+      if (interests.length < 4) return json(res, 400, { ok: false, error: "Choose at least 4 interests." });
+      if (interests.length > 12) return json(res, 400, { ok: false, error: "Choose up to 12 interests." });
+    }
     account.region = region;
     session.region = region;
+    if (interests) {
+      account.interests = interests;
+      session.interests = interests;
+    }
     save();
-    return json(res, 200, { ok: true, region });
+    return json(res, 200, { ok: true, region, interests: account.interests ?? [] });
   }
 
   if (path === "/api/public-page" && req.method === "GET") {

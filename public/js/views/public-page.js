@@ -120,10 +120,10 @@ export function mount(root, ctx) {
   const updatePictures = () => {
     const avatar = shell.querySelector("[data-page-avatar]");
     const banner = shell.querySelector("[data-page-banner]");
-    if (avatar) avatar.innerHTML = draft.avatar ? `<img src="${esc(draft.avatar)}" alt="">` : `<span>${esc(initials(draft.name || "KOBA"))}</span>`;
+    if (avatar) avatar.innerHTML = draft.avatar ? `<img src="${esc(draft.avatar)}" alt="">` : '<img class="logo-placeholder" src="/assets/koba-mark-placeholder.png" alt="">';
     if (banner) {
       banner.style.backgroundImage = draft.banner
-        ? `linear-gradient(180deg, rgba(5,5,6,0.05), rgba(5,5,6,0.35)), url('${draft.banner.replace(/'/g, "%27")}')`
+        ? `url('${draft.banner.replace(/'/g, "%27")}')`
         : "";
       banner.classList.toggle("has-image", Boolean(draft.banner));
     }

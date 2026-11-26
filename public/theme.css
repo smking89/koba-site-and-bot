@@ -1163,3 +1163,37 @@ body .feed-chip[aria-pressed="true"] { background: #fff1f0; border-color: #F8080
 body .drawer-backdrop, body .modal-backdrop { background: rgba(243, 244, 246, 0.72); backdrop-filter: blur(3px); }
 body .scrim { background: rgba(243, 244, 246, 0.6); }
 .kit-dialog::backdrop, .store-dialog::backdrop, dialog::backdrop { background: rgba(243, 244, 246, 0.72); }
+
+/* ── avatars and banners: grey KOBA logo placeholders, no colour behind uploaded pictures ── */
+body .profile-avatar, body .pp-avatar, body .avatar { background: #f3f4f6; color: #9aa1ab; }
+body .profile-avatar.has-image, body .pp-avatar:has(img:not(.logo-placeholder)), body .avatar--img:has(img:not(.logo-placeholder)) { background: #ffffff; }
+body img.logo-placeholder { width: 68%; height: 68%; object-fit: contain; border-radius: 0; }
+body .avatar img.logo-placeholder { width: 74%; height: 74%; }
+body .profile-banner, body .pp-banner {
+  background-color: #f5f6f8;
+  background-image: url("/assets/koba-wordmark-placeholder.png");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: auto 58%;
+}
+body .profile-banner[style*="background-image"], body .pp-banner[style*="background-image"], body .pp-banner.has-image {
+  background-color: #ffffff;
+  background-size: cover;
+}
+
+/* ── setup: interest hashtags ─────────────────────────────────────────────── */
+.interests { display: flex; flex-wrap: wrap; gap: 8px; }
+.interests--custom { margin-top: 10px; }
+.interest { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: #ffffff; color: #3f4652; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.interest:hover { border-color: #F80801; }
+.interest.is-on { background: #fff1f0; border-color: #F80801; color: #b00000; }
+span.interest { cursor: default; }
+.interest-add { display: flex; align-items: center; gap: 8px; margin-top: 14px; max-width: 420px; }
+.interest-add__hash { color: var(--dim); font-weight: 800; }
+.interest-add input { flex: 1 1 auto; }
+.setup-summary__wide { grid-column: 1 / -1; display: grid; gap: 8px; }
+[hidden] { display: none !important; }
+@media (max-width: 620px) {
+  .interest { min-height: 40px; }
+  .interest-add { max-width: none; }
+}

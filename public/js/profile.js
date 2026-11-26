@@ -9,12 +9,12 @@ export function profileHero({ session, displayName, subtitle = "", tags = "", ac
   const banner = profile.banner ? esc(profile.banner) : "";
   return `
   <section class="profile-card${compact ? " profile-card--compact" : ""}" data-profile-card>
-    <div class="profile-banner"${banner ? ` style="background-image:linear-gradient(180deg, rgba(5,5,6,0.1), rgba(9,9,11,0.72)), url('${banner}')"` : ""}>
+    <div class="profile-banner${banner ? " has-image" : ""}"${banner ? ` style="background-image:url('${banner}')"` : ""}>
       <label class="btn btn--sm btn--ghost profile-upload">Upload banner<input type="file" accept="image/png,image/jpeg,image/webp" data-upload="banner" hidden></label>
       ${banner ? '<button class="btn btn--sm btn--ghost" type="button" data-clear="banner">Remove</button>' : ""}
     </div>
     <div class="profile-body">
-      <div class="profile-avatar">${avatar ? `<img src="${avatar}" alt="${esc(displayName)} avatar">` : esc(initials(displayName))}</div>
+      <div class="profile-avatar${avatar ? " has-image" : ""}">${avatar ? `<img src="${avatar}" alt="${esc(displayName)} avatar">` : '<img class="logo-placeholder" src="/assets/koba-mark-placeholder.png" alt="">'}</div>
       <div class="profile-id">
         <div class="row row--wrap" style="gap:8px">
           <h2>${esc(displayName)}</h2>
