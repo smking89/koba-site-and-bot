@@ -234,4 +234,4 @@ a.pp-section-link { min-height: 44px; }
 @media (max-width: 380px) {
   .pp-market-grid,
   .pp-preview .pp-market-grid { grid-template-columns: 1fr; }
-}.pp-chip--founder { background: #101114; color: #ffd27d; border-color: #101114; }
+}.pp-chip--founder { background: #fff1f0; color: #b00000; border-color: #ffd3d0; }
