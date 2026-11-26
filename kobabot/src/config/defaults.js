@@ -540,6 +540,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     walletTaxPercent: 0,
     wipeSeason: 1,
   },
+
+  // Map details per game server, set on the Business dashboard: { [serverId]: { mapSize, mapSeed, iconUrl } }.
+  serverProfiles: {},
 });
 
 /** Read-only view of the keys a panel may edit. */

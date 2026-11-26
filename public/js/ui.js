@@ -1,6 +1,10 @@
 // Small UI toolkit: escaping, formatting, icons, modals, toasts, charts.
 
 const ICONS = {
+  servers: '<rect x="3" y="4" width="18" height="7" rx="2"/><path d="M7 7.5h.01M11 7.5h3"/><circle cx="17" cy="17" r="2.6"/><path d="M17 12.6v1.8M17 19.6v1.8M12.6 17h1.8M19.6 17h1.8M3 16h7"/>',
+  audit: '<path d="M8 4h11a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H8"/><path d="M4 7h3M4 12h3M4 17h3M11 8h6M11 12h6M11 16h4"/>',
+  giveaways: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18"/><path d="M12 8C10 8 8 7 8 5.2A2.2 2.2 0 0 1 12 4a2.2 2.2 0 0 1 4 1.2C16 7 14 8 12 8Z"/>',
+  killfeed: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   overview: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h5M11 16.5h5"/>',
   terminal: '<path d="m4 6 5 6-5 6M12 18h8"/>',

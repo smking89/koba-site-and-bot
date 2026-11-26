@@ -143,3 +143,39 @@ export function settingsAuditTrail(guildId, limit = 10) {
     .prepare('SELECT * FROM settings_audit WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?')
     .all(guildId, limit);
 }
+
+/** Adds one row to this Discord's audit trail for a change that is not a settings value (a game server, say). */
+export function recordSettingsAudit(guildId, actorId, key, oldValue, newValue) {
+  getDb()
+    .prepare('INSERT INTO settings_audit (guild_id, actor_id, key, old_value, new_value, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(guildId, actorId ?? null, key, JSON.stringify(oldValue ?? null), JSON.stringify(newValue ?? null), Date.now());
+}
+
+/** One page of this Discord's audit trail, newest first, with the areas it has entries for. */
+export function searchSettingsAudit(guildId, { text = '', area = '', from = null, to = null, limit = 25, offset = 0 } = {}) {
+  const where = ['guild_id = ?'];
+  const args = [guildId];
+  if (area) {
+    where.push('key = ?');
+    args.push(area);
+  }
+  if (from !== null) {
+    where.push('created_at >= ?');
+    args.push(from);
+  }
+  if (to !== null) {
+    where.push('created_at < ?');
+    args.push(to);
+  }
+  if (text) {
+    const like = `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    where.push("(key LIKE ? ESCAPE '\\' OR actor_id LIKE ? ESCAPE '\\' OR new_value LIKE ? ESCAPE '\\' OR old_value LIKE ? ESCAPE '\\')");
+    args.push(like, like, like, like);
+  }
+  const db = getDb();
+  const clause = where.join(' AND ');
+  const total = Number(db.prepare(`SELECT COUNT(*) AS count FROM settings_audit WHERE ${clause}`).get(...args)?.count ?? 0);
+  const rows = db.prepare(`SELECT * FROM settings_audit WHERE ${clause} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+  const areas = db.prepare('SELECT DISTINCT key FROM settings_audit WHERE guild_id = ? ORDER BY key').all(guildId).map((row) => row.key);
+  return { rows, total, areas };
+}

@@ -14,6 +14,7 @@
     "deploy": "node --experimental-sqlite scripts/deploy-commands.js",
     "test:setup": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/setup-doctor.test.mjs",
     "test:link": "node --experimental-sqlite --no-warnings --test scripts/link-flow.test.mjs",
+    "test:dashboard": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/dashboard.test.mjs",
     "test:official": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/official-posts.test.mjs",
     "check": "node --experimental-sqlite scripts/check.js",
     "smoke": "node --experimental-sqlite scripts/smoke.js",

@@ -1,6 +1,6 @@
 // Dashboard shell: session roles, routing, polling, mobile drawer/tab bar and shared actions.
 
-import { getState, sendAction, getSession, login, register, logout, savePreferences } from "./api.js";
+import { getState, sendAction, getSession, login, register, logout, savePreferences, bridgeGet, bridgeSend } from "./api.js";
 import { esc, icon, toast, countdown, initials, setTimePreferences, kobaIdLabel } from "./ui.js";
 import { authMarkup, mountAuth } from "./auth-view.js";
 
@@ -34,14 +34,18 @@ import * as giveaways from "./views/giveaways.js";
 import * as publicPage from "./views/public-page.js";
 import * as settings from "./views/settings.js";
 import * as account from "./views/account.js";
+import * as servers from "./views/servers.js";
+import * as auditLog from "./views/audit.js";
 
-const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings };
+const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog };
 
+// [view, label, switch] — the switch is a KOBAbot system switch shown beside the item (see bridge-dashboard.js).
 const OWNER_NAV = [
-      { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
-  { group: "COMMERCE", items: [["shop", "Shop & Kits"], ["orders", "Orders"], ["economy", "Currencies"], ["store", "Ads"]] },
-  { group: "DISCORD", items: [["discord", "KOBAbot"], ["killfeed", "Killfeed Templates"], ["teams", "Roles"]] },
-  { group: "Account", items: [["owner", "Bot setup"], ["account", "Settings"]] },
+  { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["servers", "Server settings"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
+  { group: "PLAYER SYSTEMS", items: [["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"]] },
+  { group: "COMMERCE", items: [["shop", "Shop & Kits", "shop"], ["orders", "Orders"], ["economy", "Currencies"], ["store", "Ads"]] },
+  { group: "DISCORD", items: [["discord", "KOBAbot"], ["killfeed", "Kill feed", "killfeed"], ["teams", "Roles"]] },
+  { group: "Account", items: [["audit", "Audit log"], ["owner", "Bot setup"], ["account", "Settings"]] },
 ];
 
 const PLAYER_NAV = [
@@ -72,6 +76,9 @@ let current = "owner";
 let navOpen = false;
 let pollTimer = null;
 let loadError = null;
+// KOBAbot system switches for the linked Discord: { [toolId]: { label, enabled } }, or null before they load.
+let tools = null;
+let toolsGuild = "";
 
 const ctx = {
   action,
@@ -85,7 +92,36 @@ const ctx = {
   get providers() {
     return providers;
   },
+  get tools() {
+    return tools;
+  },
+  setTools,
+  switchTool,
 };
+
+function setTools(list) {
+  tools = Object.fromEntries((list ?? []).map((tool) => [tool.id, { label: tool.label, enabled: Boolean(tool.enabled) }]));
+  renderNav();
+}
+
+async function loadTools() {
+  if (session?.role !== "owner" || !session.guildId) return;
+  toolsGuild = session.guildId;
+  const res = await bridgeGet(`guilds/${encodeURIComponent(session.guildId)}/tools`);
+  if (res.ok) setTools(res.tools);
+}
+
+/** Turns a KOBAbot system on or off, keeping the sidebar and any open page in step. */
+async function switchTool(id, enabled) {
+  const res = await bridgeSend(`guilds/${encodeURIComponent(session.guildId)}/tools/${encodeURIComponent(id)}`, "PUT", { enabled });
+  if (res.ok) setTools(res.tools);
+  else renderNav();
+  document.querySelectorAll(`[data-tool-switch="${CSS.escape(id)}"]`).forEach((input) => {
+    if (tools?.[id]) input.checked = tools[id].enabled;
+  });
+  toast(res.ok ? res.message || "Saved." : res.error || "That switch could not be changed.", res.ok ? "ok" : "error");
+  return res;
+}
 
 const homeFor = (role) => (role === "player" ? "player" : "owner");
 
@@ -123,6 +159,8 @@ function route() {
   setNav(false);
   render();
   if (state) chrome();
+  // The linked Discord can change on Bot setup; reload its switches when it does.
+  if (session?.role === "owner" && session.guildId && session.guildId !== toolsGuild) loadTools();
   window.scrollTo({ top: 0 });
 }
 
@@ -152,16 +190,19 @@ function renderNav() {
       ({ group, items }) => `
       <div class="nav-group">${group}</div>
       ${items
-        .map(
-          ([key, label]) => `
-          <a class="nav-item${current === key ? " is-active" : ""}" href="#/${key}"${current === key ? ' aria-current="page"' : ""}>
+        .map(([key, label, toolId]) => {
+          const tool = toolId && session.role === "owner" ? tools?.[toolId] : null;
+          const link = `<a class="nav-item${current === key ? " is-active" : ""}${tool && !tool.enabled ? " is-off" : ""}" href="#/${key}"${current === key ? ' aria-current="page"' : ""}>
             ${icon(key)}
             <span>${label}</span>
             ${key === "players" && state ? `<span class="nav-badge">${state.derived.online}</span>` : ""}
             ${key === "orders" && queued ? `<span class="nav-badge">${queued}</span>` : ""}
             ${key === "discord" && state && !state.derived.botOnline ? `<span class="nav-badge" style="color:#ff6f61">off</span>` : ""}
-          </a>`,
-        )
+          </a>`;
+          if (!tool) return link;
+          return `<div class="nav-row">${link}<label class="switch switch--nav" title="${tool.enabled ? "On: click to switch off" : "Off: click to switch on"}">
+            <input type="checkbox" data-nav-tool="${toolId}" ${tool.enabled ? "checked" : ""} aria-label="${esc(tool.label)} on or off"><span></span></label></div>`;
+        })
         .join("")}
     `,
     )
@@ -344,6 +385,12 @@ async function boot() {
   });
 
   window.addEventListener("hashchange", route);
+  document.getElementById("nav").addEventListener("change", async (event) => {
+    const input = event.target.closest?.("[data-nav-tool]");
+    if (!input) return;
+    input.disabled = true;
+    await switchTool(input.dataset.navTool, input.checked);
+  });
 
   try {
     const result = await getSession();
