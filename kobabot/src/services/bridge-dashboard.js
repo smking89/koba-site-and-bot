@@ -32,6 +32,7 @@ export const DASHBOARD_TOOLS = Object.freeze([
   { id: 'killfeed', label: 'Kill feed', path: 'killfeed.enabled' },
   { id: 'protection', label: 'Offline raid protection', path: 'orp.zorpEnabled' },
   { id: 'moderation', label: 'Moderation', path: 'moderation.enabled' },
+  { id: 'homes', label: 'Home teleports', path: 'homes.enabled' },
 ]);
 
 const toolsView = (guildId) => {

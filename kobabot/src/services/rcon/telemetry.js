@@ -16,6 +16,8 @@ import { closeSession, openSession } from '../../db/repositories/sessions.js';
 import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
 import { classifyDeath, classifyEvent, deliverCause, PLAYER_KILLED_SCIENTIST, rememberUnmatched } from '../death-messages.js';
 import { countdownReply, recordEvent } from '../events-countdown.js';
+import { chatAction, goHome, recordCombat, setHome } from '../homes-service.js';
+import { getTeamForUser } from '../../db/repositories/teams.js';
 
 const log = createLogger('telemetry');
 
@@ -108,6 +110,8 @@ export class TelemetryRouter {
 
   async handleKill(server, event) {
     await this.handleDeathCause(server, event);
+    // A player who just killed someone is in a fight: home teleports wait out the combat lock.
+    if (!event.npc || /scientist/i.test(event.victim?.name ?? '')) recordCombat(event.guildId, event.killer?.name);
     const settings = getGuildSettings(event.guildId);
     const killer = resolveIdentity(event.guildId, event.killer?.name);
     const victim = resolveIdentity(event.guildId, event.victim?.name);
@@ -249,6 +253,7 @@ export class TelemetryRouter {
   }
 
   async handleDamage(server, event) {
+    recordCombat(event.guildId, event.attacker?.name);
     const settings = getGuildSettings(event.guildId);
     if (!settings.orp.raidLinkEnabled) return;
     if (Number(event.damage) < Number(settings.orp.raidLinkMinDamage)) return;
@@ -361,6 +366,7 @@ export class TelemetryRouter {
     onGameChat(event, this.client);
     if (!event.message) return;
 
+    await this.handleHomeChat(server, event);
     const reply = countdownReply({ guildId: event.guildId, serverId: server.serverId ?? server.id, player: event.player?.name, message: event.message, channel: event.channel ?? null });
     if (reply && server.send) await server.send(`say ${reply.replace(/[\r\n;]+/g, ' ').slice(0, 240)}`).catch(() => null);
 
@@ -374,6 +380,28 @@ export class TelemetryRouter {
 
     // Frank answers FAQ keywords in Discord channels (see events/message-create).
     // In-game chat is only used for !night voting above.
+  }
+
+  /** !sethome, !home, !setteamhome, !teamhome and the quick-chat phrases admins choose. Answers in game chat. */
+  async handleHomeChat(server, event) {
+    const action = chatAction(event.guildId, event.message);
+    if (!action || !event.player?.name) return;
+    const gamertag = event.player.name;
+    const userId = resolveIdentity(event.guildId, gamertag)?.userId ?? null;
+    const who = { gamertag, userId, team: userId ? getTeamForUser(event.guildId, userId) : null };
+    const manager = this.rconManager;
+    let text;
+    try {
+      const team = action === 'team' || action === 'setTeam';
+      const result = action === 'set' || action === 'setTeam'
+        ? await setHome({ guildId: event.guildId, who, team, manager })
+        : await goHome({ guildId: event.guildId, who, team, manager });
+      text = result.message;
+    } catch (error) {
+      text = error?.message ?? 'That did not work.';
+    }
+    const line = `${gamertag}: ${text}`.replace(/[\r\n;]+/g, ' ').slice(0, 240);
+    if (server.send) await server.send(`say ${line}`).catch(() => null);
   }
 
   async handlePve(server, event) {

@@ -40,6 +40,11 @@ export class RconConnection extends EventEmitter {
     return `${this.secure ? 'wss' : 'ws'}://${host}:${this.port}/${encodeURIComponent(this.password)}`;
   }
 
+  /** The event handlers read `server.id`; it is this connection's game server id. */
+  get id() {
+    return this.serverId;
+  }
+
   connect() {
     if (this.socket && (this.connected || this.socket.readyState === WebSocket.OPEN)) return this;
     this.closedByUser = false;

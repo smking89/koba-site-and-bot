@@ -559,6 +559,24 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     chatType: 'any',
   },
 
+  // Home teleports (homes-service.js). Times are minutes.
+  homes: {
+    enabled: false,
+    cooldownMinutes: 10,
+    combatLockEnabled: true,
+    combatLockMinutes: 2,
+    teamHomes: true,
+    teamHomeSetters: 'officers',
+    chatCommands: true,
+    setCommand: '!sethome',
+    homeCommand: '!home',
+    teamSetCommand: '!setteamhome',
+    teamHomeCommand: '!teamhome',
+    quickChatSetHome: '',
+    quickChatHome: '',
+    quickChatTeamHome: '',
+  },
+
   // Map details per game server, set on the Business dashboard: { [serverId]: { mapSize, mapSeed, iconUrl } }.
   serverProfiles: {},
 });

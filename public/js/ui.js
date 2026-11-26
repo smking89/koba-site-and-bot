@@ -1,6 +1,7 @@
 // Small UI toolkit: escaping, formatting, icons, modals, toasts, charts.
 
 const ICONS = {
+  homes: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/>',
   "death-messages": '<path d="M12 3c-4.4 0-8 3.1-8 7.5 0 2.4 1.1 4 2.6 5.2V19a1 1 0 0 0 1 1h8.8a1 1 0 0 0 1-1v-3.3c1.5-1.2 2.6-2.8 2.6-5.2C20 6.1 16.4 3 12 3Z"/><circle cx="9" cy="11" r="1.6"/><circle cx="15" cy="11" r="1.6"/><path d="M10 20v-2M14 20v-2"/>',
   live: '<path d="m4 6 5 6-5 6M12 18h8"/>',
   health: '<path d="M3 12h4l2.5-6 5 12L17 12h4"/>',

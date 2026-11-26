@@ -10,6 +10,7 @@ import { LEADERBOARD_METRICS, leaderboardBoard } from './leaderboard-service.js'
 import { isStaffMember } from './staff-service.js';
 import { ALL_CAUSES, CAUSE_GROUPS, CHANNEL_KINDS, PLACEHOLDERS, deathMessageSettings, deliverCause, unmatchedFor } from './death-messages.js';
 import { activeEvents, countdownSettings } from './events-countdown.js';
+import { HOME_DEFAULTS, deleteHome, homeSettings, listHomes } from './homes-service.js';
 
 /**
  * Business dashboard phase 2 routes on the bot bridge:
@@ -94,6 +95,7 @@ export async function liveRoute({ guild, method, area, itemId, body = {}, query,
     };
   }
 
+  if (area === 'homes') return homesRoute({ guild, method, itemId, body, actorId });
   if (area === 'death-messages') return deathMessagesRoute({ guild, method, itemId, body, actorId, manager });
   if (area === 'countdown') return countdownRoute({ guild, method, itemId, body, actorId, manager });
 
@@ -258,6 +260,64 @@ async function countdownRoute({ guild, method, itemId, body, actorId }) {
       chatType: ['any', 'local', 'team', 'server'].includes(body.chatType) ? body.chatType : 'any',
     }, { actorId });
     return { ...view(), message: 'Events countdown saved.' };
+  }
+  return null;
+}
+
+/* ── home teleports ─────────────────────────────────────────────────────── */
+
+function homesView(guild) {
+  const servers = new Map(listServers(guild.id).map((server) => [server.id, server.label]));
+  return {
+    settings: homeSettings(guild.id),
+    homes: listHomes(guild.id).map((home) => ({
+      serverId: home.server_id,
+      server: servers.get(home.server_id) ?? 'Removed server',
+      ownerType: home.owner_type,
+      ownerId: home.owner_id,
+      label: home.label,
+      position: { x: home.x, y: home.y, z: home.z },
+      setAt: Number(home.set_at),
+    })),
+  };
+}
+
+async function homesRoute({ guild, method, itemId, body, actorId }) {
+  if (method === 'GET' && !itemId) return homesView(guild);
+  if (method === 'PUT' && !itemId) {
+    const next = {};
+    for (const [field, fallback] of Object.entries(HOME_DEFAULTS)) {
+      const raw = body?.[field];
+      if (raw === undefined) continue;
+      if (typeof fallback === 'boolean') next[field] = raw === true;
+      else if (typeof fallback === 'number') {
+        const value = Math.trunc(Number(raw));
+        const max = field === 'cooldownMinutes' ? 1440 : 120;
+        if (!Number.isInteger(value) || value < 0 || value > max) throw new ValidationError(`${field === 'cooldownMinutes' ? 'Cooldown' : 'Combat lock'} must be a whole number of minutes from 0 to ${max}.`);
+        next[field] = value;
+      } else if (field === 'teamHomeSetters') {
+        if (!['leader', 'officers', 'everyone'].includes(raw)) throw new ValidationError('Choose who can set the team home.');
+        next[field] = raw;
+      } else {
+        const text = clean(raw, 80);
+        if (/\s/.test(text)) throw new ValidationError('Chat commands and quick-chat phrases cannot contain spaces.');
+        next[field] = text;
+      }
+    }
+    const merged = { ...homeSettings(guild.id), ...next };
+    const commands = [merged.setCommand, merged.homeCommand, merged.teamSetCommand, merged.teamHomeCommand].filter(Boolean).map((value) => value.toLowerCase());
+    if (new Set(commands).size !== commands.length) throw new ValidationError('Each chat command must be different.');
+    patchGuildSetting(guild.id, 'homes', merged, { actorId });
+    return { ...homesView(guild), message: 'Home teleport settings saved.' };
+  }
+  if (method === 'POST' && itemId === 'delete') {
+    const serverId = clean(body.serverId, 40);
+    const ownerType = body.ownerType === 'team' ? 'team' : 'player';
+    const ownerId = clean(body.ownerId, 40);
+    if (!listServers(guild.id).some((server) => server.id === serverId) && !listHomes(guild.id).some((home) => home.server_id === serverId)) throw new ValidationError('That home is not part of this Discord.');
+    if (!deleteHome(guild.id, serverId, ownerType, ownerId)) throw new ValidationError('That home was already removed.');
+    recordSettingsAudit(guild.id, actorId, 'homes', null, { action: 'deleted', serverId, ownerType, ownerId });
+    return { ...homesView(guild), message: 'Home removed.' };
   }
   return null;
 }
