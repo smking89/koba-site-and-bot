@@ -65,10 +65,17 @@ test('team homes follow the team rank rule', async () => {
   await assert.rejects(setHome({ guildId: '111', who: { gamertag: 'Solo', userId: null, team: null }, team: true, manager }), /not in a team/);
 });
 
-test('a name cannot break out of the quoted console argument', async () => {
-  manager.online.get(server.id).add('evil" ; quit');
-  await setHome({ guildId: '111', who: { gamertag: 'evil" ; quit', userId: null, team: null }, manager });
-  assert.equal(sent.at(-1), 'server.printpos "evil  quit"');
+test('names that could change the console command are refused, not altered', async () => {
+  manager.online.get(server.id).add('ada;');
+  const before = sent.length;
+  await assert.rejects(setHome({ guildId: '111', who: { gamertag: 'Ada;', userId: null, team: null }, manager }), /characters KOBAbot cannot send/);
+  await assert.rejects(setHome({ guildId: '111', who: { gamertag: 'evil" quit', userId: null, team: null }, manager }), /cannot send/);
+  assert.equal(sent.length, before, 'nothing was sent to the server');
+});
+
+test('a name made of numbers cannot become the saved position', () => {
+  assert.deepEqual(parsePosition('Player (0, 0, 0) is at (120.5, 30, -410)', '(0, 0, 0)'), { x: 120.5, y: 30, z: -410 });
+  assert.deepEqual(parsePosition('(5, 6, 7) (1, 2, 3)'), { x: 1, y: 2, z: 3 }, 'the last coordinates win');
 });
 
 test('a server that reports no position saves nothing', async () => {
@@ -88,7 +95,7 @@ test('chat commands and quick chat phrases map to actions', () => {
 
 test('dashboard routes save settings, list homes and remove one', async () => {
   let res = await call('GET', 'homes');
-  assert.equal(res.homes.length, 3);
+  assert.equal(res.homes.length, 2);
   await assert.rejects(call('PUT', 'homes', { body: { cooldownMinutes: 5000 } }), /from 0 to 1440/);
   await assert.rejects(call('PUT', 'homes', { body: { homeCommand: '!sethome' } }), /must be different/);
   await assert.rejects(call('PUT', 'homes', { body: { homeCommand: '! home' } }), /spaces/);
@@ -96,6 +103,6 @@ test('dashboard routes save settings, list homes and remove one', async () => {
   assert.equal(res.settings.cooldownMinutes, 3);
   const team = res.homes.find((home) => home.ownerType === 'team');
   res = await call('POST', 'homes', { itemId: 'delete', body: { serverId: team.serverId, ownerType: 'team', ownerId: team.ownerId } });
-  assert.equal(res.homes.length, 2);
+  assert.equal(res.homes.length, 1);
   await assert.rejects(call('POST', 'homes', { itemId: 'delete', body: { serverId: team.serverId, ownerType: 'team', ownerId: team.ownerId } }), /already removed/);
 });

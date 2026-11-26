@@ -60,18 +60,30 @@ export function recordCombat(guildId, gamertag, at = Date.now()) {
 
 const minutesLeft = (until, now) => Math.max(1, Math.ceil((until - now) / MINUTE));
 
-/** Reads coordinates from a printpos reply: "(x, y, z)", "x, y, z" or "x y z". */
-export function parsePosition(text) {
-  const raw = String(text ?? '');
-  const match = /\(?\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*\)?/.exec(raw);
+/**
+ * Reads coordinates from a printpos reply: "(x, y, z)", "x, y, z" or "x y z".
+ * The player's own name is removed first and the last coordinates in the reply win, so a player cannot name
+ * themselves "(0, 0, 0)" and have that saved as their home.
+ */
+export function parsePosition(text, gamertag = '') {
+  let raw = String(text ?? '');
+  if (gamertag) raw = raw.split(String(gamertag)).join(' ');
+  const pattern = /\(?\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*\)?/g;
+  const matches = [...raw.matchAll(pattern)];
+  const match = matches.at(-1);
   if (!match) return null;
   const [x, y, z] = match.slice(1, 4).map(Number);
   if (![x, y, z].every(Number.isFinite) || Math.abs(x) > 8000 || Math.abs(z) > 8000 || Math.abs(y) > 3000) return null;
   return { x, y, z };
 }
 
-/** A console argument: the player's name without quotes or line breaks, so it cannot end the command early. */
-const quoted = (name) => `"${String(name ?? '').replace(/["\r\n;]/g, '').trim()}"`;
+/** A name that could end or extend a console command is refused, never changed: changing it could target someone else. */
+const UNSAFE_NAME = /["\\;\r\n\u0000-\u001f\u007f]/;
+function quoted(name) {
+  const text = String(name ?? '').trim();
+  if (!text || text.length > 64 || UNSAFE_NAME.test(text)) throw new ValidationError('Your gamertag has characters KOBAbot cannot send to the game server, so home teleports are not available for it.');
+  return `"${text}"`;
+}
 const num = (value) => (Math.round(Number(value) * 10) / 10).toString();
 
 /** The connected game server the player is on: the one that lists them online, or the only connected one. */
@@ -140,14 +152,15 @@ export async function setHome({ guildId, who, team = false, manager = runtime.rc
     if (!who.team) throw new ValidationError('You are not in a team.');
     if (!canSetTeamHome(who.team, settings.teamHomeSetters)) throw new ValidationError(settings.teamHomeSetters === 'leader' ? 'Only your team leader can set the team home.' : 'Only your team leader or officers can set the team home.');
   }
+  const target = quoted(who.gamertag);
   const { server, connection } = serverFor(guildId, who.gamertag, manager);
   let reply = '';
   try {
-    reply = await connection.request(`server.printpos ${quoted(who.gamertag)}`, 6000);
+    reply = await connection.request(`server.printpos ${target}`, 6000);
   } catch {
     reply = '';
   }
-  const position = parsePosition(reply);
+  const position = parsePosition(reply, who.gamertag);
   if (!position) throw new ValidationError(`${server.label} did not report ${who.gamertag}'s position. Make sure you are in game on that server.`);
   const ownerType = team ? 'team' : 'player';
   const ownerId = team ? who.team.id : String(who.userId ?? who.gamertag).toLowerCase();
@@ -161,6 +174,7 @@ export async function goHome({ guildId, who, team = false, manager = runtime.rco
   const settings = assertEnabled(guildId);
   if (team && !settings.teamHomes) throw new ValidationError('Team homes are switched off on this server.');
   if (team && !who.team) throw new ValidationError('You are not in a team.');
+  const target = quoted(who.gamertag);
   const { server, connection } = serverFor(guildId, who.gamertag, manager);
   const ownerType = team ? 'team' : 'player';
   const ownerId = team ? who.team.id : String(who.userId ?? who.gamertag).toLowerCase();
@@ -174,7 +188,7 @@ export async function goHome({ guildId, who, team = false, manager = runtime.rco
   const cooldownKey = key(guildId, server.id, who.gamertag);
   const until = (cooldowns.get(cooldownKey) ?? 0) + settings.cooldownMinutes * MINUTE;
   if (settings.cooldownMinutes > 0 && until > now) throw new ValidationError(`Teleport cooldown: ${minutesLeft(until, now)} min left.`);
-  await connection.send(`global.teleportpos (${num(home.x)},${num(home.y)},${num(home.z)}) ${quoted(who.gamertag)}`);
+  await connection.send(`global.teleportpos (${num(home.x)},${num(home.y)},${num(home.z)}) ${target}`);
   cooldowns.set(cooldownKey, now);
   if (cooldowns.size > 20000) cooldowns.clear();
   return { server, home, message: team ? `Teleporting to the ${home.label} team home on ${server.label}.` : `Teleporting home on ${server.label}.` };
