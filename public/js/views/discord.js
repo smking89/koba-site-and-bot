@@ -1,4 +1,5 @@
 import { esc, fmt, icon, timeAgo, toast, formValues } from "../ui.js";
+import { botStatus } from "../api.js";
 
 export const title = "KOBAbot";
 export const subtitle = "Economy, community, RCON and Discord alerts — managed from one dashboard";
@@ -47,8 +48,8 @@ export function render(state) {
       <div class="row row--wrap" style="gap:8px;min-width:0">
         <span style="display:grid;place-items:center;width:18px;height:18px;color:var(--accent-2)">${icon("discord")}</span>
         <h3 style="margin:0;font-size:14px">KOBAbot</h3>
-        <span class="tag ${online ? "tag--green" : "tag--red"}">${online ? "CONNECTED" : "OFFLINE"}</span>
-        <span class="hint">${
+        <span class="tag ${online ? "tag--green" : "tag--red"}" id="bot-state">${online ? "CONNECTED" : "OFFLINE"}</span>
+        <span class="hint" id="bot-detail">${
           online
             ? `${timeAgo(state.bot.lastSeen)} · <span class="mono">${esc(state.bot.tag)}</span>`
             : "start the process below to go live"
@@ -101,25 +102,26 @@ export function render(state) {
           .join("")}
         <button class="btn btn--sm btn--primary" type="submit">Save channels</button>
       </form>
-      <p class="hint" style="margin-top:10px">KOBAbot resolves channels by name at startup. Set <span class="mono">KILLFEED_CHANNEL</span> in <span class="mono">bot/.env</span> for kill-feed posting.</p>
+      <p class="hint" style="margin-top:10px">These belong to the dashboard demo. Set the real KOBAbot channels with <span class="mono">/setup</span> in Discord.</p>
     </section>
   </div>
 
   <div class="grid split-1-2">
     <section class="card">
-      <div class="card-head"><div><h3>Run KOBAbot</h3><p>Local process, talks to this API</p></div></div>
+      <div class="card-head"><div><h3>Run KOBAbot</h3><p>Runs on your server, next to this dashboard</p></div></div>
       <div class="stack">
-        <div class="code">cd bot
-npm install
-cp .env.example .env</div>
+        <div class="code">cp .env.example .env   # in the KOBAbot folder
+npm install</div>
         <div class="code">DISCORD_TOKEN=your-bot-token
-CLIENT_ID=application-id
-GUILD_ID=server-id
-API_BASE=http://localhost:8787</div>
-        <div class="code">npm start          # from bot/
-# or from the root: npm run bot</div>
-        <p class="hint">Create the application at discord.com/developers → Bot → Reset Token. Enable the <span class="mono">applications.commands</span> scope when inviting.</p>
-        <div class="note">${icon("bolt")} <span>KOBAbot heartbeats to <span class="mono">/api/bot/heartbeat</span>, so this page flips to <strong>CONNECTED</strong> as soon as it starts. Use <span class="mono">DRY_RUN=1</span> to test the connection without a token.</span></div>
+DISCORD_CLIENT_ID=application-id
+OFFICIAL_GUILD_ID=server-id
+DEVELOPER_IDS=your-user-id
+BRIDGE_SECRET=same-value-as-dashboard</div>
+        <div class="code">npm run migrate
+npm run deploy     # register slash commands
+npm start</div>
+        <p class="hint">Create the application at discord.com/developers → Bot → Reset Token, and turn on the <strong>Server Members</strong> and <strong>Message Content</strong> intents there.</p>
+        <div class="note">${icon("bolt")} <span>This page flips to <strong>CONNECTED</strong> once KOBAbot runs with the same <span class="mono">BRIDGE_SECRET</span> as the dashboard.</span></div>
       </div>
     </section>
 
@@ -157,12 +159,24 @@ export function mount(root, ctx) {
     ctx.action("discordConfig", { patch: { channels } });
   });
 
+  // The real KOBAbot reports through the bridge; the heartbeat only covers the demo bot.
+  if (ctx.session?.role === "owner") {
+    botStatus().then((status) => {
+      const tag = root.querySelector("#bot-state");
+      if (!tag || !status.health?.discordReady) return;
+      tag.className = "tag tag--green";
+      tag.textContent = "CONNECTED";
+      const detail = root.querySelector("#bot-detail");
+      if (detail) detail.textContent = `${status.health.botTag} · ${status.health.guilds} server${status.health.guilds === 1 ? "" : "s"}`;
+    }).catch(() => null);
+  }
+
   root.querySelector("#test-kill")?.addEventListener("click", () => ctx.action("killfeedTest"));
 
   root.querySelector("#invite")?.addEventListener("click", () => {
-    const id = (state.discord.clientId || "").trim();
+    const id = (state.derived.discordClientId || state.discord.clientId || "").trim();
     if (!/^\d{17,20}$/.test(id)) {
-      toast("Set a Client ID in Settings first (Discord → Developer Portal).", "error");
+      toast("Set DISCORD_CLIENT_ID in the dashboard .env and restart it.", "error");
       return;
     }
     window.open(

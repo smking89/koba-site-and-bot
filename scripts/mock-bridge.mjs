@@ -189,8 +189,10 @@ http
     const method = req.method || "GET";
     const body = method === "GET" || method === "DELETE" ? {} : await readJson(req);
 
+    if (kind === "health" && method === "GET") return send(res, 200, { ok: true, status: "ok", discordReady: true, botTag: "KOBAbot#0000", guilds: 1, ping: 40, uptimeSec: 60, memoryMb: 80, catalog: false });
     if (kind === "guilds" && a === GUILD) {
       if (!b && method === "GET") return send(res, 200, { ok: true, id: GUILD, name: "KOBA Official", icon: null, members: 8421, plan: "pro" });
+      if (b === "access" && method === "GET") return send(res, 200, { ok: true, member: true, owner: false, canManage: true });
       if (b === "servers" && method === "GET") return send(res, 200, { ok: true, servers });
       if (b === "channels" && method === "GET") return send(res, 200, { ok: true, channels });
       if (b === "giveaways") {

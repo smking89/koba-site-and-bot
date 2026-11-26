@@ -152,7 +152,8 @@ async function checkSite(fetchImpl) {
     if (response.status === 401) return { ...base, status: 'fail', detail: 'The site rejected the bot. `BOT_API_SECRET` must match on both.' };
     // 404 is the expected answer for an id nobody has; the JSON body tells it apart from a site without this route.
     const body = await response.json().catch(() => null);
-    if ((response.ok || response.status === 404) && body && /not signed in/i.test(`${body.error ?? 'not signed in'}`)) return { ...base, status: 'ok', detail: 'Account linking works.' };
+    if (response.status === 503) return { ...base, status: 'fail', detail: 'The site is running without `BOT_API_SECRET`. Set the same value there and restart it.' };
+    if ((response.ok || response.status === 404) && body && /not signed in|no koba profile/i.test(`${body.error ?? 'not signed in'}`)) return { ...base, status: 'ok', detail: 'Account linking works.' };
     return { ...base, status: 'warn', detail: 'The site answered, but not as expected. It may need updating.' };
   } catch {
     return { ...base, status: 'warn', detail: 'The site did not answer. Account linking will fall back to the in-game check.' };

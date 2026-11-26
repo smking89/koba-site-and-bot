@@ -1,5 +1,5 @@
 import { esc, fmt, icon, timeAgo, toast } from "../ui.js";
-import { addPlanServer, botStatus, botOverview, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getBlacklist, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, quoteLeads, removePlanServer, retryEmailDeadLetter, saveGuild, setBlacklistEntry, setQuoteContacted, startTrial, unlinkGuild } from "../api.js";
+import { addPlanServer, botStatus, botOverview, bridgeGet, bridgeSend, checkoutPlan, deleteEmailDeadLetter, emailDeadLetters, emailWebhookDeliveries, getBlacklist, getPlan, openBillingPortal, planChanges, planSeat, planStepUp, previewPlanServer, quoteLeads, removePlanServer, retryEmailDeadLetter, saveGuild, setBlacklistEntry, setQuoteContacted, startTrial, unlinkGuild } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
 

@@ -48,19 +48,19 @@ export function buildLinksMessage() {
 }
 
 /** Names a KOBA links channel is likely to have, best match first (emoji and separators around the name are fine). */
-const LINK_CHANNEL_NAMES = [/(^|[^a-z])koba[\s_-]*links?([^a-z]|$)/i, /(^|[^a-z])links?([^a-z]|$)/i];
+const LINK_CHANNEL_NAMES = [/(^|[^a-z])koba[\s_-]*links?([^a-z]|$)/i, /(^|[^a-z])links([^a-z]|$)/i];
 
 /**
- * The configured channel if it exists; otherwise the links channel found by name in the official server
- * (or any server the bot is in), so an out-of-date channel id never leaves the links embed unposted.
+ * The configured channel if it exists; otherwise the links channel found by name, so an out-of-date channel id never leaves the
+ * links embed unposted. The KOBA links belong to the official server: other servers are only looked at when none is set.
  */
 export async function findLinksChannel(client) {
   const configured = env.site.linksChannelId;
   if (configured) {
     const channel = await client.channels.fetch(configured).catch(() => null);
-    if (channel?.isTextBased?.() && channel.guildId) return channel;
+    if (channel?.isTextBased?.() && channel.guildId && (!env.discord.officialGuildId || channel.guildId === env.discord.officialGuildId)) return channel;
   }
-  const guilds = [env.discord?.officialGuildId, ...client.guilds.cache.keys()]
+  const guilds = (env.discord.officialGuildId ? [env.discord.officialGuildId] : [...client.guilds.cache.keys()])
     .filter(Boolean)
     .map((id) => client.guilds.cache.get(id))
     .filter(Boolean);
@@ -74,13 +74,22 @@ export async function findLinksChannel(client) {
   return null;
 }
 
-/** Posts the links embed once, then edits the same message on later starts. */
-export async function ensureLinksEmbed(client) {
+let running = null;
+
+/** Posts the links embed once, then edits the same message later on. Calls that overlap share one run, so it is never posted twice. */
+export function ensureLinksEmbed(client) {
+  running ??= postLinksEmbed(client).finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function postLinksEmbed(client) {
   try {
     const channel = await findLinksChannel(client);
     if (!channel) {
       log.warn('No links channel found: set LINKS_CHANNEL_ID, or name a text channel "koba-links".');
-      return;
+      return { status: 'missing' };
     }
     const channelId = channel.id;
     const payload = buildLinksMessage();
@@ -89,13 +98,15 @@ export async function ensureLinksEmbed(client) {
       const existing = await channel.messages.fetch(knownId).catch(() => null);
       if (existing) {
         await existing.edit(payload);
-        return;
+        return { status: 'present', channelId };
       }
     }
     const message = await channel.send(payload);
     setPref(channel.guildId, 'bot', PREF_KEY, message.id);
     log.info(`Posted the KOBA links embed in ${channelId}.`);
+    return { status: 'posted', channelId };
   } catch (error) {
     log.warn(`Could not post the links embed: ${error.message}`);
+    return { status: 'error', error: error.message };
   }
 }

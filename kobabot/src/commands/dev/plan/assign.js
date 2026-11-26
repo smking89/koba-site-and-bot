@@ -1,10 +1,12 @@
 import { MessageFlags } from 'discord.js';
 import { setManualPlan, assertGuildSeatAvailable } from '../../../services/plan-service.js';
-import { DAY_MS } from '../../../config/plans.js';
+import { DAY_MS, PLAN_CATALOG } from '../../../config/plans.js';
 import { ValidationError } from '../../../core/errors.js';
 import { buildEmbed } from '../../../ui/embeds.js';
 import { COLORS } from '../../../config/constants.js';
 import { relativeTimestamp } from '../../../utils/format.js';
+
+const planChoice = (id) => `${PLAN_CATALOG[id].label} — ${PLAN_CATALOG[id].priceLabels.monthly} or ${PLAN_CATALOG[id].priceLabels.yearly}`;
 
 export default {
   name: 'assign',
@@ -20,8 +22,8 @@ export default {
         .setRequired(true)
         .addChoices(
           { name: 'Basic — free', value: 'basic' },
-          { name: 'Pro — $12/mo or $120/yr', value: 'pro' },
-          { name: 'Max — $29/mo or $290/yr', value: 'max' },
+          { name: planChoice('pro'), value: 'pro' },
+          { name: planChoice('max'), value: 'max' },
         ),
     );
     sub.addUserOption((option) => option.setName('owner').setDescription('Billing owner (required for Pro and Max seats)'));

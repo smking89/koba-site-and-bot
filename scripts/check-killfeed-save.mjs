@@ -5,7 +5,8 @@
  * through /api/bot/.../config/killfeed, reads it back, and sends a test kill.
  * It never touches data/db.json or the running dashboard.
  */
-import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -70,19 +71,23 @@ try {
   });
   await waitFor(`${bridgeBase}/v1/guilds/${GUILD}`, { headers: { authorization: `Bearer ${SECRET}` } });
 
-  start(process.execPath, ["--experimental-strip-types", "server.ts"], {
-    cwd: temp,
-    env: {
-      ...process.env,
-      PORT: String(appPort),
-      HOST: "127.0.0.1",
-      BRIDGE_SECRET: SECRET,
-      KOBABOT_BRIDGE_URL: bridgeBase,
-      KOBABOT_GUILD_ID: GUILD,
-      APP_ORIGIN: appBase,
-    },
-  });
-  await waitFor(`${appBase}/api/health`);
+  const startApp = async () => {
+    const child = start(process.execPath, ["--experimental-strip-types", "server.ts"], {
+      cwd: temp,
+      env: {
+        ...process.env,
+        PORT: String(appPort),
+        HOST: "127.0.0.1",
+        BRIDGE_SECRET: SECRET,
+        KOBABOT_BRIDGE_URL: bridgeBase,
+        KOBABOT_GUILD_ID: GUILD,
+        APP_ORIGIN: appBase,
+      },
+    });
+    await waitFor(`${appBase}/api/health`);
+    return child;
+  };
+  const app = await startApp();
 
   const unauth = await call(`/api/bot/guilds/${GUILD}/config`);
   expect(unauth.status === 401, `unauthenticated config request should be 401, got ${unauth.status}`);
@@ -93,9 +98,22 @@ try {
     body: { email, password: "test-password-123", accountType: "business", plan: "pro", timezone: "UTC" },
   });
   expect(registered.status === 200 && registered.data.ok, `register failed: ${JSON.stringify(registered.data)}`);
-  const cookie = registered.setCookie.split(";")[0];
-  expect(cookie.startsWith("koba_session="), "register did not return a session cookie");
+  expect(registered.setCookie.startsWith("koba_session="), "register did not return a session cookie");
   expect(registered.data.session?.requestedPlan === "pro", "requestedPlan was not stored on the session");
+
+  // Without a linked Discord the account cannot prove it manages this server.
+  const unlinked = await call(`/api/bot/guilds/${GUILD}/config`, { cookie: registered.setCookie.split(";")[0] });
+  expect(unlinked.status === 403, `an account without Discord must not reach the bridge, got ${unlinked.status}`);
+
+  app.kill("SIGTERM");
+  await once(app, "exit");
+  const dbFile = join(temp, "data", "db.json");
+  const db = JSON.parse(readFileSync(dbFile, "utf8"));
+  db.accounts.find((entry) => entry.email === email).discordId = "111111111111111111";
+  writeFileSync(dbFile, JSON.stringify(db, null, 2));
+  await startApp();
+  const loggedIn = await call("/api/auth/login", { method: "POST", body: { email, password: "test-password-123" } });
+  const cookie = loggedIn.setCookie.split(";")[0];
 
   const configBefore = await call(`/api/bot/guilds/${GUILD}/config`, { cookie });
   expect(configBefore.status === 200 && configBefore.data.ok, `config read failed: ${JSON.stringify(configBefore.data)}`);

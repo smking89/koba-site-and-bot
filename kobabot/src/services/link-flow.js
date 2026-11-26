@@ -13,7 +13,7 @@ export const REGIONS = ['NA-East', 'NA-West', 'EU', 'SA', 'APAC'];
 export const CONSOLES = ['PS5', 'PS4'];
 /** Console quick-chat phrases. One is picked at random for each attempt. */
 export const QUICKCHAT_PHRASES = ['Hello', 'Thanks', 'Help', 'Yes', 'No', 'Sorry', 'Follow me', 'Wait'];
-// Player KOBAids start with P and are eight characters total; business IDs start with B and are refused here.
+// Player KOBAids start with P and are P plus eight characters (older ones are shorter); business IDs start with B and are refused here.
 const KOBA_ID = /^\s*(?:koba\s*id\s*[:=-]?\s*)?([PB][2-9A-HJKMNP-Z]{5,8})\s*$/i;
 
 /** userId -> pending link. In memory on purpose: it expires in minutes. */
@@ -149,7 +149,7 @@ export const kobaIdPrompt = (attempt) =>
         : `Let's link **${attempt.gamertag}** to your KOBA profile.`,
       '',
       `Open **${env.site.url.replace(/^https?:\/\//, '').replace(/\/+$/, '')}/app/#/link**, sign in, and copy the **KOBAid** shown on your dashboard.`,
-      'Reply to this message with just your KOBAid: eight characters starting with **P**, like `P7K3QX9M`.',
+      'Reply to this message with just your KOBAid: nine characters starting with **P**, like `P7K3QX9MA`.',
       '',
       `No account yet? Create one at ${env.site.url}/?register=1 — your KOBAid is generated automatically and stays tied to it.`,
       '',
@@ -188,7 +188,7 @@ export async function onDirectMessage(message) {
 
   const match = message.content.match(KOBA_ID);
   if (!match) {
-    await message.reply('Send just your KOBAid on its own: eight characters starting with **P**, like `P7K3QX9M`. Copy it from Profile → KOBAid on the site.').catch(() => null);
+    await message.reply('Send just your KOBAid on its own: nine characters starting with **P**, like `P7K3QX9MA`. Copy it from Profile → KOBAid on the site.').catch(() => null);
     return true;
   }
   attempt.tries += 1;

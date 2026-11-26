@@ -34,6 +34,7 @@ export async function leaveBlockedGuilds(client) {
 export async function syncBlacklist({ client = null, fetchImpl = fetch, secret = env.site.botApiSecret, apiUrl = env.site.apiUrl } = {}) {
   if (!secret) return { ok: false, reason: 'not-configured' };
   const response = await fetchImpl(`${apiUrl}/api/internal/blacklist`, { headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(10_000) });
+  if (response.status === 404) { log.debug('The site has no blacklist endpoint.'); return { ok: false, reason: 'site-404' }; }
   if (!response.ok) { log.warn(`The site answered ${response.status} for the blacklist.`); return { ok: false, reason: `site-${response.status}` }; }
   const body = await response.json().catch(() => null);
   if (!body?.ok || !Array.isArray(body.guilds) || !Array.isArray(body.users)) return { ok: false, reason: 'bad-body' };

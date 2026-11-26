@@ -23,7 +23,7 @@ licensing and a developer console — all driven by slash commands, panels and m
 ## Quick start
 
 ```bash
-cp .env.example .env        # fill in DISCORD_TOKEN, DISCORD_CLIENT_ID, DEVELOPER_IDS
+cp .env.example .env        # fill in DISCORD_TOKEN, DISCORD_CLIENT_ID, OFFICIAL_GUILD_ID, DEVELOPER_IDS
 npm install
 npm run migrate             # create ./data/kobabot.db and apply schema.sql
 npm run deploy              # register slash commands (dev guild if set, else global)
@@ -39,6 +39,7 @@ registers commands to that guild instantly; otherwise global registration can ta
 | --- | --- | --- |
 | `DISCORD_TOKEN` | yes | Bot token |
 | `DISCORD_CLIENT_ID` | yes | Application ID used for command registration |
+| `KOBABOT_PRIVATE` | no | On by default: the bot leaves every server except `OFFICIAL_GUILD_ID` and `DISCORD_DEV_GUILD_ID`, and will not start if both are empty. Set `false` to allow any server |
 | `DISCORD_DEV_GUILD_ID` | no | Fast command registration to one test guild |
 | `DASHBOARD_PASSWORD` | no | Enables dashboard login sessions + CSRF. Required before binding `DASHBOARD_HOST` off loopback |
 | `DEVELOPER_IDS` | recommended | Comma-separated user IDs with the `developer` tier (`/dev`) |
@@ -213,7 +214,8 @@ killfeed identity. `/create-lfg` no longer exists — use `/lfg create`.
 ## Permissions
 
 Tiers, lowest to highest: `player` → `team` → `staff` → `admin` → `restricted` → `developer`.
-`official` is a separate guild-scoped tier. Guild owner and `DEVELOPER_IDS` hold every tier;
+`official` is a separate guild-scoped tier. The guild owner holds every tier up to
+`restricted`; only `DEVELOPER_IDS` hold `developer`;
 members with the Discord **Administrator** permission pass `restricted` (unless
 `access.strictRestricted` is enabled).
 

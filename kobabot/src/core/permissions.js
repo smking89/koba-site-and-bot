@@ -80,12 +80,17 @@ export function resolveGrants({ member, guild = null, guildConfig, inTeam = fals
   const ownerId = guild?.ownerId ?? member.guild?.ownerId ?? null;
 
   if (ownerId && member.id === ownerId) {
-    for (const tier of LADDER) grants.add(tier);
+    // A server owner controls their own server, not the platform: /dev (plans,
+    // licenses, global branding) stays with DEVELOPER_IDS.
+    for (const tier of LADDER) if (tier !== ACCESS.DEVELOPER) grants.add(tier);
+    if (env.discord.officialGuildId && guildId === env.discord.officialGuildId) grants.add(ACCESS.OFFICIAL);
+    if (env.discord.developerIds.includes(member.id)) grants.add(ACCESS.DEVELOPER);
     return grants;
   }
 
   if (env.discord.developerIds.includes(member.id)) {
     for (const tier of LADDER) grants.add(tier);
+    if (env.discord.officialGuildId && guildId === env.discord.officialGuildId) grants.add(ACCESS.OFFICIAL);
     return grants;
   }
 

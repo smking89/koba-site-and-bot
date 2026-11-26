@@ -38,17 +38,17 @@ export function getBrandWordmarkUrl() {
   return getBranding().wordmarkUrl;
 }
 
-/** The current KOBA flame mark, hosted with the site. Embed footers use it unless a white-label logo has been set. */
-export const DEFAULT_BRAND_LOGO = 'https://koba.games/rivals/brand/koba-icon.png';
+/** The current KOBA flame mark, hosted with the site. Embed footers use it unless /white-label or BRAND_LOGO_URL sets another. */
+export const DEFAULT_BRAND_LOGO = 'https://koba.games/assets/koba-icon-192.png';
 /** The old favicon that was uploaded to an image host and put in the .env file. It is never used any more. */
 const RETIRED_LOGO = /i\.ibb\.co\/wZj01YTN|astro/i;
 
 export function resolveBrandLogo({ wordmark = '', envLogo = '', runtime = '' } = {}) {
   const configured = validUrl(wordmark);
   if (configured) return configured;
-  // The KOBA mark hosted with the site is the logo. An old logo address left in the .env file no longer overrides it;
-  // a white-label wordmark (set with /white-label) still does.
-  void envLogo;
+  // BRAND_LOGO_URL comes next. A retired logo left in an old .env file is skipped.
+  const fromEnv = validUrl(envLogo);
+  if (fromEnv && !RETIRED_LOGO.test(fromEnv)) return fromEnv;
   return DEFAULT_BRAND_LOGO || validUrl(runtime);
 }
 

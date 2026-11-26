@@ -2,6 +2,7 @@ import { MessageFlags, SlashCommandBuilder } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
+import { deployOfficialPosts } from '../services/official-posts.js';
 import {
   PANEL_DEFINITIONS,
   PANEL_HOME,
@@ -88,6 +89,11 @@ export default {
         lines.push(`**${type}** — failed: ${error.message}`);
       }
     }
+
+    const official = await deployOfficialPosts(ctx.client, guild);
+    deployed += official.posted.length;
+    lines.push(...official.posted.map((entry) => `**official** — ${entry}`), ...official.missing.map((entry) => `**official** — ${entry}`));
+    lines.push(...official.errors.map((entry) => `**official** — failed: ${entry}`));
 
     const summary = [
       `${deployed} deployed`,

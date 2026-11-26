@@ -57,9 +57,9 @@ for (const [file, addresses] of published) {
 }
 
 const landing = read("public/landing.html");
-ok(landing.includes("mailto:business@koba.games"), "landing footer must publish business@");
-ok(!/\bbiz@koba\.games\b/.test(landing), "landing footer must not duplicate the internal biz@ inbox");
-ok(landing.includes("mailto:support@koba.games") && landing.includes("mailto:legal@koba.games"), "landing footer must publish support@ and legal@");
+for (const name of ["support", "admin", "creator", "partner", "biz", "safety", "legal"]) {
+  ok(landing.includes(`mailto:${name}@koba.games`), `landing footer must publish ${name}@`);
+}
 
 const auth = read("public/js/auth-view.js");
 ok(auth.includes("mailto:business@koba.games"), "sign-in footer must publish business@");

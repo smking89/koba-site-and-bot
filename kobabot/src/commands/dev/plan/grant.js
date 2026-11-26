@@ -1,11 +1,13 @@
 import { MessageFlags } from 'discord.js';
 import { grantMembership } from '../../../db/repositories/memberships.js';
-import { PLAN_CATALOG, DAY_MS, normalizePlanId } from '../../../config/plans.js';
+import { EXTRA_SERVER_PRICING, PLAN_CATALOG, DAY_MS, normalizePlanId } from '../../../config/plans.js';
 import { syncOwnedGuildPlans } from '../../../services/plan-service.js';
 import { ValidationError } from '../../../core/errors.js';
 import { buildEmbed } from '../../../ui/embeds.js';
 import { COLORS } from '../../../config/constants.js';
 import { relativeTimestamp } from '../../../utils/format.js';
+
+const planChoice = (id) => `${PLAN_CATALOG[id].label} — ${PLAN_CATALOG[id].priceLabels.monthly} or ${PLAN_CATALOG[id].priceLabels.yearly}`;
 
 export default {
   name: 'grant',
@@ -19,8 +21,8 @@ export default {
         .setDescription('Plan to grant')
         .setRequired(true)
         .addChoices(
-          { name: 'Pro — $12/mo or $120/yr', value: 'pro' },
-          { name: 'Max — $29/mo or $290/yr', value: 'max' },
+          { name: planChoice('pro'), value: 'pro' },
+          { name: planChoice('max'), value: 'max' },
         ),
     );
     sub.addStringOption((option) =>
@@ -99,7 +101,7 @@ export default {
             },
             {
               name: 'Next step',
-              value: 'The recipient runs `/plan` in each server they own to use a seat. Extra seats are $6/mo or $60/yr.',
+              value: `The recipient runs \`/plan\` in each server they own to use a seat. Extra seats are ${EXTRA_SERVER_PRICING.label}.`,
               inline: false,
             },
           ],

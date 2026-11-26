@@ -48,9 +48,10 @@ export class RconConnection extends EventEmitter {
     this.socket = socket;
 
     socket.on('open', () => {
-      // WebRCON sends a Welcome frame; treat open as connected for command
-      // purposes but surface the handshake separately.
+      // Not every server sends a Welcome frame, so ask for something and treat the
+      // first answer as the handshake. A wrong password closes the socket instead.
       this.log.info('socket open, awaiting handshake');
+      socket.send(JSON.stringify({ Identifier: (this.identifier += 1), Message: 'serverinfo', Name: 'WebRcon' }), () => undefined);
     });
 
     socket.on('message', (raw) => this.handleFrame(raw));
@@ -88,7 +89,7 @@ export class RconConnection extends EventEmitter {
       return;
     }
 
-    if (frame.Type === 'Welcome') {
+    if (!this.connected && frame && typeof frame === 'object') {
       this.connected = true;
       this.connectedAt = Date.now();
       this.attempts = 0;
@@ -96,8 +97,8 @@ export class RconConnection extends EventEmitter {
       this.startKeepalive();
       this.log.info('connected');
       this.emit('connected', frame);
-      return;
     }
+    if (frame?.Type === 'Welcome') return;
 
     if (frame.Type === 'Chat') {
       this.emit('message', { type: 'chat', message: String(frame.Message ?? ''), raw: frame });

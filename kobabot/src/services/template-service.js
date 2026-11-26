@@ -5,6 +5,7 @@ import { KIT_ROLE_NAMES, OFFICIAL_STAFF_ROLES, STAFF_ROLE_NAMES } from '../confi
 import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.js';
 import { normalizeStructureName } from './template-builder.js';
 import { deployTemplatePanels, planTemplatePanels } from './panel-deploy.js';
+import { deployOfficialPosts } from './official-posts.js';
 import { applyLayoutSelection } from './layout-selection.js';
 import { OFFICIAL_ONLY_CHANNELS } from '../config/server-templates.js';
 import { captureRoleBackup, restoreRoleBackup } from './role-backup-service.js';
@@ -587,6 +588,14 @@ async function applyGuildTemplateUnlocked(guild, template, { actorId = null, par
     staffRoleIds,
   });
   errors.push(...panels.errors);
+
+  // The official guild also has posts of its own (KOBA links, updates feed). A rebuild deletes their channels.
+  if (ensureAllPanels) {
+    const official = await deployOfficialPosts(guild.client, guild);
+    panels.channels.push(...official.posted);
+    panels.posted += official.posted.length;
+    errors.push(...official.errors);
+  }
 
   return {
     wiped,

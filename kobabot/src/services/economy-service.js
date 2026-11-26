@@ -229,6 +229,7 @@ export function transfer({ guildId, fromId, toId, amount }) {
       amount: received,
       kind: 'transfer_in',
     });
+    if (credited < received) throw new ValidationError('That player\'s wallet does not have room for the full amount.');
 
     return { sender, recipient, sent: value, received: credited, fee };
   });

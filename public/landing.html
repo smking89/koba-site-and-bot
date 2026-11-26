@@ -9,10 +9,22 @@
       content="Run your Rust Console server, shop, events and Discord from one simple dashboard. Built for PlayStation and Xbox communities, with GPORTAL and Nitrado support."
     />
     <meta name="theme-color" content="#ffffff" />
+    <!-- Share previews (Discord, X, iMessage). Change ?v= when the image changes so apps fetch it again. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="KOBA" />
+    <meta property="og:url" content="https://koba.games/" />
+    <meta property="og:title" content="KOBA — One dashboard for your Rust Console server" />
+    <meta property="og:description" content="Run your Rust Console server, shop, events and Discord from one simple dashboard. Built for PlayStation and Xbox communities, with GPORTAL and Nitrado support." />
+    <meta property="og:image" content="https://koba.games/assets/og-koba.png?v=2" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="KOBA" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://koba.games/assets/og-koba.png?v=2" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="stylesheet" href="/landing.css?v=20261125a" />
+    <link rel="stylesheet" href="/landing.css?v=20261125b" />
     <noscript>
       <style>
         .reveal, .hero-anim { opacity: 1 !important; transform: none !important; animation: none !important; }
@@ -513,11 +525,6 @@ Next wipe in 8 days, 12 hours
             <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
           </a>
           <p>One calm place for Rust Console players and server owners. PlayStation and Xbox, together.</p>
-          <div class="footer-emails">
-            <a href="mailto:support@koba.games">support@koba.games</a>
-            <a href="mailto:business@koba.games">business@koba.games</a>
-            <a href="mailto:legal@koba.games">legal@koba.games</a>
-          </div>
         </div>
         <nav class="footer-col" aria-label="Product">
           <h2>Product</h2>
@@ -542,8 +549,34 @@ Next wipe in 8 days, 12 hours
           <a href="/coc">Code of Conduct</a>
         </nav>
       </div>
+      <div class="container footer-contact">
+        <h2 class="sr-only">Contact KOBA</h2>
+        <section class="footer-contact__group">
+          <h3>Support &amp; operations</h3>
+          <ul>
+            <li><a href="mailto:support@koba.games">support@koba.games</a><span>Player help, accounts, connection problems and general questions.</span></li>
+            <li><a href="mailto:admin@koba.games">admin@koba.games</a><span>Platform management, system alerts and staff role changes.</span></li>
+          </ul>
+        </section>
+        <section class="footer-contact__group">
+          <h3>Partnerships &amp; growth</h3>
+          <ul>
+            <li><a href="mailto:creator@koba.games">creator@koba.games</a><span>Streamers, content creators and community events.</span></li>
+            <li><a href="mailto:partner@koba.games">partner@koba.games</a><span>Companies, server networks and brands that want to work with KOBA.</span></li>
+            <li><a href="mailto:biz@koba.games">biz@koba.games</a><span>Advertising, commercial deals and platform integrations.</span></li>
+          </ul>
+        </section>
+        <section class="footer-contact__group">
+          <h3>Trust, safety &amp; legal</h3>
+          <ul>
+            <li><a href="mailto:safety@koba.games">safety@koba.games</a><span>Player reports, moderation and rule enforcement.</span></li>
+            <li><a href="mailto:legal@koba.games">legal@koba.games</a><span>Legal notices, privacy requests and escrow records.</span></li>
+          </ul>
+        </section>
+      </div>
       <div class="container footer-bottom">
         <span>© <span id="year">2026</span> KOBA. All rights reserved.</span>
+        <nav class="footer-links" aria-label="Legal"><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="/coc">Code of Conduct</a></nav>
         <span>Built for Rust Console Edition. Not affiliated with Facepunch.</span>
       </div>
     </footer>

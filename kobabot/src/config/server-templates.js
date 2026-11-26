@@ -1,3 +1,4 @@
+import { CATEGORY_EMOJI } from './category-emojis.js';
 import { PermissionFlagsBits } from 'discord.js';
 import { LIBRARY_PRESETS } from './template-library.js';
 
@@ -189,7 +190,7 @@ const ESSENTIAL_CATEGORY_SPECS = Object.freeze([
     fallback: () => category('Staff', STAFF_CATEGORY_OVERWRITES),
   },
   {
-    // Bot operations: the control panel, logs and join/leave feed.
+    // Bot operations: the control panel.
     key: 'operations',
     match: /kobabot|control.panel|bot.operations|start.here/i,
     fallback: () => category('KOBAbot Operations'),
@@ -264,7 +265,8 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
     key: 'staff-logs',
     parent: 'staff',
     types: [CHANNEL_TYPE.text],
-    match: /staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i,
+    // Singular names count too: a layout with #mod-log must not also get #staff-logs, which does the same job.
+    match: /staff.logs?|mod.logs?|moderation.logs?|admin.logs?|network.logs?|bot.logs?|audit|security.logs?/i,
     build: (parent) => text('staff-logs', parent, 'Moderation and audit log.'),
   },
   {
@@ -292,13 +294,7 @@ const ESSENTIAL_CHANNEL_SPECS = Object.freeze([
       overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
     }),
   },
-  {
-    key: 'welcome-leave',
-    parent: 'operations',
-    types: [CHANNEL_TYPE.text],
-    match: /welcome.leave|goodbye|leave.log/i,
-    build: (parent) => text('welcome-leave', parent, 'Join and leave announcements.'),
-  },
+  // No separate welcome-leave channel: it did the same job as #welcome, and joins and leaves already go to the staff player-feed.
 ]);
 
 /** Staff tiers every layout ships with, so staff channels always resolve. */
@@ -600,8 +596,8 @@ export const TEMPLATE_MODULES = Object.freeze({
     channels: (c) => [
       text('staff-chat', c, 'Staff discussion.'),
       text('staff-panel', c, 'Staff control panel: every admin tool in one place.'),
-      text('staff-logs', c, 'Moderation and audit log.'),
-      text('mod-log', c, 'Warnings, mutes, kicks and bans.'),
+      // One staff log: #staff-logs and #mod-log received the same feed.
+      text('mod-log', c, 'Moderation and audit log: warnings, mutes, kicks and bans.'),
       text('player-feed', c, 'Live player activity.'),
       text('zorp-feed', c, 'Offline raid protection activity.'),
       text('admin-feed', c, 'Administrative events and RCON overrides.'),
@@ -816,52 +812,134 @@ const BASE_PRESETS = Object.freeze([
 const networkPreset = BASE_PRESETS.find((entry) => entry.id === 'preset:kobabot-network');
 const networkRoles = networkPreset?.payload.roles ?? [];
 
-// The official guild gets a permanent feature guide. It is appended to the
-// network layout rather than the shared preset so community servers do not
-// inherit an official-only channel.
+// Official-only channels: the features guide, the updates feed (read-only, the bot posts) and the recommendations forum.
 const OFFICIAL_FEATURES_CHANNEL = 'koba-features';
-const officialChannels = [...(networkPreset?.payload.channels ?? [])];
-if (!officialChannels.some((entry) => entry.name === OFFICIAL_FEATURES_CHANNEL)) {
-  const after = officialChannels.findIndex((entry) => String(entry.name).includes('how-to-play'));
-  officialChannels.splice(after >= 0 ? after + 1 : 0, 0, text(
-    OFFICIAL_FEATURES_CHANNEL,
-    'info',
-    'Every KOBAbot feature: economy, giveaways, polls, analytics, games, teams, templates and the KOBA Pro portal.',
-  ));
-}
-// Open to everyone: the updates feed is read-only for members (the bot posts), the
-// recommendations forum lets anyone start a post. Official guild only, like the features guide.
 export const OFFICIAL_UPDATES_CHANNEL = 'koba-updates';
 export const OFFICIAL_RECOMMENDATIONS_CHANNEL = 'recommendations';
 export const COMMUNITY_CATEGORY = 'community';
 export const OFFICIAL_ONLY_CHANNELS = Object.freeze([OFFICIAL_UPDATES_CHANNEL, OFFICIAL_RECOMMENDATIONS_CHANNEL]);
-if (!officialChannels.some((entry) => entry.name === OFFICIAL_UPDATES_CHANNEL)) {
-  const after = officialChannels.findIndex((entry) => entry.name === OFFICIAL_FEATURES_CHANNEL);
-  officialChannels.splice(after >= 0 ? after + 1 : 0, 0,
-    {
-      ...announcement(OFFICIAL_UPDATES_CHANNEL, 'info', 'Automatic KOBAbot, website and community updates.'),
-      overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
-    },
-    {
-      name: OFFICIAL_RECOMMENDATIONS_CHANNEL,
-      type: CHANNEL_TYPE.forum,
-      parentName: 'info',
-      topic: 'Suggest features and improvements for KOBAbot and koba.games. One idea per post.',
-      overwrites: [
-        {
-          type: 'role',
-          name: '@everyone',
-          allow: bits('ViewChannel', 'SendMessages', 'ReadMessageHistory', 'AddReactions', 'CreatePublicThreads', 'SendMessagesInThreads'),
-          deny: '0',
-        },
-      ],
-    },
-  );
-}
-const officialPanels = [...(networkPreset?.payload.panels ?? [])];
-if (!officialPanels.some((entry) => entry.type === 'features')) {
-  officialPanels.push({ type: 'features', channelName: OFFICIAL_FEATURES_CHANNEL });
-}
+
+/**
+ * The official layout has its own structure (the Network layout is unchanged).
+ *
+ * Each category name starts with one emoji (config/category-emojis.js); applying a layout writes the words in bold. Emojis and bold letters are
+ * ignored when names are compared, so these reuse the categories of a server built from the older layout ("info", "koba-staff"...)
+ * instead of adding a second set. Channel names stay plain so members can type #shop. Channels that did the same job were merged:
+ * the map-/koba- command pairs, admin/mod/staff chat, challenge-results, rivals-updates and ranking-movement. Teams, kits, battle
+ * pass and bounties now have a home here instead of a separate "kobabot" category.
+ */
+const OFFICIAL_CATEGORY = Object.freeze({
+  info: `${CATEGORY_EMOJI.info} Info`,
+  ops: `${CATEGORY_EMOJI.ops} KOBAbot Operations`,
+  global: `${CATEGORY_EMOJI.global} Global Status`,
+  rust: `${CATEGORY_EMOJI.rust} Rust Server`,
+  community: `${CATEGORY_EMOJI.community} Community`,
+  shop: `${CATEGORY_EMOJI.shop} Shop & Rewards`,
+  staff: `${CATEGORY_EMOJI.staff} KOBA Staff`,
+});
+const staffText = (name, topic) => ({ ...text(name, OFFICIAL_CATEGORY.staff, topic), overwrites: STAFF_ONLY_OVERWRITES });
+const C = OFFICIAL_CATEGORY;
+const officialCategories = [
+  category(C.info, READ_ONLY_CATEGORY_OVERWRITES),
+  // Listed before Operations so the staff rules pick this one; Operations is moved under Info and the staff category to the bottom.
+  category(C.staff, STAFF_ONLY_OVERWRITES),
+  category(C.ops),
+  category(C.global, READ_ONLY_CATEGORY_OVERWRITES),
+  category(C.rust),
+  category(C.community),
+  category(C.shop),
+];
+const officialChannels = [
+  text('welcome', C.info, 'Welcome to KOBA. Start here.'),
+  text('koba-rules', C.info, 'Community rules.'),
+  text('how-to-play', C.info, 'Linking your console, KOBAbot commands and guides.'),
+  announcement('announcements', C.info, 'Official KOBA announcements.'),
+  {
+    ...announcement(OFFICIAL_UPDATES_CHANNEL, C.info, 'Automatic KOBAbot, website and community updates.'),
+    overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
+  },
+  text(OFFICIAL_FEATURES_CHANNEL, C.info, 'Every KOBAbot feature in one place.'),
+  text('koba-links', C.info, 'The KOBA website, shop and dashboard.'),
+  text('link-account', C.info, 'Connect your Xbox or PlayStation account.'),
+  text('wipe-schedule', C.info, 'Wipe schedules, ORP and raid rules.'),
+  {
+    name: OFFICIAL_RECOMMENDATIONS_CHANNEL,
+    type: CHANNEL_TYPE.forum,
+    parentName: C.info,
+    topic: 'Suggest features and improvements for KOBAbot and koba.games. One idea per post.',
+    overwrites: [
+      {
+        type: 'role',
+        name: '@everyone',
+        allow: bits('ViewChannel', 'SendMessages', 'ReadMessageHistory', 'AddReactions', 'CreatePublicThreads', 'SendMessagesInThreads'),
+        deny: '0',
+      },
+    ],
+  },
+  {
+    ...text('kobabot-panel', C.ops, 'Every KOBAbot panel in one place.'),
+    overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
+  },
+  text('global-players-queue', C.global, 'Live players and queues across every connected KOBAbot server.'),
+  text('global-killfeed', C.global, 'Kills from every connected KOBAbot server.'),
+  text('players-queue', C.rust, 'Live players and queue for this server.'),
+  text('killfeed', C.rust, 'PvP kills on this server.'),
+  text('regional-killfeed', C.rust, 'Kills grouped by each player\u2019s region.'),
+  text('raid-alerts', C.rust, 'Raid alerts for this server.'),
+  text('leaderboard', C.rust, 'Server rankings. Refreshes every few minutes.'),
+  text('talk', C.rust, 'Player chat for this server.'),
+  { ...text('vip-chat', C.rust, 'VIP and EliteKit44 members only.'), overwrites: VIP_ONLY_OVERWRITES },
+  text('create-a-ticket', C.community, 'Open a private ticket with the staff team.'),
+  text('looking-for-group', C.community, 'Find teammates for your next wipe.'),
+  text('player-profiles', C.community, 'KOBA player profiles.'),
+  text('koba-rank', C.community, 'KOBA Score, XP, badges and ranking changes.'),
+  text('rivals', C.community, 'Rival activity and competitive news.'),
+  text('challenges', C.community, '1v1 challenges and their results.'),
+  text('competitions', C.community, 'Events and tournaments.'),
+  text('teams', C.community, 'Create and manage your clan.'),
+  text('wars', C.community, 'Clan wars and matchups.'),
+  text('partners', C.community, 'KOBA partners.'),
+  voice('General VC', C.community),
+  text('shop', C.shop, 'Coins, kits and the server store.'),
+  text('kits', C.shop, 'Claim the kits your roles unlock.'),
+  text('rewards', C.shop, 'Daily streaks, playtime rewards and crates.'),
+  text('battle-pass', C.shop, 'Your tier and the rewards you have earned.'),
+  text('casino', C.shop, 'Casino games, jackpots and big wins.'),
+  text('bounties', C.shop, 'Place and collect bounties.'),
+  text('referrals', C.shop, 'Referral codes and rewards.'),
+  staffText('staff-announcements', 'Internal updates for the staff team.'),
+  staffText('staff-chat', 'Staff discussion for admins and moderators.'),
+  staffText('kobabot-staff', 'The staff panel: every admin tool in one place.'),
+  staffText('owner-commands', 'Owner commands for maps and the KOBA network.'),
+  staffText('admin-commands', 'Admin commands: maps, bot infrastructure and licences.'),
+  staffText('mod-commands', 'Moderator commands: maps and cross-server penalties.'),
+  staffText('player-feed', 'Live player activity: joins and leaves.'),
+  staffText('admin-feed', 'Administrative events and WebRCON overrides.'),
+  staffText('note-feed', 'Player notes, records and ban histories.'),
+  staffText('zorp-feed', 'Offline raid protection activity.'),
+  staffText('bot-logs', 'Slash command audit history.'),
+  staffText('system-alerts', 'WebRCON stability and connection alerts.'),
+  staffText('security-logs', 'Security events.'),
+  staffText('fraud-flags', 'Suspicious referrals and balance changes.'),
+  staffText('staff-notes', 'Internal staff records.'),
+];
+const officialPanels = [
+  { type: 'support', channelName: 'create-a-ticket' },
+  { type: 'features', channelName: OFFICIAL_FEATURES_CHANNEL },
+  { type: 'hub', channelName: 'kobabot-panel' },
+  { type: 'staff-hub', channelName: 'kobabot-staff' },
+  { type: 'link', channelName: 'link-account' },
+  { type: 'lfg', channelName: 'looking-for-group' },
+  { type: 'teams', channelName: 'teams' },
+  { type: 'wars', channelName: 'wars' },
+  { type: 'shop', channelName: 'shop' },
+  { type: 'kits', channelName: 'kits' },
+  { type: 'rewards', channelName: 'rewards' },
+  { type: 'battlepass', channelName: 'battle-pass' },
+  { type: 'games', channelName: 'casino' },
+  { type: 'bounties', channelName: 'bounties' },
+  { type: 'leaderboards', channelName: 'leaderboard' },
+];
 
 const OFFICIAL_PRESET = addEssentials({
   id: 'preset:koba-official',
@@ -880,7 +958,7 @@ const OFFICIAL_PRESET = addEssentials({
         role('Support Team', 0x3498db, SUPPORT_PERMS, { hoist: true }),
       ].filter((entry) => !networkRoles.some((existing) => existing.name === entry.name)),
     ],
-    categories: networkPreset?.payload.categories ?? [],
+    categories: officialCategories,
     channels: officialChannels,
     kits: networkPreset?.payload.kits ?? [],
     panels: officialPanels,

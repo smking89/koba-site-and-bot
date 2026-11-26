@@ -14,6 +14,8 @@ const MARKER = 'KOBAbot live leaderboard';
 const GLOBAL_MARKER = 'KOBAbot global leaderboard';
 
 const lastRun = new Map();
+/** Guilds being refreshed right now. Drawing every board can take longer than the timer, and two runs at once posted each board twice. */
+const refreshing = new Set();
 
 function leaderboardChannel(guild) {
   return [...guild.channels.cache.values()].find(
@@ -70,7 +72,8 @@ async function publishBoards({ client, channel, guild, scope }) {
     }).setImage('attachment://leaderboard.png');
 
     const payload = { embeds: [embed], files: [attachment], components: [], allowedMentions: { parse: [] } };
-    const existing = ownMessages.find((message) => footerOf(message).includes(marker));
+    const [existing, ...copies] = ownMessages.filter((message) => footerOf(message).includes(marker));
+    for (const copy of copies) await copy.delete().catch(() => null);
 
     if (existing) await existing.edit(payload);
     else await channel.send(payload);
@@ -89,6 +92,8 @@ async function publishBoards({ client, channel, guild, scope }) {
  */
 export async function refreshLeaderboards({ client, force = false } = {}) {
   for (const guild of client.guilds.cache.values()) {
+    if (refreshing.has(guild.id)) continue;
+    refreshing.add(guild.id);
     try {
       const settings = getGuildSettings(guild.id);
       const seconds = Math.max(60, Number(settings.misc?.leaderboardRefreshSeconds) || 300);
@@ -103,6 +108,8 @@ export async function refreshLeaderboards({ client, force = false } = {}) {
       if (guildBoard || global) lastRun.set(guild.id, Date.now());
     } catch (error) {
       log.warn(`Leaderboard refresh failed for guild ${guild.id}`, error);
+    } finally {
+      refreshing.delete(guild.id);
     }
   }
 }

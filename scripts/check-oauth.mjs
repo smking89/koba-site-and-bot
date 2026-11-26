@@ -75,7 +75,7 @@ const provider = createServer(async (req, res) => {
     expect(authorization === `Bearer token_${providerName}`, `${providerName} profile bearer was wrong`);
     res.writeHead(200, { "content-type": "application/json" });
     if (providerName === "discord") {
-      res.end(JSON.stringify({ id: "discord-check-1", username: "discord_check", global_name: "Discord Check", email: "discord-check@example.com" }));
+      res.end(JSON.stringify({ id: "discord-check-1", username: "discord_check", global_name: "Discord Check", email: "discord-check@example.com", verified: true }));
     } else {
       res.end(JSON.stringify({ sub: "xbox-check-1", name: "Xbox Check", email: "xbox-check@example.com" }));
     }

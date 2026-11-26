@@ -17,7 +17,8 @@
  *
  *   npm run flows:check
  */
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +27,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const GUILD = "1284221931473768450";
+const OWNER_DISCORD = "111111111111111111";
 const SECRET = "flow-test-bridge-secret-0123456789";
 const appPort = 9300 + Math.floor(Math.random() * 400);
 const appBase = `http://127.0.0.1:${appPort}`;
@@ -90,7 +92,7 @@ async function register(accountType) {
     body: { email, password: "flow-test-password-123", accountType, timezone: "UTC" },
   });
   const cookie = res.setCookie.split(";")[0];
-  return { res, cookie };
+  return { res, cookie, email };
 }
 
 function action(payload, cookie) {
@@ -124,6 +126,11 @@ const bridge = createServer((req, res) => {
   const guildRoute = /^\/v1\/guilds\/(\d+)$/.exec(url.pathname);
   if (guildRoute && req.method === "GET") {
     return send(200, { ok: true, id: guildRoute[1], name: "Flow Test", members: 1 });
+  }
+  // Only the linked test owner manages the server.
+  const accessRoute = /^\/v1\/guilds\/(\d+)\/access\/(\d+)$/.exec(url.pathname);
+  if (accessRoute && req.method === "GET") {
+    return send(200, { ok: true, member: true, owner: false, canManage: accessRoute[1] === GUILD && accessRoute[2] === OWNER_DISCORD });
   }
   const consoleRoute = /^\/v1\/guilds\/(\d+)\/console$/.exec(url.pathname);
   if (consoleRoute && req.method === "POST") {
@@ -162,25 +169,43 @@ try {
   const bridgePort = bridge.address().port;
   const bridgeBase = `http://127.0.0.1:${bridgePort}`;
 
-  start(process.execPath, ["--experimental-strip-types", "server.ts"], {
-    cwd: temp,
-    env: {
-      ...process.env,
-      PORT: String(appPort),
-      HOST: "127.0.0.1",
-      BRIDGE_SECRET: SECRET,
-      KOBABOT_BRIDGE_URL: bridgeBase,
-      KOBABOT_GUILD_ID: GUILD,
-      KOBA_DELETE_RETRY_BATCH: "2",
-      APP_ORIGIN: appBase,
-    },
-  });
-  await waitFor(`${appBase}/api/health`);
+  const startApp = async () => {
+    const child = start(process.execPath, ["--experimental-strip-types", "server.ts"], {
+      cwd: temp,
+      env: {
+        ...process.env,
+        PORT: String(appPort),
+        HOST: "127.0.0.1",
+        BRIDGE_SECRET: SECRET,
+        KOBABOT_BRIDGE_URL: bridgeBase,
+        KOBABOT_GUILD_ID: GUILD,
+        KOBA_DELETE_RETRY_BATCH: "2",
+        APP_ORIGIN: appBase,
+      },
+    });
+    await waitFor(`${appBase}/api/health`);
+    return child;
+  };
+  const app = await startApp();
   console.log(`Flow test app on ${appBase}, fake bridge on ${bridgeBase}\n`);
 
   const owner = await register("business");
   expect(owner.res.status === 200 && owner.res.data.ok, "owner business account registers");
   expect(owner.res.data.session?.role === "owner", "business session is owner");
+
+  // Without a linked Discord the account cannot prove it manages the server.
+  const unlinked = await action({ type: "entitySpawnedDelete", spawnId: "en1" }, owner.cookie);
+  expect(unlinked.data.ok === false && commands.length === 0, "an account without Discord cannot send game commands");
+  app.kill("SIGTERM");
+  await once(app, "exit");
+  const dbFile = join(temp, "data", "db.json");
+  const saved = JSON.parse(readFileSync(dbFile, "utf8"));
+  saved.accounts.find((entry) => entry.email === owner.email).discordId = OWNER_DISCORD;
+  writeFileSync(dbFile, JSON.stringify(saved, null, 2));
+  await startApp();
+  const relogin = await call("/api/auth/login", { method: "POST", body: { email: owner.email, password: "flow-test-password-123" } });
+  owner.cookie = relogin.setCookie.split(";")[0];
+  expect(relogin.status === 200, "owner signs in with Discord linked");
 
   const signedOut = await action({ type: "entityCleanup" });
   expect(signedOut.status === 401, "signed-out action is 401");

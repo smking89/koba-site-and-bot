@@ -25,13 +25,17 @@ export const EMAIL_ALIASES = Object.freeze(
   Object.fromEntries(Object.entries(EMAIL_ROUTES).filter(([from, to]) => from !== to)),
 );
 
-// Addresses that may appear on a public page. biz@ stays internal: it is the
-// destination inbox behind the public business@ alias.
+// Addresses that may appear on a public page. The landing footer lists the seven
+// the owner chose (biz@ included); business@ stays published on the sign-in and account pages.
 export const EMAIL_PUBLIC = Object.freeze([
   "support@koba.games",
+  "admin@koba.games",
+  "creator@koba.games",
+  "partner@koba.games",
+  "biz@koba.games",
   "business@koba.games",
-  "legal@koba.games",
   "safety@koba.games",
+  "legal@koba.games",
 ]);
 
 /** Return a bare lower-case address, accepting "Name <address>" display names. */

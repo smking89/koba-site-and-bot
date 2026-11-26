@@ -212,6 +212,10 @@ export function startJobs(client) {
       clearInterval(rivalSweeper);
       clearInterval(pollSweeper);
       clearTimeout(firstPollSweep);
+      clearInterval(deliverySweeper);
+      clearTimeout(firstDeliverySweep);
+      clearInterval(payoutLoop);
+      clearTimeout(firstPayoutTick);
       clearInterval(shopSweep);
       clearTimeout(firstShopSweep);
       clearInterval(wipeLoop);

@@ -254,8 +254,18 @@ async function route({ method, parts, body, query }) {
     }
   }
 
+  // The site asks this before it lets an account read or change this server, so a
+  // signed-in stranger cannot drive a server they do not manage.
+  if (area === 'access' && method === 'GET' && /^\d{17,20}$/.test(String(itemId ?? ''))) {
+    const member = await guild.members.fetch(String(itemId)).catch(() => null);
+    const owner = guild.ownerId === String(itemId);
+    return { member: Boolean(member), owner, canManage: owner || Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild)) };
+  }
+
   if (area === 'console' && method === 'POST') {
     const command = String(body?.command ?? '').trim();
+    // One command per call: a separator would carry a second, unlisted command past the prefix check.
+    if (/[;\u0000-\u001f\u007f]/.test(command)) throw new ValidationError('Console commands cannot contain line breaks or semicolons.');
     if (!command || command.length > 400) throw new ValidationError('A console command is required (400 characters at most).');
     if (!SITE_CONSOLE_PREFIXES.some((prefix) => command.startsWith(prefix))) {
       throw new ValidationError('That console command is not allowed from the site.');
@@ -608,6 +618,11 @@ export function startBridge({ port, secret, host = '127.0.0.1' }) {
       log.error('Bridge request failed', error);
       return send(500, { ok: false, error: 'Bot error.' });
     }
+  });
+  server.on('error', (error) => {
+    log.error(error.code === 'EADDRINUSE'
+      ? `Site bridge could not start: port ${port} is already in use. Stop the other KOBAbot, or set BRIDGE_PORT.`
+      : `Site bridge error: ${error.message}`);
   });
   server.listen(port, host, () => log.info(`Site bridge listening on ${host}:${port}`));
   return () => server.close();

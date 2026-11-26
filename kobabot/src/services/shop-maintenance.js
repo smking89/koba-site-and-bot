@@ -41,7 +41,7 @@ export async function runShopMaintenance({ client, now = Date.now(), guildIds = 
       if (stock === null || stock > threshold) continue;
 
       const lastEventAt = lastStockEventAt(guildId, product.id);
-      const reference = lastEventAt ?? Number(product.restockAnchorAt) ?? now;
+      const reference = lastEventAt ?? (Number(product.restockAnchorAt) || now);
       if (now - reference < stallHours * 3_600_000) continue;
 
       // Already warned for this stall; new movement moves the reference past the stamp.

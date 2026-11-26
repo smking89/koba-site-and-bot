@@ -309,4 +309,16 @@ assert.equal(r.status, 200, JSON.stringify(r.json));
 assert.equal(r.json.drop, 'Prize drop');
 r = await call('GET', '/v1/players/TESTK1/pass/111');
 assert.equal(r.json.drops.length, 0, 'claimed drops disappear from the player view');
+// who may manage a server from the site
+const savedMembers = guild.members;
+guild.ownerId = '555555555555555555';
+guild.members = { fetch: async (id) => ({ '555555555555555555': { permissions: { has: () => false } }, '666666666666666666': { permissions: { has: () => true } }, '777777777777777777': { permissions: { has: () => false } } })[id] ?? Promise.reject(new Error('Unknown Member')) };
+for (const [id, expected] of [['555555555555555555', true], ['666666666666666666', true], ['777777777777777777', false], ['888888888888888888', false]]) {
+  r = await call('GET', `/v1/guilds/111/access/${id}`); assert.equal(r.json.canManage, expected, id);
+}
+guild.members = savedMembers;
+// one allow-listed console command per call
+for (const command of ['teleport "a" "b"; quit', 'teleport "a"\nquit', 'quit']) {
+  r = await call('POST', '/v1/guilds/111/console', { command }); assert.equal(r.status, 400, command); assert.match(r.json.error, /cannot contain|not allowed/);
+}
 stop(); console.log('bridge: all passed'); process.exit(0);

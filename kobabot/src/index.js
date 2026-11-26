@@ -34,6 +34,7 @@ async function main() {
   const shutdown = async (signal) => {
     logger.info(`Received ${signal}; shutting down.`);
     try {
+      runtime.stopBridge?.();
       await jobs.stop();
       await client.destroy();
       closeDatabase();
@@ -57,5 +58,11 @@ async function main() {
 
 main().catch((error) => {
   logger.error('Fatal startup error', error);
+  // The two mistakes everyone makes on a first setup.
+  if (/disallowed intents/i.test(error?.message ?? '')) {
+    logger.error('Turn on "Server Members Intent" and "Message Content Intent" in the Discord Developer Portal, under Bot.');
+  } else if (error?.code === 'TokenInvalid' || /invalid token/i.test(error?.message ?? '')) {
+    logger.error('Discord rejected DISCORD_TOKEN. Reset the token in the Developer Portal, under Bot, and paste the new one into .env.');
+  }
   process.exit(1);
 });

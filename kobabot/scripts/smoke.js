@@ -417,7 +417,8 @@ async function main() {
 
   const ownerMember = { ...plainMember, id: ALICE };
   const ownerGrants = resolveGrants({ member: ownerMember, guildConfig: getGuildSettings(GUILD) });
-  ok('owner gets restricted + developer-level ladder grants', hasAccess(ownerGrants, ACCESS.RESTRICTED) && ownerGrants.has(ACCESS.ADMIN));
+  ok('owner gets every tier up to restricted', hasAccess(ownerGrants, ACCESS.RESTRICTED) && ownerGrants.has(ACCESS.ADMIN));
+  ok('owning a Discord server does not grant the developer tier', !hasAccess(ownerGrants, ACCESS.DEVELOPER));
 
   // Discord sends a raw member (no .guild, roles as an array, permissions as a
   // bitfield string) when the member is not cached. It must not crash the router.
@@ -1892,10 +1893,34 @@ async function main() {
         hasChannel(/\b(support|tickets?)\b/i) &&
         hasChannel(/\b(shop|store)\b/i) &&
         hasChannel(/staff.chat|team.chat|management.chat|mod.chat|moderator.chat|admin.chat/i) &&
-        hasChannel(/staff.logs|mod.logs|moderation.logs|admin.logs|network.logs|bot.logs|audit|security.logs/i) &&
+        hasChannel(/staff.logs?|mod.logs?|moderation.logs?|admin.logs?|network.logs?|bot.logs?|audit|security.logs?/i) &&
         ['support', 'shop'].every((type) => panelTypes.has(type))
       );
     }),
+  );
+
+  ok(
+    'no built-in template ships two channels for the same job (welcome + welcome-leave, staff-logs + mod-log)',
+    TEMPLATE_PRESETS.every((entry) => {
+      const names = new Set((entry.payload.channels ?? []).map((item) => String(item.name ?? '').toLowerCase()));
+      return !names.has('welcome-leave') && !(names.has('staff-logs') && names.has('mod-log'));
+    }),
+  );
+
+  ok(
+    'the official layout: emoji categories that still match the old ones, no merged channels left, every panel in a layout channel',
+    (() => {
+      const payload = getPresetTemplate('koba-official').payload;
+      const categoryKeys = new Set(payload.categories.map((entry) => normalizeStructureName(entry.name)));
+      const names = new Set(payload.channels.map((entry) => entry.name));
+      return (
+        payload.categories.every((entry) => /^\P{L}+ /u.test(entry.name)) &&
+        ['info', 'koba-staff', 'global-status', 'rust-server', 'community', 'kobabot-operations'].every((key) => categoryKeys.has(key)) &&
+        ['admin-chat', 'mod-chat', 'map-owner-commands', 'koba-owner-commands', 'challenge-results', 'rivals-updates', 'ranking-movement', 'SHOP'].every((name) => !names.has(name)) &&
+        payload.channels.every((entry) => categoryKeys.has(normalizeStructureName(entry.parentName))) &&
+        planAllPanels(payload).every((entry) => !entry.create)
+      );
+    })(),
   );
 
   ok(
@@ -2722,6 +2747,8 @@ async function main() {
     const root = new URL('../src/', import.meta.url);
     const bad = readdirSync(root, { recursive: true })
       .filter((file) => file.endsWith('.js'))
+      // The owner's category-name emojis are the one allowed exception, and they live only in this file.
+      .filter((file) => file.replaceAll('\\', '/') !== 'config/category-emojis.js')
       .filter((file) => /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{231A}-\u{23FF}\u{FE0F}]|[\u{25B6}\u{25C0}]/u.test(readFileSync(new URL(file, root), 'utf8')));
     if (bad.length) throw new Error(bad.join(', '));
   });
@@ -4007,12 +4034,13 @@ async function main() {
     ok('UNO art slots are gone from the list', !GAME_ASSET_SLOTS.some((slot) => /^uno_/.test(slot.id)));
     const unoSource = (await import('node:fs')).readFileSync(new URL('../src/ui/game-views.js', import.meta.url), 'utf8');
     ok('UNO ignores deck choices and guild uploads', /const cardBackPath = null;/.test(unoSource) && /const tablePath = null;/.test(unoSource));
-    ok('the default logo is the current first-party mark', DEFAULT_BRAND_LOGO === 'https://koba.games/rivals/brand/koba-icon.png');
+    ok('the default logo is the current first-party mark', DEFAULT_BRAND_LOGO === 'https://koba.games/assets/koba-icon-192.png');
     ok('a saved white-label logo wins', resolveBrandLogo({ wordmark: 'https://example.com/mine.png', envLogo: 'https://koba.games/x.png' }) === 'https://example.com/mine.png');
     ok('the old image-host favicon in .env is ignored', resolveBrandLogo({ envLogo: 'https://i.ibb.co/wZj01YTN/Koba-favicon.png' }) === DEFAULT_BRAND_LOGO);
     ok('anything Astro-branded is ignored', resolveBrandLogo({ envLogo: 'https://example.com/astro-icon.png' }) === DEFAULT_BRAND_LOGO);
-    ok('an old logo address in .env no longer overrides the KOBA mark', resolveBrandLogo({ envLogo: 'https://example.com/ok.png' }) === DEFAULT_BRAND_LOGO);
-    ok('no embed footer carries a retired logo', (await Promise.all([...registry.panels.values()].map((panel) => panel.render({ ctx: makeCtx(), params: {} })))).every((payload) => payload.embeds.every((e) => !/ibb\.co|astro/i.test(JSON.stringify((e.toJSON?.() ?? e).footer ?? '')))));
+    ok('BRAND_LOGO_URL replaces the KOBA mark', resolveBrandLogo({ envLogo: 'https://example.com/ok.png' }) === 'https://example.com/ok.png');
+    ok('a BRAND_LOGO_URL that is not a link is ignored', resolveBrandLogo({ envLogo: './logo.png' }) === DEFAULT_BRAND_LOGO);
+    ok('no embed footer carries a retired logo', (await Promise.all([...registry.panels.values()].map((panel) => panel.render({ ctx: makeCtx(), params: {} })))).every((payload) => payload.embeds.every((e) => !/i\.ibb\.co\/wZj01YTN|astro/i.test(JSON.stringify((e.toJSON?.() ?? e).footer ?? '')))));
   }
 
   console.log(`\n${checks - failures.length}/${checks} smoke checks passed.`);

@@ -123,6 +123,30 @@ export async function postOfficialUpdate(client, entry) {
   return true;
 }
 
+/**
+ * Puts the newest release notes back when the updates channel was replaced (a template rebuild deletes it). Does nothing while the
+ * channel still shows any recorded update, or when its history cannot be read.
+ */
+export async function restoreOfficialUpdates(client, guild) {
+  const channel = (await ensureOfficialChannels(guild))?.updates;
+  if (!channel?.send) return { posted: 0 };
+  const recorded = new Map(getDb().prepare('SELECT id, message_id FROM official_updates').all().map((row) => [row.id, row.message_id]));
+  const recent = await channel.messages?.fetch?.({ limit: 100 }).catch(() => null);
+  if (!recent) return { posted: 0 };
+  const shown = new Set([...recent.values()].map((message) => message.id));
+  if ([...recorded.values()].some((id) => shown.has(id))) return { posted: 0 };
+
+  const lost = OFFICIAL_UPDATES.filter((entry) => recorded.has(entry.id)).sort((a, b) => a.date.localeCompare(b.date)).slice(-MAX_CATCH_UP);
+  let posted = 0;
+  for (const entry of lost) {
+    // Not crossposted: servers that follow the feed already received it.
+    const message = await channel.send({ embeds: [updateEmbed(entry)], allowedMentions: { parse: [] } });
+    getDb().prepare('UPDATE official_updates SET message_id = ? WHERE id = ?').run(message?.id ?? null, entry.id);
+    posted += 1;
+  }
+  return { posted, channelId: channel.id };
+}
+
 /** Validates an update that arrives from outside the bot (the website). */
 export function cleanUpdate(input = {}) {
   const source = SOURCE_KEYS.includes(input.source) ? input.source : 'website';

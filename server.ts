@@ -28,7 +28,7 @@ import { esc } from "./public/js/ui.js";
 import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./email-routing.mjs";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -122,14 +122,19 @@ function loadDB(): DB {
       return merged;
     }
   } catch (err) {
-    console.error("Could not read data/db.json, seeding fresh:", err);
+    // Seeding over an unreadable file would erase every account, so stop instead.
+    console.error("Could not read data/db.json. Restore it from backups/ (or move it away to start fresh):", err);
+    process.exit(1);
   }
   save(fresh);
   return fresh;
 }
 
 function save(data: DB = db) {
-  writeFileSync(DB_FILE, JSON.stringify(data, null, 2));
+  // Write beside the file and swap it in, so a crash mid-write cannot truncate the database.
+  const temp = `${DB_FILE}.tmp`;
+  writeFileSync(temp, JSON.stringify(data, null, 2));
+  renameSync(temp, DB_FILE);
 }
 
 let db: DB = loadDB();
@@ -233,6 +238,10 @@ function pruneUploads(graceMs = UPLOAD_GRACE_MS) {
 
 const startupPruned = pruneUploads(0);
 if (startupPruned) console.log(`Pruned ${startupPruned} unreferenced upload${startupPruned === 1 ? "" : "s"}.`);
+
+// Same alphabet KOBAbot uses: no 0/1/I/L/O; ids start with P or B. Declared before
+// the startup upgrade below, which already generates ids.
+const KOBA_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
 // Accounts created before KOBAids were generated get one once; it is never editable after this.
 const missingKobaIds = db.accounts.filter((account) => !account.kobaId);
@@ -676,8 +685,6 @@ const BOT_API_SECRET = process.env.BOT_API_SECRET || "";
 // A block list larger than this is almost certainly a mistake; it also bounds
 // the payload KOBAbot parses every three minutes.
 const BLACKLIST_MAX = 1000;
-// Same alphabet KOBAbot uses: no 0/1/I/L/O; ids start with P or B.
-const KOBA_ID_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const PLAY_REGION_IDS = ["na", "eu", "oce", "asia-sa"] as const;
 type PlayRegion = (typeof PLAY_REGION_IDS)[number];
 
@@ -719,7 +726,12 @@ function parseCookies(header = ""): Record<string, string> {
   for (const part of header.split(";")) {
     const index = part.indexOf("=");
     if (index < 1) continue;
-    out[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+    const value = part.slice(index + 1).trim();
+    try {
+      out[part.slice(0, index).trim()] = decodeURIComponent(value);
+    } catch {
+      out[part.slice(0, index).trim()] = value;
+    }
   }
   return out;
 }
@@ -764,6 +776,35 @@ async function callBridge(pathname: string, { method = "GET", body, timeout = 60
   } finally {
     clearTimeout(timer);
   }
+}
+
+// The bridge secret lets this site act on every server the bot is in, so each
+// account must prove it manages the one it names. KOBAbot answers from Discord.
+const GUILD_ACCESS_TTL_MS = 60_000;
+// While the bot is unreachable, an account it recently confirmed may still queue work.
+const GUILD_ACCESS_STALE_MS = 24 * 3_600_000;
+const guildAccess = new Map<string, { ok: boolean; at: number }>();
+async function assertGuildAccess(session: Session | null, guildId: string) {
+  const account = accountForSession(session);
+  if (!account || account.role !== "owner") throw new BridgeError("Owner access only.", 403);
+  if (!/^\d{15,25}$/.test(guildId)) throw new BridgeError("Connect a Discord server first.", 400);
+  if (!account.discordId) throw new BridgeError("Link Discord first so KOBAbot can verify that you manage this server.", 403);
+  const key = `${account.discordId}:${guildId}`;
+  const cached = guildAccess.get(key);
+  let ok = Boolean(cached && cached.ok && Date.now() - cached.at < GUILD_ACCESS_TTL_MS);
+  if (!ok) {
+    try {
+      const result = await callBridge(`/v1/guilds/${guildId}/access/${account.discordId}`, { timeout: 4000 });
+      ok = result.canManage === true;
+      if (guildAccess.size > 1000) guildAccess.clear();
+      guildAccess.set(key, { ok, at: Date.now() });
+    } catch (err) {
+      const outage = err instanceof BridgeError && err.status === 502;
+      if (!outage || !cached?.ok || Date.now() - cached.at > GUILD_ACCESS_STALE_MS) throw err;
+      ok = true;
+    }
+  }
+  if (!ok) throw new BridgeError("You need the Manage Server permission on that Discord server.", 403);
 }
 
 let catalogCache: { commands: number; panels: number; components: number; version: string } | null = null;
@@ -913,7 +954,7 @@ const OAUTH = {
       const res = await fetch(process.env.DISCORD_OAUTH_PROFILE_URL || "https://discord.com/api/users/@me", { headers: { authorization: `Bearer ${accessToken}` } });
       if (!res.ok) throw new Error("Discord did not return your profile.");
       const user = (await res.json()) as any;
-      return { id: String(user.id ?? ""), name: user.global_name || user.username || "Discord user", email: user.email };
+      return { id: String(user.id ?? ""), name: user.global_name || user.username || "Discord user", email: user.verified ? user.email : undefined };
     },
   },
   xbox: {
@@ -1051,6 +1092,8 @@ const RESERVED_PAGE_SLUGS = new Set([
   "app",
   "assets",
   "coc",
+  "privacy",
+  "terms",
   "colour-picker",
   "css",
   "favicon",
@@ -1324,7 +1367,20 @@ function award(playerId: string, coins: number, xp = 0) {
 function publicState(session?: Session | null) {
   // Never hand account records (password hashes) to the browser, and only
   // expose a player their own row, orders, kills and bounties.
-  const { accounts: _accounts, publicPages: _publicPages, tickets: _tickets, ...data } = db;
+  // Leads, billing logs, the blacklist and relayed mail have their own gated routes.
+  const {
+    accounts: _accounts,
+    publicPages: _publicPages,
+    tickets: _tickets,
+    quotes: _quotes,
+    blacklist: _blacklist,
+    billingChanges: _billingChanges,
+    emailForwards: _emailForwards,
+    emailSenderHits: _emailSenderHits,
+    emailDeadLetters: _emailDeadLetters,
+    emailLastWebhookAt: _emailLastWebhookAt,
+    ...data
+  } = db;
   const base: any = {
     ...data,
     tickets: db.tickets,
@@ -1359,6 +1415,7 @@ function publicState(session?: Session | null) {
       banked: db.players.reduce((s, p) => s + p.bank, 0),
       botOnline: db.bot.lastSeen > 0 && Date.now() - db.bot.lastSeen < 70_000,
       uptimeMin: Math.round((Date.now() - startedAt) / 60000) + 12 * 24 * 60,
+      discordClientId: OAUTH.discord.clientId,
       bridgeReady: Boolean(BRIDGE_SECRET) && Boolean(session?.guildId),
     },
   };
@@ -1493,7 +1550,7 @@ function simulateTick() {
   }
   if (scheduled.length) {
     save();
-    void deliverGuildCommands(db.discord.guildId, scheduled, "auto-respawn");
+    void deliverGuildCommands(DEFAULT_GUILD_ID || undefined, scheduled, "auto-respawn");
   }
 }
 
@@ -1885,6 +1942,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         const order = db.orders.find((o) => o.id === a.orderId);
         if (!order) throw new Error("Order not found");
         if (order.status === "delivered") return { ok: true, message: `${order.id} was already delivered.` };
+        if (order.status === "refunded") throw new Error(`${order.id} was refunded and cannot be delivered.`);
         order.status = "delivered";
         const target = db.players.find((p) => p.id === order.playerId);
         order.items.forEach((item) => log("cmd", `inventory.giveto "${order.player}" "${item.name}" ${item.qty}`, true));
@@ -2245,7 +2303,7 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         const patch = a.patch ?? {};
         db.discord = {
           ...db.discord,
-          ...patch,
+          ...(typeof patch.roleGated === "boolean" ? { roleGated: patch.roleGated } : {}),
           channels: { ...db.discord.channels, ...(patch.channels ?? {}) },
           toggles: { ...db.discord.toggles, ...(patch.toggles ?? {}) },
         };
@@ -2548,8 +2606,10 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
         return { ok: true, message: `Wipe complete (${scope}).` };
       }
       case "resetDemo": {
-        db = createSeed();
-        save();
+        // Accounts, plans and pages are real data, not part of the demo.
+        const { accounts, publicPages, profileImages, quotes, blacklist, billingChanges, emailForwards, emailSenderHits, emailDeadLetters, emailLastWebhookAt } = db;
+        db = { ...createSeed(), accounts, publicPages, profileImages, quotes, blacklist, billingChanges, emailForwards, emailSenderHits, emailDeadLetters, emailLastWebhookAt };
+        normalizeOperations();
         return { ok: true, message: "Demo data reset." };
       }
       default:
@@ -2736,6 +2796,14 @@ async function deliverEntityCommands(
 }
 
 async function handleAction(a: Action, session?: Session | null): Promise<{ ok: boolean; message: string; state?: any; bridge?: any }> {
+  // Entity actions reach a live game server, so prove access before changing anything.
+  if (session?.role === "owner" && BRIDGE_SECRET && session.guildId && a.type.startsWith("entity")) {
+    try {
+      await assertGuildAccess(session, session.guildId);
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : "Could not verify that server." };
+    }
+  }
   // Retry needs the direct per-row delivery below, not performAction's queue.
   if (a.type === "entityDeleteRetry") {
     const summary = await retryPendingDeletes({ spawnId: a.spawnId ? String(a.spawnId) : undefined, guildId: session?.guildId });
@@ -3114,19 +3182,24 @@ function json(res: any, status: number, body: unknown) {
 
 function readBody(req: any): Promise<any> {
   return new Promise((resolve) => {
-    let raw = "";
+    const chunks: Buffer[] = [];
+    let size = 0;
     req.on("data", (chunk: Buffer) => {
-      raw += chunk;
-      if (raw.length > 8_000_000) req.destroy();
+      size += chunk.length;
+      if (size > 8_000_000) return req.destroy();
+      chunks.push(chunk);
     });
     req.on("end", () => {
+      // Every route reads fields from an object, so null, arrays and bare values count as empty.
       try {
-        resolve(JSON.parse(raw || "{}"));
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+        resolve(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {});
       } catch {
         resolve({});
       }
     });
     req.on("error", () => resolve({}));
+    req.on("close", () => resolve({}));
   });
 }
 
@@ -3238,7 +3311,7 @@ function stripeTierForItems(items: unknown): BillingTier | null {
 function applyStripeSubscription(account: Account, subscription: any, fallbackTier: BillingTier | null = null) {
   const status = String(subscription?.status || "").toLowerCase();
   const items: any[] = Array.isArray(subscription?.items?.data) ? subscription.items.data : [];
-  const tier = billingTier(subscription?.metadata?.tier) ?? stripeTierForItems(items) ?? fallbackTier ?? account.plan ?? "pro";
+  const tier = stripeTierForItems(items) ?? billingTier(subscription?.metadata?.tier) ?? fallbackTier ?? account.plan ?? "pro";
   // A seat item can outlive the plan period, so the latest item wins over item 0.
   const periodEnd =
     Number(subscription?.current_period_end) ||
@@ -3483,6 +3556,9 @@ async function handleStripeEvent(event: any) {
       db.accounts.find((entry) => entry.id === String(subscription.metadata?.accountId || "")) ??
       db.accounts.find((entry) => entry.stripeCustomerId && entry.stripeCustomerId === String(subscription.customer || ""));
     if (!account) return;
+    // A late event for an old subscription must not cancel the current one.
+    const other = account.stripeSubscriptionId && account.stripeSubscriptionId !== String(subscription.id || "");
+    if (other && activeSubscription(account) && !["active", "trialing", "past_due"].includes(String(subscription.status || "").toLowerCase())) return;
     const beforeStatus = String(account.planStatus || "");
     applyStripeSubscription(account, subscription);
     const afterStatus = String(account.planStatus || "");
@@ -3613,6 +3689,8 @@ const HTML_ALIASES: Record<string, string> = {
   "/index.html": "/app",
   "/kit-builder.html": "/kit-builder",
   "/coc.html": "/coc",
+  "/terms.html": "/terms",
+  "/privacy.html": "/privacy",
   "/skins.html": "/skins",
   "/parser-generator.html": "/parser-generator",
   "/rce-rgb-text.html": "/rce-rgb-text",
@@ -4091,8 +4169,14 @@ async function forwardInboundEmail(event: any, options: { skipSenderLimit?: bool
   return { forwarded, ignored };
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+async function handleRequest(req: any, res: any) {
+  // The host is irrelevant to routing, and a malformed one must not reach the URL parser.
+  let url: URL;
+  try {
+    url = new URL(String(req.url ?? "/").replace(/^\/+/, "/"), "http://localhost");
+  } catch {
+    return json(res, 400, { ok: false, error: "Bad request." });
+  }
   const path = url.pathname;
 
   // Reject cross-site browser writes. Requests without an Origin header (the
@@ -4489,6 +4573,13 @@ const server = createServer(async (req, res) => {
     const body = await readBody(req);
     const guildId = String(body.guildId ?? "").trim();
     if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "A Discord server ID is 15–25 digits." });
+    if (BRIDGE_SECRET) {
+      try {
+        await assertGuildAccess(session, guildId);
+      } catch (err: any) {
+        return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not verify that server." });
+      }
+    }
     session.guildId = guildId;
     account.guildIds = [...new Set([...(account.guildIds ?? []), guildId])].slice(-20);
     // A manual connect is an explicit override of an earlier disconnect, so
@@ -4605,6 +4696,7 @@ const server = createServer(async (req, res) => {
     const guildId = requested || session.guildId || "";
     if (!SNOWFLAKE.test(guildId)) return json(res, 400, { ok: false, error: "Connect a Discord server first." });
     try {
+      await assertGuildAccess(session, guildId);
       const account = accountForSession(session);
       const actor = account?.discordId ? `?actor=${encodeURIComponent(account.discordId)}` : "";
       const result = await callBridge(`/v1/guilds/${guildId}/plan${actor}`);
@@ -4723,7 +4815,7 @@ const server = createServer(async (req, res) => {
             },
             // Reuse the same session for rapid retries, but not across different
             // plans or long enough for a deliberate second purchase.
-            idempotencyKey: `koba-checkout-${account.id}-${tier}-${interval}-${Math.floor(Date.now() / 300_000)}`,
+            idempotencyKey: `koba-checkout-${account.id}-${tier}-${interval}-${session.guildId || "none"}-${Math.floor(Date.now() / 300_000)}`,
           });
           if (!checkout?.url) throw new Error("Stripe did not return a checkout URL.");
           recordBillingAttempt(lockKey);
@@ -5181,9 +5273,13 @@ const server = createServer(async (req, res) => {
     if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
     const guildId = internalGuildPlan[1];
     const owner = String(url.searchParams.get("owner") ?? "").trim();
+    const planRank = (entry: Account) =>
+      planRevoked(entry) || (entry.planExpiresAt && entry.planExpiresAt <= Date.now()) ? 0 : entry.plan === "max" ? 2 : entry.plan === "pro" ? 1 : 0;
+    const isOwner = (entry: Account) => Boolean(owner) && entry.role === "owner" && entry.discordId === owner;
     const account =
-      db.accounts.find((entry) => entry.guildIds?.includes(guildId)) ??
-      db.accounts.find((entry) => owner && entry.role === "owner" && entry.discordId === owner) ??
+      db.accounts
+        .filter((entry) => entry.guildIds?.includes(guildId) || (isOwner(entry) && !entry.unlinkedGuildIds?.includes(guildId)))
+        .sort((a, b) => planRank(b) - planRank(a) || Number(isOwner(b)) - Number(isOwner(a)))[0] ??
       db.accounts.find((entry) => entry.unlinkedGuildIds?.includes(guildId));
     if (!account) return json(res, 200, { ok: true, linked: false });
     const alreadyLinked = Boolean(account.guildIds?.includes(guildId));
@@ -5418,9 +5514,18 @@ const server = createServer(async (req, res) => {
         } catch (healthError: any) {
           status.healthError = healthError?.message ?? "Health check failed";
         }
-        if (guild && SNOWFLAKE.test(guild)) status.guild = await callBridge(`/v1/guilds/${guild}`, { timeout: 4000 });
-        else await callBridge("/v1/players/koba", { timeout: 4000 });
-        status.online = true;
+        if (guild && SNOWFLAKE.test(guild)) {
+          try {
+            await assertGuildAccess(session, guild);
+            status.guild = await callBridge(`/v1/guilds/${guild}`, { timeout: 4000 });
+          } catch (err: any) {
+            // Being refused this server says nothing about the bridge itself.
+            if (err?.status !== 403) throw err;
+            status.error = err.message;
+            status.code = 403;
+          }
+        } else await callBridge("/v1/players/koba", { timeout: 4000 });
+        status.online = !status.error;
         // A healthy probe is the recovery signal for pending deletes. The
         // cooldown stops a repeatedly polled card from burning auto attempts.
         if (status.health?.ok) {
@@ -5445,6 +5550,11 @@ const server = createServer(async (req, res) => {
     if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
     const guild = url.searchParams.get("guild") || session.guildId || DEFAULT_GUILD_ID;
     if (!guild || !SNOWFLAKE.test(guild)) return json(res, 400, { ok: false, error: "Add your Discord server ID to load bot data." });
+    try {
+      await assertGuildAccess(session, guild);
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Could not verify that server." });
+    }
     const safe = async (promise: Promise<any>) =>
       promise.then((data) => ({ data })).catch((err: any) => ({ error: err?.message ?? "Request failed" }));
     const [guildInfo, servers, health, config, setup] = await Promise.all([
@@ -5480,9 +5590,22 @@ const server = createServer(async (req, res) => {
     const isPassClaim = req.method === "POST" && isOwnPlayer && parts[2] === "pass" && parts[4] === "claim";
     if (session.role !== "owner" && !isOwnPlayer) return json(res, 403, { ok: false, error: "Owner access only." });
     if (!isRead && session.role !== "owner" && !isDailyClaim && !isPassClaim) return json(res, 403, { ok: false, error: "Owner access only." });
-    const body = isRead ? undefined : await readBody(req);
+    if (parts.some((part) => !part || part === "." || part === "..")) return json(res, 400, { ok: false, error: "Invalid bridge path." });
+    const ownKobaId = parts[0] === "players" && Boolean(session.kobaId) && parts[1]?.toLowerCase() === String(session.kobaId).toLowerCase();
+    let body = isRead ? undefined : await readBody(req);
     try {
-      return json(res, 200, await callBridge(`/v1/${rest}`, { method: req.method, body, timeout: isPassClaim ? 20000 : 6000 }));
+      if (session.role === "owner" && !ownKobaId) {
+        // Only the caller's own server is reachable: platform routes (link codes,
+        // official updates, other players) are not part of the dashboard.
+        if (parts[0] !== "guilds" || !parts[1]) return json(res, 403, { ok: false, error: "That bridge route is not available." });
+        await assertGuildAccess(session, parts[1]);
+        if (body) {
+          body = { ...body, actor: session.name };
+          if ("actorId" in body) body.actorId = accountForSession(session)?.discordId;
+        }
+      }
+      const target = `/v1/${parts.map(encodeURIComponent).join("/")}${url.search}`;
+      return json(res, 200, await callBridge(target, { method: req.method, body, timeout: isPassClaim ? 20000 : 6000 }));
     } catch (err: any) {
       return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "Bot bridge error" });
     }
@@ -5511,6 +5634,7 @@ const server = createServer(async (req, res) => {
     if (session.role !== "owner") return json(res, 403, { ok: false, error: "Owner access only." });
     if (!session.guildId) return json(res, 400, { ok: false, error: "Connect a Discord server before syncing the catalog." });
     try {
+      await assertGuildAccess(session, session.guildId);
       const data = await callBridge(`/v1/guilds/${session.guildId}/entity-catalog`, { timeout: 8000 });
       if (data?.available === false) return json(res, 400, { ok: false, error: "KOBAbot has no catalog from the server plugin yet." });
       const entities = (Array.isArray(data?.entities) ? data.entities : [])
@@ -5595,6 +5719,12 @@ const server = createServer(async (req, res) => {
   if (path === "/coc" || path === "/coc/") {
     return serveFile(res, join(PUBLIC, "coc.html"), "no-store", req.method === "HEAD");
   }
+  if (path === "/terms" || path === "/terms/") {
+    return serveFile(res, join(PUBLIC, "terms.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/privacy" || path === "/privacy/") {
+    return serveFile(res, join(PUBLIC, "privacy.html"), "no-store", req.method === "HEAD");
+  }
   if (path === "/skins" || path === "/skins/") {
     return serveFile(res, join(PUBLIC, "skins.html"), "no-store", req.method === "HEAD");
   }
@@ -5653,6 +5783,14 @@ const server = createServer(async (req, res) => {
     return serveFile(res, file, cache, req.method === "HEAD", 200, req.headers.range);
   }
   return serveFile(res, join(PUBLIC, "index.html"));
+}
+
+const server = createServer((req, res) => {
+  handleRequest(req, res).catch((err) => {
+    console.error(`Request failed: ${req.method} ${String(req.url).split("?")[0]}`, err);
+    if (res.headersSent) res.destroy();
+    else json(res, 500, { ok: false, error: "Something went wrong." });
+  });
 });
 
 server.listen(PORT, HOST, () => {

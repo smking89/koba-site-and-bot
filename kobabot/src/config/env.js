@@ -63,6 +63,7 @@ export const env = Object.freeze({
   encryptionKey: str('BOT_ENCRYPTION_KEY'),
 
   // Discord application emoji ids for KOBA's own icons (src/ui/icons.js). Empty means words only.
+  // An image link is not an id: `npm run app-icons -- --upload` turns links into ids.
   appIcons: Object.freeze(
     Object.fromEntries(
       ['koba', 'discord', 'xbox', 'playstation', 'steam', 'coin', 'gem', 'chest', 'rocket', 'crown', 'mine'].map((name) => {
@@ -96,10 +97,10 @@ export const env = Object.freeze({
 
 
   branding: Object.freeze({
-    // Public https image used as the embed footer icon. Defaults to the hosted
-    // KOBA favicon; the source asset lives in assets/. Upload the favicon as
+    // Public https image used as the embed footer icon. Empty means the hosted
+    // KOBA mark (DEFAULT_BRAND_LOGO in branding.js). Upload the favicon as
     // the application icon in the Developer Portal to brand the bot avatar too.
-    logoUrl: str('BRAND_LOGO_URL', 'https://koba.games/rivals/brand/koba-icon.png'),
+    logoUrl: str('BRAND_LOGO_URL'),
     // Beta mode: every embed footer carries a green BETA tag. Set BETA_MODE=false to remove it.
     beta: bool('BETA_MODE', true),
     copyright: str('BRAND_COPYRIGHT', `© ${new Date().getFullYear()} KOBAbot. All rights reserved.`),
@@ -123,6 +124,23 @@ export function assertRuntimeEnv() {
     throw new Error(
       `Missing required environment variables: ${missing.join(', ')}. ` +
         'Copy .env.example to .env and fill them in.',
+    );
+  }
+
+  // Private mode leaves every server that is not listed. With none listed it would leave all of
+  // them, so refuse to start instead.
+  if (env.runtime.privateMode && !env.discord.officialGuildId && !env.discord.devGuildId) {
+    throw new Error(
+      'KOBABOT_PRIVATE is on (the default) but neither OFFICIAL_GUILD_ID nor DISCORD_DEV_GUILD_ID is set, ' +
+        'so KOBAbot would leave every server. Set your server ID, or set KOBABOT_PRIVATE=false to run in any server.',
+    );
+  }
+
+  const linked = Object.keys(env.appIcons).filter((name) => /^https?:/i.test(str(`APP_ICON_${name.toUpperCase()}`)));
+  if (linked.length > 0) {
+    console.warn(
+      `[env] ${linked.length} APP_ICON_ value(s) are image links, so those icons show as words. ` +
+        'Run `npm run app-icons -- --upload` and paste the ids it prints into .env.',
     );
   }
 

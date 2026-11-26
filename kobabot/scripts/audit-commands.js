@@ -10,7 +10,7 @@ import { ensureGuild } from '../src/db/repositories/guilds.js';
  * Runs every slash command, and every subcommand, once through the real router as the server owner with no options
  * filled in. A command may refuse (missing option, nothing configured yet); it must never crash. A crash here is a
  * TypeError or ReferenceError inside the bot, which is what members would see as "Something went wrong".
- * Run it with DEVELOPER_IDS unset; the fake owner has every tier because they own the fake server.
+ * `npm run audit-commands` lists the fake owner in DEVELOPER_IDS so the /dev commands run too.
  */
 initDatabase({ path: ':memory:' });
 const GUILD = '100000000000000001';
