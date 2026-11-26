@@ -27,6 +27,7 @@ import { pageMarkup } from "./public/js/public-page-view.js";
 import { esc } from "./public/js/ui.js";
 import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./email-routing.mjs";
 import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
+import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -4203,6 +4204,57 @@ async function handleRequest(req: any, res: any) {
     return json(res, 200, { items: RUST_ITEMS });
   }
 
+  // Kit Builder server connections. Without an account: a temporary WebRCON connection held for the open page
+  // (kit-rcon.ts). With a Business account: the game servers of every Discord server the owner manages, through KOBAbot.
+  if (path.startsWith("/api/kit-rcon/") && req.method === "POST") {
+    const body = await readBody(req);
+    const ip = clientAddress(req);
+    try {
+      if (path === "/api/kit-rcon/connect") return json(res, 200, { ok: true, ...(await kitRcon.connect(body, ip)) });
+      if (path === "/api/kit-rcon/command") return json(res, 200, { ok: true, ...(await kitRcon.command(body.token, body.command, ip)) });
+      if (path === "/api/kit-rcon/disconnect") return json(res, 200, { ok: true, closed: kitRcon.disconnect(body.token, ip) });
+    } catch (err: any) {
+      if (err instanceof KitRconError) return json(res, err.status, { ok: false, error: err.message });
+      console.error("Kit Builder connection failed:", err instanceof Error ? err.message : err);
+      return json(res, 502, { ok: false, error: "The server connection failed." });
+    }
+    return json(res, 404, { ok: false, error: "Not found." });
+  }
+
+  if (path === "/api/kit-builder/targets" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account || account.role !== "owner") return json(res, 200, { ok: true, business: false, guilds: [] });
+    const guildIds = [...new Set([...(account.guildIds ?? []), session.guildId].filter((id): id is string => Boolean(id) && SNOWFLAKE.test(String(id))))];
+    const guilds = [];
+    for (const guildId of guildIds.slice(0, 10)) {
+      try {
+        await assertGuildAccess(session, guildId);
+        const [info, kits] = await Promise.all([callBridge(`/v1/guilds/${guildId}`, { timeout: 4000 }).catch(() => null), callBridge(`/v1/guilds/${guildId}/kits`, { timeout: 4000 })]);
+        guilds.push({ guildId, name: info?.name ?? "Discord server", servers: kits.servers ?? [], currencies: kits.currencies ?? [] });
+      } catch (err: any) {
+        guilds.push({ guildId, name: "Discord server", servers: [], currencies: [], error: err?.message ?? "KOBAbot could not be reached." });
+      }
+    }
+    return json(res, 200, { ok: true, business: true, guilds });
+  }
+
+  if (path === "/api/kit-builder/command" && req.method === "POST") {
+    const session = sessionOf(req);
+    if (!session || accountForSession(session)?.role !== "owner") return json(res, 403, { ok: false, error: "Sign in with a Business account to use your servers." });
+    const body = await readBody(req);
+    const guildId = String(body.guildId ?? "");
+    const command = String(body.command ?? "").trim();
+    if (!isKitCommand(command)) return json(res, 400, { ok: false, error: "Only Rust Console kit commands can be sent from the Kit Builder." });
+    try {
+      await assertGuildAccess(session, guildId);
+      const result = await callBridge(`/v1/guilds/${guildId}/kits/command`, { method: "POST", body: { command, serverId: String(body.serverId ?? "") }, timeout: 30_000 });
+      return json(res, 200, { ok: true, ...result });
+    } catch (err: any) {
+      return json(res, err?.status ?? 502, { ok: false, error: err?.message ?? "KOBAbot could not run that." });
+    }
+  }
+
   if (path === "/api/kit-catalog" && req.method === "GET") {
     return json(res, 200, { ok: true, items: KIT_CATALOG, categories: KIT_CATEGORIES });
   }
@@ -5604,6 +5656,8 @@ async function handleRequest(req: any, res: any) {
   }
   return serveFile(res, join(PUBLIC, "index.html"));
 }
+
+const kitRcon = createKitRcon({ allowPrivate: process.env.KIT_RCON_ALLOW_PRIVATE === "true" });
 
 const admin = createAdmin(adminConfigFromEnv(process.env, join(ROOT, "admin-ui")), {
   db: () => db,

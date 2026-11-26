@@ -935,6 +935,35 @@ function bindEvents() {
   });
 }
 
+/**
+ * Hooks for the Server panel (kit-servers.js): the commands for the current kit, and loading a kit read from a server.
+ * Items not in the catalogue are skipped and counted.
+ */
+window.kobaKitBuilder = {
+  kitName: () => kitName(),
+  commands: () => (state.items.length ? els.commands.textContent.split("\n").filter(Boolean) : []),
+  loadKit(name, entries) {
+    const counters = Object.fromEntries(SLOT_GROUPS.map((group) => [group.id, 0]));
+    const items = [];
+    let skipped = 0;
+    for (const entry of entries) {
+      const catalogueItem = catalogue.get(String(entry.shortname || "").toLowerCase());
+      const wanted = String(entry.container || "").toLowerCase();
+      const group = groupFor(wanted) ?? groupFor(catalogueItem?.wear ? "wear" : "main");
+      if (!catalogueItem || !group || counters[group.id] >= group.slots) {
+        skipped += 1;
+        continue;
+      }
+      items.push({ s: catalogueItem.shortname, q: entry.qty ?? 1, c: entry.condition ?? 1, t: group.id, p: counters[group.id]++ });
+    }
+    applyPayload({ n: name, i: items });
+    renderAll();
+    scheduleDraftSave();
+    return { loaded: items.length, skipped };
+  },
+  isItem: (shortname) => catalogue.has(String(shortname || "").toLowerCase()),
+};
+
 async function init() {
   bindEvents();
   try {

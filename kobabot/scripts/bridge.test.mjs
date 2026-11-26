@@ -326,6 +326,11 @@ for (const command of ['teleport "a" "b"; quit', 'teleport "a"\nquit', 'quit']) 
 members.get('333333333333333333').roles.cache.keys = () => ['111', '600000000000000003'].values();
 r = await call('GET', '/v1/guilds/111/access/333333333333333333'); assert.equal(r.status, 200); assert.deepEqual(r.json.roles, ['600000000000000003']); assert.equal(r.json.member, true);
 r = await call('GET', '/v1/guilds/111/access/555555555555555555'); assert.equal(r.status, 200); assert.equal(r.json.member, false); assert.deepEqual(r.json.roles, []);
+// the Kit Builder route: servers and currencies, and only kit-manager commands
+r = await call('GET', '/v1/guilds/111/kits'); assert.equal(r.status, 200); assert.ok(Array.isArray(r.json.servers)); assert.equal(r.json.currencies[0]?.main, true); assert.ok(r.json.currencies[0]?.name);
+r = await call('POST', '/v1/guilds/111/kits/command', { command: 'say hello', serverId: 'all' }); assert.equal(r.status, 400); assert.match(r.json.error, /kit commands/);
+r = await call('POST', '/v1/guilds/111/kits/command', { command: 'kit list; quit', serverId: 'all' }); assert.equal(r.status, 400);
+r = await call('POST', '/v1/guilds/111/kits/command', { command: 'kit list', serverId: 'not-a-server' }); assert.equal(r.status, 400); assert.match(r.json.error, /game server/);
 // a seat change trusts only the actor in the body: a query string cannot choose whose seats move
 r = await call('POST', '/v1/guilds/111/plan/attach?actor=222222222222222222', {}); assert.equal(r.status, 400); assert.match(r.json.error, /Link Discord/);
 stop(); console.log('bridge: all passed'); process.exit(0);

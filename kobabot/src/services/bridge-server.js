@@ -1,3 +1,4 @@
+import { isKitCommand } from './kit-commands.js';
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -72,6 +73,22 @@ import { getRankIconForGuild } from '../db/repositories/clan-ranks.js';
 
 // The dashboard's Entity Tools may only run these command families through the
 // bridge; the endpoint is not a general-purpose console.
+/** Every currency name this server has set up in KOBAbot, main one first, for the Kit Builder's price dropdown. */
+function guildCurrencies(guildId) {
+  const settings = getGuildSettings(guildId);
+  const names = [
+    settings.economy?.currency,
+    ...(Array.isArray(settings.economy?.currencies) ? settings.economy.currencies.map((entry) => (typeof entry === 'string' ? entry : entry?.name)) : []),
+    settings.marketplace?.currency,
+    settings.marketplace?.vip?.currency,
+  ];
+  const seen = new Set();
+  return names
+    .map((name) => String(name ?? '').trim().slice(0, 40))
+    .filter((name) => name && !seen.has(name.toLowerCase()) && seen.add(name.toLowerCase()))
+    .map((name, index) => ({ name, main: index === 0 }));
+}
+
 const SITE_CONSOLE_PREFIXES = [
   'spawnentity ',
   'build.bridge ',
@@ -262,6 +279,40 @@ async function route({ method, parts, body, query }) {
     // Role IDs let the site's staff dashboard work out a staff level without its own copy of the bot token.
     const roles = member ? [...(member.roles?.cache?.keys?.() ?? [])].filter((id) => id !== guild.id) : [];
     return { member: Boolean(member), owner, canManage: owner || Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild)), roles };
+  }
+
+  // The Kit Builder on koba.games: this server's game servers and currencies, and kit-manager commands on one server or all.
+  if (area === 'kits') {
+    const manager = runtime.rconManager;
+    const servers = listServers(guild.id);
+    if (method === 'GET' && !itemId) {
+      return {
+        servers: servers.map((server) => ({ id: server.id, label: server.label, connected: Boolean(manager?.connections?.get?.(server.id)?.connected) })),
+        currencies: guildCurrencies(guild.id),
+      };
+    }
+    if (method === 'POST' && itemId === 'command') {
+      const command = String(body?.command ?? '').trim();
+      if (!isKitCommand(command)) throw new ValidationError('Only Rust Console kit commands can be sent from the Kit Builder.');
+      const target = String(body?.serverId ?? '');
+      const chosen = target === 'all' ? servers : servers.filter((server) => String(server.id) === target);
+      if (!chosen.length) throw new ValidationError('Choose a game server connected to this Discord server.');
+      const results = [];
+      for (const server of chosen) {
+        const connection = manager?.connections?.get?.(server.id);
+        if (!connection?.connected) {
+          results.push({ serverId: server.id, label: server.label, ok: false, error: 'Not connected right now.' });
+          continue;
+        }
+        try {
+          results.push({ serverId: server.id, label: server.label, ok: true, output: String(await connection.request(command, 8000)).slice(0, 20_000) });
+        } catch (error) {
+          results.push({ serverId: server.id, label: server.label, ok: false, error: error.message });
+        }
+      }
+      return { command, results };
+    }
+    return null;
   }
 
   if (area === 'console' && method === 'POST') {

@@ -13,10 +13,11 @@
     <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/landing.css?v=20261124c" />
-    <link rel="stylesheet" href="/kit-builder.css?v=20261124c" />
+    <link rel="stylesheet" href="/kit-builder.css?v=20261125a" />
     <link rel="stylesheet" href="/theme.css?v=20261124c" />
+    <link rel="stylesheet" href="/landing-helios.css?v=20261124c" />
   </head>
-  <body class="kit-page">
+  <body class="home-helios kit-page">
     <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="site-header" id="site-header">
@@ -75,8 +76,8 @@
           </div>
           <div class="kit-intro__note">
             <strong>Free to build</strong>
-            <p>Drafts stay in this browser. Deploying a kit to a live server needs a KOBA dashboard account.</p>
-            <a class="btn btn--ghost btn--sm" href="/app/#/kits">Deploy from the dashboard</a>
+            <p>Drafts stay in this browser. Connect your server below to send kits and load the ones already on it. Business accounts can use every connected server at once.</p>
+            <a class="btn btn--ghost btn--sm" href="#server-title">Connect a server</a>
           </div>
         </div>
       </section>
@@ -138,6 +139,14 @@
           </section>
 
           <aside class="kit-panel kit-side" aria-label="Kit tools">
+            <section class="kit-side__section kit-server" aria-labelledby="server-title" data-kit-server>
+              <div class="kit-panel__head">
+                <div><h2 id="server-title">Server</h2><p data-server-sub>Send kits straight to your Rust Console server</p></div>
+                <span class="tag" data-server-tag>not connected</span>
+              </div>
+              <div class="kit-server__body" data-server-body><p class="kit-server__hint">Loading…</p></div>
+            </section>
+
             <section class="kit-side__section" aria-labelledby="selected-title">
               <div class="kit-panel__head">
                 <div><h2 id="selected-title">Selected item</h2><p>Quantity and condition</p></div>
@@ -243,6 +252,7 @@
     <div class="kit-toasts" id="kit-toasts" aria-live="polite"></div>
 
     <script src="/landing.js?v=20261124c" defer></script>
-    <script type="module" src="/kit-builder.js?v=20261124c"></script>
+    <script type="module" src="/kit-builder.js?v=20261125a"></script>
+    <script src="/kit-servers.js?v=20261125a" defer></script>
   </body>
 </html>
