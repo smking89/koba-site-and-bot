@@ -39,6 +39,7 @@ import * as auditLog from "./views/audit.js";
 
 const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog };
 
+// The phone tab bar holds four pages plus "More", which opens the full menu: five icons, one menu button.
 // [view, label, switch] — the switch is a KOBAbot system switch shown beside the item (see bridge-dashboard.js).
 const OWNER_NAV = [
   { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["server", "Console"], ["servers", "Server settings"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
@@ -60,7 +61,6 @@ const TABS_BY_ROLE = {
     ["server", "Console", "server"],
     ["players", "Players", "players"],
     ["shop", "Shop", "shop"],
-    ["orders", "Orders", "orders"],
   ],
   player: [
     ["player", "Overview", "overview"],
@@ -138,12 +138,14 @@ function setNav(open) {
   navOpen = open;
   document.getElementById("app").classList.toggle("nav-open", open);
   document.getElementById("menu-btn").setAttribute("aria-expanded", String(open));
+  document.querySelector("#tabbar [data-more]")?.setAttribute("aria-expanded", String(open));
   document.body.style.overflow = open ? "hidden" : "";
   if (!mobile) return;
   if (open) {
     requestAnimationFrame(() => document.querySelector("#nav .nav-item")?.focus());
   } else if (wasOpen) {
-    document.getElementById("menu-btn")?.focus();
+    const menuButton = document.getElementById("menu-btn");
+    (menuButton?.offsetParent ? menuButton : document.querySelector("#tabbar [data-more]"))?.focus();
   }
 }
 
@@ -214,16 +216,20 @@ function renderTabbar() {
   if (!session) {
     tabbar.innerHTML = "";
     tabbar.style.display = "none";
+    document.getElementById("app").classList.remove("has-tabbar");
     return;
   }
   if (current === "setup") {
     tabbar.innerHTML = "";
     tabbar.style.display = "none";
+    document.getElementById("app").classList.remove("has-tabbar");
     return;
   }
+  document.getElementById("app").classList.add("has-tabbar");
   tabbar.style.display = "";
   const queued = queuedOrders();
-  const tabs = TABS_BY_ROLE[session.role] ?? TABS_BY_ROLE.owner;
+  const tabs = (TABS_BY_ROLE[session.role] ?? TABS_BY_ROLE.owner).slice(0, 4);
+  const inMore = !tabs.some(([key]) => key === current);
   tabbar.innerHTML =
     tabs
       .map(
@@ -233,8 +239,9 @@ function renderTabbar() {
       </a>`,
       )
       .join("") +
-    `<button class="tabbar__item" type="button" data-more>
+    `<button class="tabbar__item${inMore ? " is-active" : ""}" type="button" data-more aria-controls="sidebar" aria-expanded="${navOpen}" aria-label="More pages">
       <span class="tabbar__ico">${icon("menu")}</span>More
+      ${queued && !tabs.some(([key]) => key === "orders") ? `<span class="nav-badge">${queued}</span>` : ""}
     </button>`;
   tabbar.querySelector("[data-more]").addEventListener("click", () => setNav(true));
 }
