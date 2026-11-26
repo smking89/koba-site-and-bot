@@ -1110,3 +1110,56 @@ body .tag--founder { background: #fff1f0; color: #b00000; border: 1px solid #ffd
 body .feed-filters { background: #f8f9fb; }
 body .feed-chip { background: #ffffff; border-color: var(--line); color: #4b5563; }
 body .feed-chip[aria-pressed="true"] { background: #fff1f0; border-color: #F80801; color: #b00000; }
+
+/* ── help panel, guided tour and Get started ─────────────────────────────── */
+.help-btn span[aria-hidden="true"] { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #fff1f0; color: #F80801; font-weight: 800; font-size: 12px; }
+.guide { display: grid; gap: 10px; }
+.guide__what { margin: 0; font-size: 14px; line-height: 1.55; color: #101114; }
+.guide h4 { margin: 8px 0 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.guide ol, .guide ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.guide__steps li::marker { color: #F80801; font-weight: 800; }
+
+.tour { position: fixed; inset: 0; z-index: 3000; }
+.tour__veil { position: absolute; inset: 0; background: rgba(255, 255, 255, 0.55); backdrop-filter: blur(1px); }
+.tour__ring { position: fixed; border: 3px solid #F80801; border-radius: 14px; box-shadow: 0 0 0 6px rgba(248, 8, 1, 0.16); background: transparent; transition: all .2s ease; pointer-events: none; }
+.tour__card { position: fixed; display: grid; gap: 6px; padding: 16px; border-radius: 16px; background: #ffffff; border: 1px solid var(--line); box-shadow: 0 18px 48px -18px rgba(16, 24, 40, 0.35); color: #101114; }
+.tour__count { margin: 0; font-size: 11px; font-weight: 700; color: #F80801; letter-spacing: .06em; text-transform: uppercase; }
+.tour__card h3 { margin: 0; font-size: 16px; }
+.tour__text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.tour__actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.tour__spacer { flex: 1; }
+.tour-offer { position: fixed; right: 18px; bottom: 18px; z-index: 2500; width: min(360px, calc(100vw - 24px)); display: grid; gap: 6px; padding: 16px; border-radius: 16px; background: #ffffff; border: 1px solid rgba(248, 8, 1, .28); box-shadow: 0 18px 48px -18px rgba(16, 24, 40, 0.35); }
+.tour-offer p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+.tour-offer__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+.start { display: grid; gap: 14px; }
+.start__hero { display: grid; gap: 12px; }
+.start__hero h3 { margin: 0 0 4px; }
+.start__progress { display: grid; gap: 6px; }
+.start__bar { height: 10px; border-radius: 999px; background: #f1f3f6; overflow: hidden; }
+.start__bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #F80801, #ff5a4f); transition: width .4s ease; }
+.start__steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.start-step { display: flex; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #ffffff; }
+.start-step.is-next { border-color: rgba(248, 8, 1, .45); box-shadow: 0 10px 26px -20px rgba(248, 8, 1, .6); }
+.start-step.is-done { background: #fbfcfd; }
+.start-step__num { flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: #f1f3f6; color: #4b5563; }
+.start-step.is-next .start-step__num { background: #F80801; color: #fff; }
+.start-step.is-done .start-step__num { background: #e8f7ef; color: #087443; }
+.start-step__num svg { width: 16px; height: 16px; }
+.start-step__body { display: grid; gap: 4px; min-width: 0; }
+.start-step__body .hint { margin: 0; }
+.start-step__title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.start-step__note { margin: 2px 0 0; font-size: 12.5px; color: #101114; }
+.start-step__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+@media (max-width: 620px) {
+  .start-step { padding: 12px; gap: 10px; }
+  .start-step__num { flex-basis: 28px; height: 28px; }
+  .start-step__actions .btn { flex: 1 1 auto; justify-content: center; min-height: 40px; }
+  .tour-offer { right: 12px; left: 12px; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom, 0px)); width: auto; }
+  .tour__actions .btn { min-height: 38px; }
+}
+
+/* Dialogs, drawers and the phone menu dim the page with a light veil, never black. */
+body .drawer-backdrop, body .modal-backdrop { background: rgba(243, 244, 246, 0.72); backdrop-filter: blur(3px); }
+body .scrim { background: rgba(243, 244, 246, 0.6); }
+.kit-dialog::backdrop, .store-dialog::backdrop, dialog::backdrop { background: rgba(243, 244, 246, 0.72); }

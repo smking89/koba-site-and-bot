@@ -42,12 +42,15 @@ import * as stats from "./views/stats.js";
 import * as deathMessages from "./views/death-messages.js";
 import * as homes from "./views/homes.js";
 import * as automation from "./views/automation.js";
+import * as start from "./views/start.js";
+import { mountHelpButton, offerTourOnce, startTour } from "./guide.js";
 
-const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog, live, health, stats, "death-messages": deathMessages, homes, automation };
+const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog, live, health, stats, "death-messages": deathMessages, homes, automation, start };
 
 // The phone tab bar holds four pages plus "More", which opens the full menu: five icons, one menu button.
 // [view, label, switch] — the switch is a KOBAbot system switch shown beside the item (see bridge-dashboard.js).
 const OWNER_NAV = [
+  { group: "START", items: [["start", "Get started"]] },
   { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["live", "Live console"], ["health", "Server health"], ["servers", "Server settings"], ["server", "Server tools"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
   { group: "STATS", items: [["stats", "Player stats", "leaderboards"], ["killfeed", "Kill feed", "killfeed"], ["death-messages", "Death & events"]] },
   { group: "PLAYER SYSTEMS", items: [["homes", "Home teleports", "homes"], ["automation", "Schedules & night"], ["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"]] },
@@ -443,6 +446,12 @@ async function boot() {
   if (!session.region) location.hash = "#/setup";
   current = homeFor(session.role);
   route();
+  mountHelpButton({
+    current: () => ({ key: current, title: VIEWS[current]?.title ?? "" }),
+    owner: () => session?.role === "owner",
+    onTour: startTour,
+  });
+  setTimeout(() => offerTourOnce({ owner: session?.role === "owner" }), 1200);
   await refresh();
   if (!pollTimer) pollTimer = setInterval(() => refresh({ silent: true }), 5000);
 }
