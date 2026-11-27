@@ -47,6 +47,8 @@ const PUBLIC = join(ROOT, "public");
 const DB_DIR = join(ROOT, "data");
 const DB_FILE = join(DB_DIR, "db.json");
 const UPLOAD_DIR = join(DB_DIR, "uploads");
+/** Skin store pictures, one per skin ID (12345.webp). Kept with the data, out of git, and copied to the server separately. */
+const SKIN_IMAGE_DIR = join(DB_DIR, "skin-images");
 const PORT = Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 8787;
 const HOST = (process.env.HOST || "127.0.0.1").trim() || "127.0.0.1";
 
@@ -204,6 +206,7 @@ normalizeOperations();
 
 // ── uploaded avatars/banners ───────────────────────────────────────────────
 const UPLOAD_NAME = /^[a-f0-9]{40}\.(png|jpg|webp|gif)$/;
+const SKIN_IMAGE_NAME = /^\d{1,20}\.webp$/;
 const UPLOAD_GRACE_MINUTES = Number(process.env.UPLOAD_GRACE_MINUTES ?? 15);
 const UPLOAD_GRACE_MS = (Number.isFinite(UPLOAD_GRACE_MINUTES) ? Math.max(0, UPLOAD_GRACE_MINUTES) : 15) * 60_000;
 
@@ -5874,6 +5877,15 @@ async function handleRequest(req: any, res: any) {
     return serveFile(res, join(UPLOAD_DIR, name), "public, max-age=31536000, immutable", req.method === "HEAD", 200, req.headers.range);
   }
 
+  if (path.startsWith("/skin-images/") && (req.method === "GET" || req.method === "HEAD")) {
+    const name = path.slice("/skin-images/".length);
+    if (!SKIN_IMAGE_NAME.test(name)) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      return res.end("Not found");
+    }
+    return serveFile(res, join(SKIN_IMAGE_DIR, name), "public, max-age=86400", req.method === "HEAD", 200, req.headers.range);
+  }
+
   if (path.startsWith("/api/")) return json(res, 404, { ok: false, error: "Unknown API route." });
 
   // Public site at the root, authenticated dashboard at /app. Keeping the app
@@ -5981,6 +5993,7 @@ const admin = createAdmin(adminConfigFromEnv(process.env, join(ROOT, "admin-ui")
   saveImage: saveImageDataUrl,
   pictureDirs: [
     { prefix: "/uploads/", dir: UPLOAD_DIR },
+    { prefix: "/skin-images/", dir: SKIN_IMAGE_DIR },
     { prefix: "/assets/items/", dir: join(PUBLIC, "assets", "items") },
   ],
   status: () => ({

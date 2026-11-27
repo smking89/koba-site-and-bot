@@ -12,6 +12,7 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="any" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/tokens.css?v=20261127a" />
     <link rel="stylesheet" href="/landing.css?v=20261127a" />
     <link rel="stylesheet" href="/theme.css?v=20261127j" />
     <link rel="stylesheet" href="/landing-helios.css?v=20261124c" />
@@ -21,24 +22,25 @@
     <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="site-header" id="site-header">
-      <div class="nav-wrap">
+      <div class="nav-inner">
         <a class="brand" href="/" aria-label="KOBA home">
           <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
         </a>
-        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-controls="site-nav" aria-expanded="false">
-          <span></span><span></span><span></span>
-        </button>
-        <nav class="site-nav" id="site-nav" aria-label="Main navigation">
-          <a href="/#overview">Overview</a>
+
+        <nav class="nav-links" id="site-nav" aria-label="Main navigation">
           <a href="/#features">Features</a>
           <a href="/skins">Skin Store</a>
           <a href="/kit-builder">Kit Builder</a>
-          <a href="/coc">KOBAbot COC</a>
-          <a class="btn btn--sm btn--primary" href="/app/">
-            Open dashboard
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-          </a>
+          <a href="/#tools">Free tools</a>
+          <a href="/#plans">Plans</a>
         </nav>
+
+        <div class="nav-actions">
+          <a class="btn btn--primary btn--nav" href="/app/">Open dashboard</a>
+          <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-controls="site-nav" aria-expanded="false">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -227,6 +229,6 @@
       </div>
     </footer>
 
-    <script src="/landing.js?v=20261124c" defer></script>
+    <script src="/landing.js?v=20261126a" defer></script>
   </body>
 </html>

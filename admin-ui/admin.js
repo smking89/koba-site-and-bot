@@ -436,7 +436,12 @@ function readImage(file) {
 
 /* ── skin import helpers ── */
 const SKIN_COLUMNS = ["name", "item", "skin_id", "generation", "release_date", "last_seen_date", "image", "tags"];
-const csvCell = (value) => (/[",\n]/.test(String(value ?? "")) ? `"${String(value).replace(/"/g, '""')}"` : String(value ?? ""));
+// Spreadsheets run cells starting with = + - @ (or a tab/return) as formulas, so those get a leading ' (removed again on import).
+const csvCell = (value) => {
+  let text = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
 const csvRow = (cells) => cells.map(csvCell).join(",");
 
 function downloadText(filename, text, type = "text/csv") {

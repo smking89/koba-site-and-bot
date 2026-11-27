@@ -23,7 +23,7 @@ export type SkinEntry = {
   releasedAt: string;
   /** YYYY-MM-DD of the last time it was in the in-game shop, or "". */
   lastSeenAt: string;
-  /** https:// address or /uploads/ path; empty shows the base item's picture. */
+  /** https:// address, /uploads/ path or /skin-images/<id>.webp; empty shows the base item's picture. */
   image: string;
   tags: string[];
   hidden: boolean;
@@ -71,8 +71,8 @@ export function normalizeSkin(input: any, catalog: Map<string, CatalogItem>, act
   const generation = (({ newgen: "new", oldgen: "old", both: "both", new: "new", old: "old", "": "both" }) as Record<string, SkinGeneration>)[generationText];
   if (!generation) throw new SkinError("Generation must be both, new or old.");
   const image = clean(input?.image ?? input?.image_url, 500);
-  if (image && !/^https:\/\/[^\s"'<>]+$/i.test(image) && !/^\/uploads\/[a-f0-9]{40}\.(?:png|jpg|webp|gif)$/.test(image)) {
-    throw new SkinError("The picture must be an https:// address or an uploaded image.");
+  if (image && !/^https:\/\/[^\s"'<>]+$/i.test(image) && !/^\/uploads\/[a-f0-9]{40}\.(?:png|jpg|webp|gif)$/.test(image) && !/^\/skin-images\/\d{1,20}\.webp$/.test(image)) {
+    throw new SkinError("The picture must be an https:// address, an uploaded image or a /skin-images/ picture.");
   }
   const tags = (Array.isArray(input?.tags) ? input.tags : String(input?.tags ?? "").split(/[,;|]/))
     .map((tag: unknown) => clean(tag, 24).toLowerCase().replace(/^#/, ""))
@@ -115,7 +115,8 @@ function csvLine(line: string) {
     } else value += char;
   }
   out.push(value);
-  return out.map((cell) => cell.trim());
+  // Undo the ' that the staff export puts in front of cells a spreadsheet would treat as formulas.
+  return out.map((cell) => cell.trim().replace(/^'(?=[=+\-@])/, ""));
 }
 
 /** Rows from a JSON array or a CSV with a header row (name, item, skin_id, generation, release_date, last_seen_date, image, tags). */
