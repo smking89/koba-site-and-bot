@@ -54,7 +54,7 @@ const OWNER_NAV = [
   { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["live", "Live console"], ["health", "Server health"], ["servers", "Server settings"], ["server", "Server tools"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
   { group: "STATS", items: [["stats", "Player stats", "leaderboards"], ["killfeed", "Kill feed", "killfeed"], ["death-messages", "Death & events"]] },
   { group: "PLAYER SYSTEMS", items: [["homes", "Home teleports", "homes"], ["automation", "Schedules & night"], ["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"]] },
-  { group: "COMMERCE", items: [["shop", "Shop & Kits", "shop"], ["orders", "Orders"], ["economy", "Currencies"], ["store", "Ads"]] },
+  { group: "COMMERCE", items: [["shop", "Shop & Kits", "shop"], ["orders", "Orders"], ["economy", "Economy"], ["store", "Ads"]] },
   { group: "DISCORD", items: [["discord", "KOBAbot"], ["teams", "Roles"]] },
   { group: "Account", items: [["audit", "Audit log"], ["owner", "Bot setup"], ["account", "Settings"]] },
 ];

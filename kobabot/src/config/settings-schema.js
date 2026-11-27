@@ -308,6 +308,7 @@ export const CONFIG_SECTIONS = Object.freeze({
       boolean('misc.autoKitsEnabled', 'Auto-kits enabled'),
       boolean('misc.playtimeCoinsEnabled', 'Playtime coins enabled'),
       number('economy.playtimeReward', 'Playtime reward', { min: 0, max: 100_000 }),
+      number('economy.playtimeIntervalMinutes', 'Playtime payout every (minutes)', { min: 1, max: 1440 }),
       number('economy.boosterMultiplier', 'Nitro booster multiplier', { min: 1, max: 10 }),
       color('misc.orpAppearance.shieldColor', 'ORP shield color'),
       boolean('misc.orpAppearance.showOnMap', 'Show ORP on map'),

@@ -1257,3 +1257,10 @@ body select:not([multiple]) {
 /* Setup: a focused screen with no menu, tab bar or tour card. */
 .app.setup-mode #nav, .app.setup-mode .tabbar, .app.setup-mode .menu-btn, .app.setup-mode .bot-pill { display: none !important; }
 .app.setup-mode ~ .tour-offer, body:has(.app.setup-mode) .tour-offer { display: none !important; }
+
+/* Economy: owner-set earn and penalty rates */
+.econ { display: grid; gap: 16px; }
+.econ__group { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px 14px; margin: 0 0 12px; min-width: 0; background: #fff; }
+.econ__group legend { padding: 0 6px; font-weight: 700; font-size: 13px; color: #17191d; }
+.econ__group > .hint { margin: 0 0 10px; }
+.econ__group .auto__toggle { margin-bottom: 10px; }

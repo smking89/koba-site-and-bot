@@ -1,220 +1,163 @@
-import { esc, fmt, compact, timeAgo, icon, openModal, confirmDialog, formValues } from "../ui.js";
-import { playerSelect } from "./shared.js";
+import { esc, fmt, compact, timeAgo, icon, toast } from "../ui.js";
+import { bridgeGet, bridgeSend } from "../api.js";
 
-export const title = "Economy & Bounty";
-export const subtitle = "Coins, XP, earn rates, banking and player-placed bounties";
+// Economy: the real KOBAbot economy for the connected Discord. Each server owner sets what players earn and lose
+// (playtime pay and how often, booster multiplier, kill rewards, death penalty…), sees the coins in circulation, and
+// can give or take coins from one member.
 
-const RATES = [
-  ["passivePerHour", "Coins per hour played", 1],
-  ["killReward", "Coins per PvP kill", 5],
-  ["scientistReward", "Coins per scientist kill", 1],
-  ["deathPenalty", "Coins lost on death", 5],
-  ["xpPerHour", "XP per hour played", 10],
-  ["xpPerKill", "XP per PvP kill", 5],
-  ["boost", "Global earn boost (×)", 0.25],
-  ["vipMultiplier", "VIP earn multiplier (×)", 0.05],
+export const title = "Economy";
+export const subtitle = "What players earn and lose, and the coins in circulation";
+/** Loads its own data from KOBAbot, so the dashboard's 5-second refresh leaves it alone. */
+export const ownData = true;
+
+const GROUPS = [
+  ["playtime", "Time played", "Coins for online players with a linked console account"],
+  ["kills", "Kills and deaths", "Rewards for kills, and how much of the wallet a death costs"],
+  ["other", "Daily, transfers and bounties", ""],
 ];
 
-export function render(state) {
-  const s = state;
-  const top = [...s.players].sort((a, b) => b.coins - a.coins).slice(0, 8);
-  const totalCoins = s.players.reduce((n, p) => n + p.coins, 0);
-  const totalBank = s.players.reduce((n, p) => n + p.bank, 0);
-  const hourly = Math.round(s.players.filter((p) => p.online).reduce((n, p) => n + s.economy.passivePerHour * s.economy.boost, 0));
-
-  return `
-  <div class="grid cols-4">
-    <div class="stat stat--accent"><div class="stat__label">${icon("coins")} Wallet total</div><div class="stat__value">${compact(totalCoins)}</div><div class="stat__foot">across ${s.players.length} accounts</div></div>
-    <div class="stat"><div class="stat__label">Banked</div><div class="stat__value">${compact(totalBank)}</div><div class="stat__foot">safe from death penalties</div></div>
-    <div class="stat"><div class="stat__label">Earning now</div><div class="stat__value">${fmt(hourly)}<small>/hr</small></div><div class="stat__foot">online players · boost ×${s.economy.boost}</div></div>
-    <div class="stat"><div class="stat__label">Kill payout</div><div class="stat__value">${fmt(s.economy.killReward)}</div><div class="stat__foot">VIP ×${s.economy.vipMultiplier} · death −${fmt(s.economy.deathPenalty)}</div></div>
-  </div>
-
-  <div class="grid split-2-1">
-    <section class="card">
+export function render(state, ctx) {
+  if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">The economy is set by the server owner.</p></section>`;
+  if (!ctx.session.guildId) return `<section class="card"><div class="empty">Connect your Discord in <a href="#/owner">Bot setup</a> to set your economy.</div></section>`;
+  return `<div class="econ" data-econ>
+    <div class="grid cols-4" data-stats>
+      ${["Players with coins", "In wallets", "In banks", "In circulation"].map((label) => `<div class="stat"><div class="stat__label">${label}</div><div class="stat__value">…</div></div>`).join("")}
+    </div>
+    <form class="card econ__rates" data-rates novalidate>
       <div class="card-head">
-        <div><h3>Earn rates</h3><p>Applies to every tracked player instantly</p></div>
-        <span class="tag tag--mono">live</span>
+        <div><h3>Earn and penalty rates</h3><p>Your server only. KOBAbot uses the new values within a minute.</p></div>
+        <span class="tag" data-currency>coins</span>
       </div>
-      <form id="rates-form">
-        <div class="grid cols-4">
-          ${RATES.map(
-            ([key, label, step]) => `<div class="field">
-              <label>${esc(label)}</label>
-              <input type="number" name="${key}" value="${s.economy[key]}" min="0" step="${step}">
-            </div>`,
-          ).join("")}
-        </div>
-        <div class="row" style="margin-top:14px">
-          <button class="btn btn--primary btn--sm" type="submit">Save rates</button>
-          <button class="btn btn--ghost btn--sm" type="button" id="wipe-economy">Wipe economy</button>
-          <span class="hint">Boost applies to passive + kill rewards. VIP multiplier stacks on top.</span>
-        </div>
-      </form>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><div><h3>Manual award</h3><p>Grant or remove from one player or everyone</p></div></div>
-      <form id="award-form" class="stack">
-        <div class="field"><label>Player</label>${playerSelect("playerId", s.players)}</div>
-        <div class="grid cols-2">
-          <div class="field"><label>Amount</label><input type="number" name="amount" value="2500" step="100"></div>
-          <div class="field"><label>Currency</label>
-            <select name="kind"><option value="coins">Coins</option><option value="xp">XP</option></select>
+      <div data-fields><p class="hint">Loading your rates…</p></div>
+      <div class="auto__foot"><button class="btn btn--primary btn--sm" type="submit" disabled>Save rates</button></div>
+    </form>
+    <div class="grid split-2-1">
+      <section class="card card--flush">
+        <div class="card-head" style="padding:16px 16px 0"><div><h3>Richest players</h3><p>Wallet and bank · top 8</p></div></div>
+        <div class="table-wrap" data-top><p class="hint" style="padding:16px">Loading…</p></div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h3>Give or take coins</h3><p>From one Discord member</p></div></div>
+        <form class="stack" data-award novalidate>
+          <div class="field"><label for="ec-who">Member</label><input id="ec-who" data-who placeholder="Type 2+ letters of their name" autocomplete="off" list="ec-members"><datalist id="ec-members"></datalist></div>
+          <div class="grid cols-2">
+            <div class="field"><label for="ec-amount">Amount</label><input id="ec-amount" name="amount" type="number" min="1" step="1" value="500"></div>
+            <div class="field"><label for="ec-reason">Reason (optional)</label><input id="ec-reason" name="reason" maxlength="100"></div>
           </div>
-        </div>
-        <div class="row">
-          <button class="btn btn--sm btn--primary" type="submit" data-mode="one">Apply</button>
-          <button class="btn btn--sm" type="button" data-mode="all" id="award-all">Award everyone</button>
-        </div>
-      </form>
-      <div class="divider"></div>
-      <div class="row row--between">
-        <span class="hint">Leaderboard card can be posted to Discord from the KOBAbot page.</span>
-        <a class="btn btn--xs btn--ghost" href="#/discord">Discord →</a>
-      </div>
-    </section>
-  </div>
-
-  <div class="grid split-2-1">
-    <section class="card card--flush">
-      <div class="card-head" style="padding:16px 16px 0">
-        <div><h3>Richest players</h3><p>Wallet balance · top 8</p></div>
-        <span class="tag">${fmt(s.economy.passivePerHour)} coins/hr passive</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Player</th><th class="num">Wallet</th><th class="num">Bank</th><th class="num">XP</th><th class="num">K/D</th><th></th></tr></thead>
-          <tbody>
-            ${top
-              .map(
-                (p) => `<tr>
-                  <td>
-                    <div class="cell-player">
-                      <div class="pfp${p.vip ? " pfp--vip" : ""}">${esc(p.gamertag.slice(0, 2).toUpperCase())}</div>
-                      <div class="cell-player__text"><strong>${esc(p.gamertag)}</strong><span>${esc(p.team)}${p.online ? " · online" : ""}</span></div>
-                    </div>
-                  </td>
-                  <td class="num">${fmt(p.coins)}</td>
-                  <td class="num dim">${fmt(p.bank)}</td>
-                  <td class="num dim">${fmt(p.xp)}</td>
-                  <td class="num dim">${(p.kills / Math.max(1, p.deaths)).toFixed(2)}</td>
-                  <td class="cell-actions"><button class="btn btn--xs btn--ghost" data-bounty="${p.id}">Bounty</button></td>
-                </tr>`,
-              )
-              .join("")}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
+          <p class="hint" data-balance></p>
+          <div class="row"><button class="btn btn--primary btn--sm" type="submit" data-mode="give">Give</button><button class="btn btn--ghost btn--sm" type="button" data-mode="take">Take</button></div>
+        </form>
+      </section>
+    </div>
     <section class="card">
-      <div class="card-head">
-        <div><h3>Active bounties</h3><p>Paid automatically to the killer</p></div>
-        <span class="tag tag--accent-text">${s.bounties.length} live</span>
-      </div>
-      ${
-        s.bounties.length
-          ? `<div class="stack">
-              ${s.bounties
-                .map(
-                  (b) => `<div class="row row--between" style="padding:8px 0;border-bottom:1px solid var(--line-soft)">
-                    <div class="stack" style="gap:1px">
-                      <strong style="font-size:12.5px">${esc(b.target)}</strong>
-                      <span class="hint">placed by ${esc(b.placedBy)} · ${timeAgo(b.ts)}</span>
-                    </div>
-                    <div class="row">
-                      <span class="price">${fmt(b.amount)}</span>
-                      <button class="btn btn--xs btn--ghost" data-clear="${b.id}">Clear</button>
-                    </div>
-                  </div>`,
-                )
-                .join("")}
-            </div>`
-          : '<div class="empty">No active bounties.</div>'
-      }
-      <form id="bounty-form" class="stack" style="margin-top:12px">
-        <div class="grid cols-2">
-          <div class="field"><label>Target</label>${playerSelect("playerId", s.players)}</div>
-          <div class="field"><label>Amount</label><input type="number" name="amount" value="2500" step="250" min="100"></div>
-        </div>
-        <button class="btn btn--sm" type="submit">Place bounty</button>
-      </form>
+      <div class="card-head"><div><h3>Where coins came from</h3><p>Last 30 days</p></div></div>
+      <div data-flows><p class="hint">Loading…</p></div>
     </section>
   </div>`;
 }
 
+function fieldMarkup(field) {
+  const id = `ec-${field.path.replace(/\W/g, "-")}`;
+  if (field.type === "boolean") {
+    return `<label class="toggle-row auto__toggle"><span class="toggle-row__text"><strong>${esc(field.label)}</strong><span>Off stops playtime pay on this server</span></span><span class="switch"><input type="checkbox" data-path="${esc(field.path)}" ${field.value ? "checked" : ""}><span></span></span></label>`;
+  }
+  return `<div class="field"><label for="${id}">${esc(field.label)}</label><input id="${id}" type="number" step="1" min="${field.min}" max="${field.max}" value="${esc(field.value)}" data-path="${esc(field.path)}"></div>`;
+}
+
+function drawRates(form, view) {
+  form.querySelector("[data-currency]").textContent = view.currency || "coins";
+  const toggle = view.fields.find((field) => field.type === "boolean");
+  form.querySelector("[data-fields]").innerHTML = GROUPS.map(([group, label, hint]) => {
+    const fields = view.fields.filter((field) => field.group === group);
+    return `<fieldset class="econ__group"><legend>${esc(label)}</legend>${hint ? `<p class="hint">${esc(hint)}</p>` : ""}
+      ${group === "playtime" && toggle ? fieldMarkup(toggle) : ""}
+      <div class="auto__grid">${fields.map(fieldMarkup).join("")}</div></fieldset>`;
+  }).join("");
+  form.querySelector("[type=submit]").disabled = false;
+}
+
+function drawOverview(page, data) {
+  const t = data.totals;
+  page.querySelector("[data-stats]").innerHTML = [
+    ["Players with coins", fmt(t.players), data.scopeLabel || ""],
+    ["In wallets", compact(t.wallet), "at risk from the death penalty"],
+    ["In banks", compact(t.bank), "safe from death"],
+    ["In circulation", compact(t.circulation), `wallet cap ${compact(data.walletCap)}`],
+  ].map(([label, value, foot], index) => `<div class="stat${index === 3 ? " stat--accent" : ""}"><div class="stat__label">${index === 3 ? icon("coins") + " " : ""}${label}</div><div class="stat__value">${value}</div><div class="stat__foot">${esc(foot)}</div></div>`).join("");
+  page.querySelector("[data-top]").innerHTML = data.top.length
+    ? `<table><thead><tr><th>Player</th><th class="num">Wallet</th><th class="num">Bank</th><th class="num">Level</th></tr></thead><tbody>${data.top.map((row) => `<tr><td><strong>${esc(row.name || `Member ${row.userId}`)}</strong></td><td class="num">${fmt(row.wallet)}</td><td class="num dim">${fmt(row.bank)}</td><td class="num dim">${fmt(row.level)}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty" style="margin:16px">Nobody has earned coins yet.</div>`;
+  page.querySelector("[data-flows]").innerHTML = data.flows30d.length
+    ? `<div class="table-wrap"><table><thead><tr><th>Source</th><th class="num">Earned</th><th class="num">Spent</th><th class="num">Times</th></tr></thead><tbody>${data.flows30d.map((row) => `<tr><td>${esc(row.label)}</td><td class="num">${fmt(row.earned)}</td><td class="num dim">${fmt(row.spent)}</td><td class="num dim">${fmt(row.count)}</td></tr>`).join("")}</tbody></table></div>
+       ${data.recent.length ? `<p class="hint" style="margin-top:10px">Latest: ${data.recent.slice(0, 4).map((row) => `${esc(row.name || "a member")} ${row.amount > 0 ? "+" : ""}${fmt(row.amount)} (${esc(row.label)}, ${timeAgo(row.at)})`).join(" · ")}</p>` : ""}`
+    : `<div class="empty">No coins have moved in the last 30 days.</div>`;
+}
+
 export function mount(root, ctx) {
-  root.querySelector("#rates-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const values = formValues(e.target);
-    const patch = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, Number(v)]));
-    ctx.action("economySave", { patch });
+  const page = root.querySelector("[data-econ]");
+  if (!page) return;
+  const guild = encodeURIComponent(ctx.session.guildId);
+  const form = page.querySelector("[data-rates]");
+  const award = page.querySelector("[data-award]");
+  let members = [];
+  let chosen = null;
+
+  const loadOverview = () => bridgeGet(`guilds/${guild}/economy`).then((res) => res.ok && drawOverview(page, res));
+  bridgeGet(`guilds/${guild}/economy/rates`).then((res) => {
+    if (!res.ok) return (form.querySelector("[data-fields]").innerHTML = `<p class="hint">${esc(res.error || "KOBAbot did not answer. Check Bot setup.")}</p>`);
+    drawRates(form, res);
+  });
+  loadOverview();
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries([...form.querySelectorAll("[data-path]")].map((input) => [input.dataset.path, input.type === "checkbox" ? input.checked : Number(input.value)]));
+    const button = form.querySelector("[type=submit]");
+    button.disabled = true;
+    const res = await bridgeSend(`guilds/${guild}/economy/rates`, "PUT", { values });
+    button.disabled = false;
+    if (!res.ok) return toast(res.error || "Those rates could not be saved.", "error");
+    drawRates(form, res);
+    toast("Rates saved. KOBAbot uses them within a minute.");
   });
 
-  root.querySelector("#wipe-economy")?.addEventListener("click", async () => {
-    const yes = await confirmDialog({
-      title: "Wipe economy?",
-      message: "Coins, XP and bank balances are reset for every player. Stats and kits are untouched.",
-      confirmLabel: "Wipe economy",
-      danger: true,
-    });
-    if (yes) ctx.action("wipe", { scope: "economy" });
+  const who = award.querySelector("[data-who]");
+  let searchTimer = 0;
+  const pick = async () => {
+    chosen = members.find((member) => member.name === who.value || member.username === who.value || member.id === who.value.trim()) ?? null;
+    const balance = award.querySelector("[data-balance]");
+    if (!chosen) return (balance.textContent = "");
+    const res = await bridgeGet(`guilds/${guild}/coins/${encodeURIComponent(chosen.id)}`);
+    balance.textContent = res.ok ? `${chosen.name}: ${fmt(res.wallet)} in wallet, ${fmt(res.bank)} in bank.` : "";
+  };
+  who.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    const q = who.value.trim();
+    if (members.some((member) => member.name === who.value)) return pick();
+    chosen = null;
+    award.querySelector("[data-balance]").textContent = "";
+    if (q.length < 2) return;
+    searchTimer = setTimeout(async () => {
+      const res = await bridgeGet(`guilds/${guild}/moderation/members?q=${encodeURIComponent(q)}`);
+      members = (res.ok ? res.members : []).filter((member) => !member.bot);
+      award.querySelector("#ec-members").innerHTML = members.map((member) => `<option value="${esc(member.name)}">@${esc(member.username || "")}</option>`).join("");
+    }, 250);
   });
+  who.addEventListener("change", pick);
 
-  root.querySelector("#award-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const v = formValues(e.target);
-    if (v.kind === "xp") ctx.action("giveXp", { playerId: v.playerId, amount: Number(v.amount) });
-    else ctx.action("giveCoins", { playerId: v.playerId, amount: Number(v.amount) });
+  const send = async (mode) => {
+    if (!chosen) return toast("Choose a member from the list first.", "error");
+    const amount = Number(award.elements.amount.value);
+    if (!Number.isInteger(amount) || amount < 1) return toast("Enter a whole number of coins.", "error");
+    const res = await bridgeSend(`guilds/${guild}/coins/${mode}`, "POST", { userId: chosen.id, amount, reason: award.elements.reason.value });
+    if (!res.ok) return toast(res.error || "That did not work.", "error");
+    award.querySelector("[data-balance]").textContent = `${chosen.name}: ${fmt(res.wallet)} in wallet, ${fmt(res.bank)} in bank.`;
+    toast(`${mode === "give" ? "Gave" : "Took"} ${fmt(amount)} ${mode === "give" ? "to" : "from"} ${chosen.name}.`);
+    loadOverview();
+  };
+  award.addEventListener("submit", (event) => {
+    event.preventDefault();
+    send("give");
   });
-
-  root.querySelector("#award-all")?.addEventListener("click", () => {
-    const form = root.querySelector("#award-form");
-    const v = formValues(form);
-    openModal({
-      title: "Award every player",
-      body: `<p class="hint">This adds <strong>${fmt(Number(v.amount))} ${esc(v.kind)}</strong> to all ${ctx.state.players.length} tracked players.</p>`,
-      footer: `<button class="btn btn--ghost" data-cancel type="button">Cancel</button><button class="btn btn--primary" data-ok type="button">Award everyone</button>`,
-      onMount(modal, close) {
-        modal.querySelector("[data-cancel]").addEventListener("click", close);
-        modal.querySelector("[data-ok]").addEventListener("click", () => {
-          close();
-          ctx.action("awardAll", { amount: Number(v.amount), kind: v.kind });
-        });
-      },
-    });
-  });
-
-  root.querySelectorAll("[data-bounty]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      const target = ctx.state.players.find((p) => p.id === btn.dataset.bounty);
-      if (!target) return;
-      openModal({
-        title: `Place bounty on ${target.gamertag}`,
-        body: `<div class="field"><label>Bounty amount (coins)</label><input type="number" id="bounty-amount" value="2500" step="250" min="100"></div>
-               <p class="hint">The full amount is paid to whoever kills them next. Players can bond out from the player dashboard.</p>`,
-        footer: `<button class="btn btn--ghost" data-cancel type="button">Cancel</button><button class="btn btn--primary" data-ok type="button">Place bounty</button>`,
-        onMount(modal, close) {
-          modal.querySelector("[data-cancel]").addEventListener("click", close);
-          modal.querySelector("[data-ok]").addEventListener("click", () => {
-            const amount = Number(modal.querySelector("#bounty-amount").value);
-            close();
-            ctx.action("bounty", { playerId: target.id, amount, placedBy: "Admin" });
-          });
-        },
-      });
-    }),
-  );
-
-  root.querySelectorAll("[data-clear]").forEach((btn) =>
-    btn.addEventListener("click", () => ctx.action("clearBounty", { bountyId: btn.dataset.clear })),
-  );
-
-  root.querySelector("#bounty-form")?.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const v = formValues(e.target);
-    ctx.action("bounty", { playerId: v.playerId, amount: Number(v.amount), placedBy: "Admin" });
-    e.target.reset();
-  });
+  award.querySelector('[data-mode="take"]').addEventListener("click", () => send("take"));
 }

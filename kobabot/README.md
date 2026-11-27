@@ -55,7 +55,7 @@ registers commands to that guild instantly; otherwise global registration can ta
 
 | `RCON_DEFAULT_HOST` / `RCON_DEFAULT_PORT` | no | Defaults for new server records |
 | `RCON_RECONNECT_MS` | no | Reconnect backoff |
-| `PLAYTIME_COIN_*`, `NITRO_BOOSTER_MULTIPLIER`, `DEATH_PENALTY_PERCENT` | no | Economy defaults (guild settings override) |
+| `PLAYTIME_COIN_*`, `NITRO_BOOSTER_MULTIPLIER`, `DEATH_PENALTY_PERCENT` | no | Starting values for a new server only. Each owner sets their own on the dashboard's Economy page (or `/settings`). |
 | `WEB_BASE_URL` | no | Dashboard origin linked from `/dev directory setup` |
 | `BRAND_LOGO_URL` | no | Public https image used as the embed footer icon (default: hosted KOBA favicon) |
 | `BRAND_COPYRIGHT` | no | Footer copyright line (default `© <year> KOBAbot. All rights reserved.`) |

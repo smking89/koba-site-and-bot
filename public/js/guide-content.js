@@ -93,9 +93,9 @@ export const GUIDES = {
     tips: [],
   },
   economy: {
-    what: "Your currency: how players earn coins and XP, banking and bounties.",
-    steps: ["Set earn rates.", "Save your changes."],
-    tips: [],
+    what: "Your server's coins: what players earn and lose, the coins in circulation, and giving or taking coins from a member.",
+    steps: ["Under Earn and penalty rates, set playtime pay and how often it pays, the Nitro booster multiplier, kill rewards and the death penalty.", "Press Save rates. KOBAbot uses the new values within a minute.", "To give or take coins, type a member's name, choose them from the list, enter an amount and press Give or Take."],
+    tips: ["These rates are yours alone. Other servers using KOBAbot set their own.", "Playtime pay only goes to online members with a linked Xbox or PlayStation account.", "Coins in the bank are safe from the death penalty."],
   },
   store: {
     what: "Ads and featured items on your storefront.",

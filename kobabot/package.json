@@ -33,7 +33,8 @@
     "audit-catalog": "node scripts/audit-catalog.js",
     "app-icons": "node scripts/app-icons.js",
     "badges:import": "node scripts/import-rank-badges.js",
-    "post-update": "node --experimental-sqlite scripts/post-update.js"
+    "post-update": "node --experimental-sqlite scripts/post-update.js",
+    "test:economy-rates": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/economy-rates.test.mjs"
   },
   "dependencies": {
     "@napi-rs/canvas": "^1.1.0",

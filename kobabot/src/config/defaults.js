@@ -57,6 +57,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     killRewardPlayer: 50,
     killRewardScientist: 15,
     playtimeReward: env.economy.playtimeReward,
+    // How often online, linked members are paid. Each server owner picks their own; the .env value is only the default.
+    playtimeIntervalMinutes: Math.max(1, Math.round(env.economy.playtimeIntervalMs / 60_000)),
     boosterMultiplier: env.economy.nitroBoosterMultiplier,
     dailyStreakBase: 100,
     referralBonus: 250,

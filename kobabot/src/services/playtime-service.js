@@ -10,16 +10,34 @@ import { isStaffMember } from './staff-service.js';
 const log = createLogger('playtime');
 
 /**
- * Awards playtime coins on an interval to guild members with a verified console
- * link. Nitro boosters earn settings.economy.boosterMultiplier times the reward.
+ * Awards playtime coins to guild members with a verified console link, on each
+ * server's own interval (settings.economy.playtimeIntervalMinutes; the .env value
+ * is only the default). Nitro boosters earn settings.economy.boosterMultiplier times the reward.
  */
-export function startPlaytimeLoop(client, { intervalMs = env.economy.playtimeIntervalMs } = {}) {
-  if (intervalMs < 60_000) {
-    log.warn(`Refusing to start playtime loop below 60s (requested ${intervalMs}ms).`);
-    return () => {};
-  }
+const DEFAULT_INTERVAL_MS = Math.max(60_000, env.economy.playtimeIntervalMs);
 
+/** One server's payout interval in ms, never below a minute. */
+export function playtimeIntervalMs(settings) {
+  const minutes = Number(settings?.economy?.playtimeIntervalMinutes);
+  return Number.isFinite(minutes) && minutes >= 1 ? Math.min(1440, Math.floor(minutes)) * 60_000 : DEFAULT_INTERVAL_MS;
+}
+
+/** True when a server is due a payout. The first check only starts its clock, so nobody is paid for time before the bot saw them. */
+export function playtimeDue(lastPaid, guildId, intervalMs, now = Date.now()) {
+  const last = lastPaid.get(guildId);
+  if (last === undefined) {
+    lastPaid.set(guildId, now);
+    return false;
+  }
+  // A few seconds of slack so a 60 s check does not slip a whole minute late.
+  if (now - last < intervalMs - 5_000) return false;
+  lastPaid.set(guildId, now);
+  return true;
+}
+
+export function startPlaytimeLoop(client, { checkEveryMs = 60_000 } = {}) {
   let running = false;
+  const lastPaid = new Map();
 
   const tick = async () => {
     if (running) return;
@@ -28,7 +46,12 @@ export function startPlaytimeLoop(client, { intervalMs = env.economy.playtimeInt
     try {
       for (const guild of client.guilds.cache.values()) {
         const settings = getGuildSettings(guild.id);
-        if (!settings.misc.playtimeCoinsEnabled) continue;
+        if (!settings.misc.playtimeCoinsEnabled) {
+          lastPaid.delete(guild.id);
+          continue;
+        }
+        const intervalMs = playtimeIntervalMs(settings);
+        if (!playtimeDue(lastPaid, guild.id, intervalMs)) continue;
 
         const links = listLinks(guild.id);
         if (links.length === 0) continue;
@@ -77,9 +100,9 @@ export function startPlaytimeLoop(client, { intervalMs = env.economy.playtimeInt
     }
   };
 
-  const timer = setInterval(tick, intervalMs);
+  const timer = setInterval(tick, checkEveryMs);
   timer.unref?.();
-  log.info(`Playtime loop started (every ${Math.round(intervalMs / 1000)}s).`);
+  log.info(`Playtime loop started (each server pays on its own interval; checked every ${Math.round(checkEveryMs / 1000)}s).`);
 
   return () => clearInterval(timer);
 }
