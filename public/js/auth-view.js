@@ -19,7 +19,7 @@ const registerSub = (plan) => {
     : "Start free, then switch to Business whenever you link a server.";
 };
 
-export function authMarkup({ providers = {}, message = "", startRegister = false, startType = "player", startPlan = "" } = {}) {
+export function authMarkup({ providers = {}, message = "", startRegister = false, startType = "", startPlan = "" } = {}) {
   const registerMode = startRegister ? "register" : "login";
   return `
   <div class="auth-shell">
@@ -64,7 +64,7 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
             <span class="micro-label">KOBA-BIZ-xxxxxxxx</span>
             <span class="auth-type-desc">Run your console servers, storefronts, kits, and KOBAbot from one screen.</span>
           </button>
-          <p class="auth-helper">Start with a free Player account or switch to a Business account anytime to link a server or open a shop.</p>
+          <p class="auth-helper" data-type-help>Choose one to continue. Players are free; a Business account runs servers, shops and KOBAbot.</p>
         </div>
 
         <div class="auth-providers">
@@ -97,7 +97,7 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
   </div>`;
 }
 
-export function mountAuth(root, { providers = {}, redirects = {}, initialRegister = false, initialType = "player", initialPlan = "" } = {}) {
+export function mountAuth(root, { providers = {}, redirects = {}, initialRegister = false, initialType = "", initialPlan = "" } = {}) {
   const form = root.querySelector("[data-auth-form]");
   const error = root.querySelector("[data-auth-error]");
   const submit = form.querySelector("[data-submit]");
@@ -109,7 +109,11 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
   const sub = root.querySelector("[data-auth-sub]");
   const kicker = root.querySelector("[data-auth-kicker]");
   let mode = initialRegister ? "register" : "login";
-  let accountType = initialType === "business" ? "business" : "player";
+  let accountType = initialType === "business" || initialType === "player" ? initialType : "";
+  const needType = () => {
+    showError("Choose a Player or Business account first.");
+    root.querySelector("[data-account-type]")?.focus();
+  };
 
   const showError = (text) => {
     error.textContent = text;
@@ -141,6 +145,7 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
   root.querySelectorAll("[data-account-type]").forEach((button) =>
     button.addEventListener("click", () => {
       accountType = button.dataset.accountType === "business" ? "business" : "player";
+      error.hidden = true;
       paintType();
     }),
   );
@@ -159,8 +164,11 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
         );
         return;
       }
+      // Signing up needs a choice. Signing in sends none: a brand-new account then picks in setup.
+      if (mode === "register" && !accountType) return needType();
       const planQuery = initialPlan ? `&plan=${encodeURIComponent(initialPlan)}` : "";
-      location.href = `/api/auth/oauth/${provider}/start?role=${accountType}${planQuery}`;
+      const roleQuery = mode === "register" ? `role=${accountType}` : "";
+      location.href = `/api/auth/oauth/${provider}/start?${[roleQuery, planQuery.slice(1)].filter(Boolean).join("&")}`;
     }),
   );
 
@@ -169,6 +177,7 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (mode === "register" && !accountType) return needType();
     submit.disabled = true;
     const values = new FormData(form);
     const payload = {

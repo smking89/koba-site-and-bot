@@ -1,4 +1,4 @@
-import { saveRegion } from "../api.js";
+import { chooseAccountType, saveRegion } from "../api.js";
 import { PLAY_REGIONS, regionById, regionLabel } from "../regions.js";
 import { esc, icon, toast } from "../ui.js";
 
@@ -41,8 +41,33 @@ const regionCard = (region) => `
 
 const tagButton = (tag) => `<button type="button" class="interest${interests.includes(tag) ? " is-on" : ""}" data-tag="${esc(tag)}" aria-pressed="${interests.includes(tag)}">#${esc(tag)}</button>`;
 
+/** Step 0, only for new accounts that have not chosen yet (Discord or Xbox sign-in without a choice). */
+function accountTypeStep(session) {
+  return `
+  <div class="setup" data-setup-card data-type-step>
+    <div class="setup__intro">
+      <span class="tag tag--accent-text">Welcome to KOBA</span>
+      <h2>What kind of account do you need?</h2>
+      <p>Choose once. A Player account can open a Business account later from Settings.</p>
+    </div>
+    <div class="auth-type setup-type">
+      <button class="auth-type-card" type="button" data-choose-type="player">
+        <span class="auth-type-top"><strong>Player Account</strong><span class="tag tag--green">Free</span></span>
+        <span class="micro-label">KOBA-PLR-xxxxxxxx</span>
+        <span class="auth-type-desc">Track rewards, stats, battle pass, homes and orders across every server you play on.</span>
+      </button>
+      <button class="auth-type-card" type="button" data-choose-type="business">
+        <span class="auth-type-top"><strong>Business Account</strong><span class="tag">Owner</span></span>
+        <span class="micro-label">KOBA-BIZ-xxxxxxxx</span>
+        <span class="auth-type-desc">Run your console servers, shop, kits and KOBAbot from one dashboard.</span>
+      </button>
+    </div>
+  </div>`;
+}
+
 export function render(state, ctx) {
   const session = ctx?.session ?? {};
+  if (session.roleChosen === false) return accountTypeStep(session);
   if (!selected && session.region) selected = session.region;
   if (!interests.length && Array.isArray(session.interests)) interests = [...session.interests];
   const chosen = regionById(selected);
@@ -116,6 +141,22 @@ export function render(state, ctx) {
 export function mount(root, ctx) {
   const card = root.querySelector("[data-setup-card]");
   if (!card) return;
+  if (card.hasAttribute("data-type-step")) {
+    card.addEventListener("click", async (event) => {
+      const choice = event.target.closest("[data-choose-type]");
+      if (!choice) return;
+      card.querySelectorAll("[data-choose-type]").forEach((button) => (button.disabled = true));
+      const result = await chooseAccountType(choice.dataset.chooseType);
+      if (!result.ok) {
+        card.querySelectorAll("[data-choose-type]").forEach((button) => (button.disabled = false));
+        return toast(result.error || "That could not be saved.", "error");
+      }
+      // The menu and pages differ by account type, so start the dashboard fresh on the next setup step.
+      location.replace("/app/#/setup");
+      location.reload();
+    });
+    return;
+  }
   const rerender = (focus = "") => {
     root.innerHTML = render(null, ctx);
     mount(root, ctx);

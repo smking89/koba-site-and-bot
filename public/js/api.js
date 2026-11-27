@@ -64,6 +64,10 @@ export function unlinkGuild(guildId) {
   return request("/api/auth/guild", { method: "DELETE", body: { guildId } });
 }
 
+export function chooseAccountType(type) {
+  return request("/api/auth/account-type", { method: "POST", body: { type } });
+}
+
 export function saveRegion(region, interests) {
   return request("/api/auth/region", { method: "POST", body: interests ? { region, interests } : { region } });
 }

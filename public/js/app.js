@@ -164,11 +164,13 @@ function route() {
   const hash = location.hash.replace(/^#\/?/, "");
   let next = VIEWS[hash] ? hash : homeFor(session?.role);
   // Setup is finished once a region and at least 4 interests are saved (email, Discord and Xbox sign-ups alike).
-  if (session && (!session.region || (session.interests?.length ?? 0) < 4)) next = "setup";
+  if (session && (session.roleChosen === false || !session.region || (session.interests?.length ?? 0) < 4)) next = "setup";
   else if (next === "setup") next = homeFor(session?.role);
   else if (session?.role === "player" && next === "entities" && state?.derived?.entityAccess !== "moderator") next = "player";
   else if (session?.role === "player" && !PLAYER_VIEWS.has(next)) next = "player";
   current = next;
+  // Setup is a focused screen: no menu or tab bar that would only bounce back here.
+  document.getElementById("app")?.classList.toggle("setup-mode", next === "setup");
   if (location.hash !== `#/${next}`) history.replaceState(null, "", `#/${next}`);
   setNav(false);
   render();
@@ -360,7 +362,8 @@ function renderLogin(message = "") {
   const note = message || urlError;
   const startRegister = params.get("register") === "1";
   const requestedPlan = params.get("plan") === "pro" || params.get("plan") === "max" ? params.get("plan") : "";
-  const startType = params.get("role") === "business" || requestedPlan ? "business" : "player";
+  // Nothing is preselected: a new account picks Player or Business itself (or the link asked for one).
+  const startType = params.get("role") === "business" || requestedPlan ? "business" : params.get("role") === "player" ? "player" : "";
   root.innerHTML = authMarkup({ providers, message: note, startRegister, startType, startPlan: requestedPlan });
   mountAuth(root, { providers, redirects: oauthRedirects, initialRegister: startRegister, initialType: startType, initialPlan: requestedPlan });
 }

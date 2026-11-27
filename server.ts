@@ -303,6 +303,7 @@ type Session = {
   requestedPlan?: "pro" | "max";
   region?: PlayRegion;
   interests?: string[];
+  roleChosen?: boolean;
   playerId?: string;
   guildId?: string;
   timezone?: string;
@@ -893,6 +894,7 @@ function sessionFor(account: Account): Session {
     requestedPlan: account.requestedPlan,
     region: account.region,
     interests: account.interests ?? [],
+    roleChosen: account.roleChosen !== false,
     playerId: demo?.id,
     guildId: DEFAULT_GUILD_ID || undefined,
     timezone: account.timezone,
@@ -986,6 +988,7 @@ function upsertOAuthAccount(provider: Provider, profile: { id: string; name: str
     [field]: profile.id,
     kobaId: generateKobaId(nextRole(email, accountType)),
     role: nextRole(email, accountType),
+    roleChosen: Boolean(accountType) || Boolean(email && OWNER_EMAILS.includes(email)),
     requestedPlan,
     clockFormat: "24h",
     createdAt: Date.now(),
@@ -4487,6 +4490,7 @@ async function handleRequest(req: any, res: any) {
       passwordHash: hashPassword(password),
       kobaId: generateKobaId(role),
       role,
+      roleChosen: body.accountType === "business" || body.accountType === "player" || Boolean(requestedPlan),
       requestedPlan,
       timezone: validTimezone(body.timezone) ?? "UTC",
       clockFormat: clockFormat(body.clockFormat),
@@ -4527,7 +4531,9 @@ async function handleRequest(req: any, res: any) {
     const provider = oauthStart[1] as Provider;
     const linkMode = url.searchParams.get("link") === "1";
     const requestedPlan = url.searchParams.get("plan") === "pro" || url.searchParams.get("plan") === "max" ? (url.searchParams.get("plan") as "pro" | "max") : undefined;
-    const accountType = url.searchParams.get("role") === "business" || requestedPlan ? "business" : "player";
+    // Only an explicit choice on the sign-up screen counts; otherwise a new account picks in setup.
+    const roleParam = url.searchParams.get("role");
+    const accountType = roleParam === "business" || requestedPlan ? "business" : roleParam === "player" ? "player" : undefined;
     const active = linkMode ? sessionOf(req) : null;
     const account = active ? accountForSession(active) : undefined;
     if (linkMode && !account) {
@@ -5446,6 +5452,26 @@ async function handleRequest(req: any, res: any) {
     if (!botAuthorized(req)) return json(res, 401, { ok: false, error: "Unauthorized." });
     const discordIds = db.accounts.filter((entry) => entry.founder && entry.discordId && !planRevoked(entry)).map((entry) => String(entry.discordId));
     return json(res, 200, { ok: true, discordIds: [...new Set(discordIds)] });
+  }
+
+  // A new account that has not chosen yet picks Player or Business, once, during setup.
+  if (path === "/api/auth/account-type" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (account.roleChosen !== false) return json(res, 409, { ok: false, error: "This account type is already set. Use Settings to open a Business account." });
+    const body = await readBody(req);
+    if (body.type !== "player" && body.type !== "business") return json(res, 400, { ok: false, error: "Choose Player or Business." });
+    const role = nextRole(account.email, body.type);
+    if (role !== account.role) {
+      account.role = role;
+      // The KOBAid prefix says which kind of account it is, so it changes with the choice.
+      account.kobaId = generateKobaId(role);
+    }
+    account.roleChosen = true;
+    save();
+    Object.assign(session, { role: account.role, kobaId: account.kobaId, roleChosen: true });
+    return json(res, 200, { ok: true, role: account.role, kobaId: account.kobaId });
   }
 
   if (path === "/api/auth/region" && req.method === "POST") {
