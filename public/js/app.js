@@ -200,10 +200,11 @@ function renderNav() {
   const nav = document.getElementById("nav");
   if (!session) {
     nav.innerHTML = "";
+    delete nav.dataset.html;
     return;
   }
   const queued = queuedOrders();
-  nav.innerHTML = navItems()
+  const navHtml = navItems()
     .map(
       ({ group, items }) => `
       <div class="nav-group">${group}</div>
@@ -225,18 +226,23 @@ function renderNav() {
     `,
     )
     .join("");
+  if (nav.dataset.html === navHtml) return;
+  nav.dataset.html = navHtml;
+  nav.innerHTML = navHtml;
 }
 
 function renderTabbar() {
   const tabbar = document.getElementById("tabbar");
   if (!session) {
     tabbar.innerHTML = "";
+    delete tabbar.dataset.html;
     tabbar.style.display = "none";
     document.getElementById("app").classList.remove("has-tabbar");
     return;
   }
   if (current === "setup") {
     tabbar.innerHTML = "";
+    delete tabbar.dataset.html;
     tabbar.style.display = "none";
     document.getElementById("app").classList.remove("has-tabbar");
     return;
@@ -246,7 +252,7 @@ function renderTabbar() {
   const queued = queuedOrders();
   const tabs = (TABS_BY_ROLE[session.role] ?? TABS_BY_ROLE.owner).slice(0, 4);
   const inMore = !tabs.some(([key]) => key === current);
-  tabbar.innerHTML =
+  const tabHtml =
     tabs
       .map(
         ([key, label, ico]) => `<a class="tabbar__item${current === key ? " is-active" : ""}" href="#/${key}"${current === key ? ' aria-current="page"' : ""}>
@@ -259,6 +265,9 @@ function renderTabbar() {
       <span class="tabbar__ico">${icon("menu")}</span>More
       ${queued && !tabs.some(([key]) => key === "orders") ? `<span class="nav-badge">${queued}</span>` : ""}
     </button>`;
+  if (tabbar.dataset.html === tabHtml) return;
+  tabbar.dataset.html = tabHtml;
+  tabbar.innerHTML = tabHtml;
   tabbar.querySelector("[data-more]").addEventListener("click", () => setNav(true));
 }
 
@@ -267,17 +276,21 @@ function renderUser() {
   if (!user) return;
   if (!session) {
     user.innerHTML = "";
+    delete user.dataset.html;
     return;
   }
   const roleLabel = session.role === "owner" ? "Business account" : "Player account";
   const avatar = session.profile?.avatar;
-  user.innerHTML = `
+  const userHtml = `
     <div class="avatar${avatar ? " avatar--img" : ""}">${avatar ? `<img src="${esc(avatar)}" alt="">` : '<img class="logo-placeholder" src="/assets/koba-mark-placeholder.png" alt="">'}</div>
     <div class="user-text">
       <strong>${esc(session.name)}</strong>
       <span>${roleLabel} · ${esc(kobaIdLabel(session.kobaId))}</span>
     </div>
     <button class="icon-btn" type="button" id="sign-out" aria-label="Sign out" title="Sign out" style="width:32px;height:32px;margin-left:auto">${icon("external")}</button>`;
+  if (user.dataset.html === userHtml) return;
+  user.dataset.html = userHtml;
+  user.innerHTML = userHtml;
   user.querySelector("#sign-out").addEventListener("click", async () => {
     await logout();
     location.reload();

@@ -5,6 +5,8 @@ import { regionCode, regionLabel } from "../regions.js";
 import { ACHIEVEMENTS, badgeSrc } from "../achievements-data.js";
 
 export const title = "My dashboard";
+/** Loads its servers from KOBAbot, so the dashboard's 5-second refresh leaves it alone (no redraw flicker). */
+export const ownData = true;
 export function subtitle(state, ctx) {
   return ctx?.session ? `${kobaIdLabel(ctx.session.kobaId)} · your KOBAid, rewards and linked servers` : "Your player dashboard";
 }
@@ -88,7 +90,7 @@ export function render(state, ctx) {
   <div class="grid split-2-1">
     <section class="card">
       <div class="card-head"><div><h3>Connected servers &amp; quick claim</h3><p>Every console server linked to your KOBAid</p></div><span class="tag" data-linked-count>loading</span></div>
-      <div class="stack" data-linked>${serverPreview(state, me)}</div>
+      <div class="stack" data-linked><p class="hint">Checking your servers…</p></div>
     </section>
 
     <section class="card">
