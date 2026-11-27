@@ -434,6 +434,175 @@ function readImage(file) {
   });
 }
 
+/* ── skin import helpers ── */
+const SKIN_COLUMNS = ["name", "item", "skin_id", "generation", "release_date", "last_seen_date", "image", "tags"];
+const csvCell = (value) => (/[",\n]/.test(String(value ?? "")) ? `"${String(value).replace(/"/g, '""')}"` : String(value ?? ""));
+const csvRow = (cells) => cells.map(csvCell).join(",");
+
+function downloadText(filename, text, type = "text/csv") {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const link = h("a", { href: url, download: filename });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** A starter CSV: the header, then example lines starting with # (skipped on import). */
+function skinTemplate() {
+  return [
+    "# KOBA skin import. One skin per line under the header. Lines starting with # are skipped, so these examples are never imported.",
+    "# name: the skin's name | item: base item shortname (see Item shortnames) | skin_id: numbers only, optional",
+    "# generation: both, new or old | release_date and last_seen_date: YYYY-MM-DD, optional",
+    "# image: an https:// picture address, optional (or use Add pictures with files named by skin ID) | tags: separated by ; optional",
+    SKIN_COLUMNS.join(","),
+    "# Example Neon AK,rifle.ak,100001,new,2026-11-26,2026-11-26,,neon;bundle",
+    "# Example Arctic Hoodie,hoodie,100002,both,2026-10-01,,,winter",
+  ].join("\n") + "\n";
+}
+
+function skinExport(skins) {
+  return [SKIN_COLUMNS.join(","), ...skins.map((skin) => csvRow([skin.name, skin.item, skin.skinId, skin.generation, skin.releasedAt, skin.lastSeenAt, skin.ownImage ? skin.image : "", (skin.tags ?? []).join(";")]))].join("\n") + "\n";
+}
+
+const SKINNABLE = new Set(["weapons", "clothing", "armor", "tools", "deployables", "building", "misc"]);
+function itemShortnames(items) {
+  return [csvRow(["shortname", "name", "category"]), ...items.filter((item) => SKINNABLE.has(item.category)).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)).map((item) => csvRow([item.shortname, item.name, item.category]))].join("\n") + "\n";
+}
+
+/** Saves one skin through the normal add/edit endpoint; an existing skin ID updates that skin. */
+async function saveSkinRow(data, row) {
+  const existing = row.skinId ? data.skins.find((skin) => skin.skinId === row.skinId) : null;
+  const imageData = await readImage(row.file);
+  const payload = {
+    ...(existing ? { id: existing.id, generation: existing.generation, releasedAt: existing.releasedAt, tags: existing.tags, hidden: existing.hidden } : { generation: row.generation || "both" }),
+    name: row.name, item: row.item, skinId: row.skinId, lastSeenAt: row.lastSeenAt,
+    ...(row.releasedAt ? { releasedAt: row.releasedAt } : {}),
+    ...(imageData ? { imageData } : {}),
+  };
+  return api("/api/admin/skins", { method: "POST", body: payload });
+}
+
+/** This week's shop: several skins at once, each marked as seen on the shop date, with optional pictures. */
+function weeklyShopDialog(data) {
+  return new Promise((resolve) => {
+    const date = h("input", { class: "input", id: "wk-date", type: "date", value: today() });
+    const list = h("datalist", { id: "wk-items" }, data.items.filter((item) => SKINNABLE.has(item.category)).map((item) => h("option", { value: item.shortname }, item.name)));
+    const rowsEl = h("div", { class: "stack" });
+    const error = h("div", { class: "notice bad", role: "alert", hidden: true });
+    let count = 0;
+    let latest = null;
+    let total = 0;
+    const addRow = () => {
+      count += 1;
+      const n = count;
+      const row = h("fieldset", { class: "card stack", "data-row": "" },
+        h("legend", { class: "soft" }, `Skin ${n}`),
+        h("div", { class: "row" },
+          h("div", { class: "field" }, h("label", { for: `wk-name-${n}` }, "Name"), h("input", { class: "input", id: `wk-name-${n}`, "data-f": "name", maxlength: 80 })),
+          h("div", { class: "field" }, h("label", { for: `wk-item-${n}` }, "Item shortname"), h("input", { class: "input mono", id: `wk-item-${n}`, "data-f": "item", list: "wk-items", placeholder: "rifle.ak", autocomplete: "off" })),
+        ),
+        h("div", { class: "row" },
+          h("div", { class: "field" }, h("label", { for: `wk-id-${n}` }, "Skin ID (if known)"), h("input", { class: "input mono", id: `wk-id-${n}`, "data-f": "skinId", inputmode: "numeric", maxlength: 20 })),
+          h("div", { class: "field" }, h("label", { for: `wk-file-${n}` }, "Picture (optional)"), h("input", { class: "input", id: `wk-file-${n}`, "data-f": "file", type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" })),
+        ),
+        h("label", { class: "soft", for: `wk-new-${n}` }, h("input", { type: "checkbox", id: `wk-new-${n}`, "data-f": "isNew" }), " New release this week"),
+      );
+      rowsEl.append(row);
+      row.querySelector("[data-f=name]").focus();
+    };
+    const go = h("button", { class: "btn btn--primary", type: "submit" }, "Save this week's shop");
+    const form = h("form", { class: "stack" },
+      h("h2", {}, "Add this week's shop"),
+      h("p", { class: "muted" }, "Type in the skins from the in-game shop. Each one is marked as in the shop on this date. A skin ID that is already in the table updates that skin instead of adding it again."),
+      error, list,
+      h("div", { class: "field" }, h("label", { for: "wk-date" }, "Shop date"), date),
+      rowsEl,
+      h("div", { class: "actions" },
+        h("button", { class: "btn", type: "button", onclick: addRow }, "+ Another skin"),
+        h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Cancel"), go),
+    );
+    const dialog = h("dialog", { class: "wide" }, form);
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const rows = [...rowsEl.querySelectorAll("[data-row]")].map((el) => {
+        const get = (f) => el.querySelector(`[data-f=${f}]`);
+        return { el, name: get("name").value.trim(), item: get("item").value.trim().toLowerCase(), skinId: get("skinId").value.trim(), file: get("file").files?.[0], isNew: get("isNew").checked };
+      }).filter((row) => row.name || row.item || row.skinId);
+      if (!rows.length) {
+        error.textContent = "Fill in at least one skin.";
+        error.hidden = false;
+        return;
+      }
+      go.disabled = true;
+      const problems = [];
+      let saved = 0;
+      for (const [index, row] of rows.entries()) {
+        go.textContent = `Saving ${index + 1} of ${rows.length}…`;
+        try {
+          const result = await saveSkinRow(latest ?? data, { ...row, lastSeenAt: date.value, releasedAt: row.isNew ? date.value : "" });
+          if (!result.ok) throw new Error(result.error);
+          latest = result;
+          saved += 1;
+          total += 1;
+          row.el.remove();
+        } catch (err) {
+          problems.push(`${row.name || row.skinId || "A skin"}: ${err.message}`);
+        }
+      }
+      go.disabled = false;
+      go.textContent = "Save this week's shop";
+      if (problems.length) {
+        error.replaceChildren(h("div", {}, `${saved} saved. These need fixing (they are still in the form):`), ...problems.map((line) => h("div", { class: "soft" }, line)));
+        error.hidden = false;
+        return;
+      }
+      dialog.close();
+      dialog.remove();
+      resolve({ ...latest, saved: total });
+    });
+    dialog.addEventListener("close", () => {
+      if (dialog.isConnected) {
+        dialog.remove();
+        // Skins already saved before Cancel still count, so the table refreshes.
+        resolve(latest ? { ...latest, saved: total } : null);
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    addRow();
+    addRow();
+    addRow();
+  });
+}
+
+/** Many pictures at once: each file named by its skin ID (102428.png) goes on that skin. */
+async function addPicturesByIds(data, files, onProgress) {
+  const done = [];
+  const skipped = [];
+  let last = null;
+  for (const [index, file] of [...files].entries()) {
+    onProgress?.(index + 1, files.length);
+    const id = (file.name.match(/^(\d{1,20})\.(png|jpe?g|webp|gif)$/i) ?? [])[1];
+    const skin = id ? (last ?? data).skins.find((entry) => entry.skinId === id) : null;
+    if (!skin) {
+      skipped.push(`${file.name}: ${id ? "no skin has that ID" : "name the file by its skin ID, like 102428.png"}`);
+      continue;
+    }
+    try {
+      const imageData = await readImage(file);
+      const result = await api("/api/admin/skins", { method: "POST", body: { id: skin.id, name: skin.name, item: skin.item, skinId: skin.skinId, generation: skin.generation, releasedAt: skin.releasedAt, lastSeenAt: skin.lastSeenAt, tags: skin.tags, hidden: skin.hidden, imageData } });
+      if (!result.ok) throw new Error(result.error);
+      last = result;
+      done.push(skin.name);
+    } catch (err) {
+      skipped.push(`${file.name}: ${err.message}`);
+    }
+  }
+  return { result: last, done, skipped };
+}
+
 /** Add or edit one skin. Resolves with the server's answer, or null when cancelled. */
 function skinDialog(skin, items) {
   return new Promise((resolve) => {
@@ -552,6 +721,18 @@ async function viewSkins(query = "") {
   const status = h("div", {});
 
   const say = (text, kind) => notice(status, text, kind);
+  const pictures = h("input", { class: "input", id: "skin-pics", type: "file", multiple: true, accept: "image/png,image/jpeg,image/webp,image/gif" });
+  pictures.addEventListener("change", async () => {
+    if (!pictures.files?.length) return;
+    pictures.disabled = true;
+    const { result, done, skipped } = await addPicturesByIds(data, pictures.files, (n, total) => say(`Adding picture ${n} of ${total}…`, "info"));
+    pictures.disabled = false;
+    pictures.value = "";
+    if (result) data = result;
+    draw();
+    status.replaceChildren();
+    notice(status, `${done.length} picture(s) added.${skipped.length ? ` Skipped ${skipped.length}: ${skipped.slice(0, 8).join(" · ")}${skipped.length > 8 ? " …" : ""}` : ""}`, skipped.length ? "bad" : "ok");
+  });
   const draw = () => {
     const q = search.value.trim().toLowerCase();
     const rows = data.skins.filter((skin) => !q || [skin.name, skin.item, skin.itemName, skin.skinId, ...(skin.tags ?? [])].some((v) => String(v ?? "").toLowerCase().includes(q)));
@@ -585,7 +766,7 @@ async function viewSkins(query = "") {
             })),
           ))
         : h("div", { class: "empty card" }, data.skins.length ? "No skins match." : "No skins yet. Add one, or import a CSV or JSON file."),
-      rows.length > 300 ? h("p", { class: "soft" }, `Showing 300 of ${rows.length}. Search to narrow it down.`) : null,
+      rows.length > 300 ? h("p", { class: "soft" }, `Showing 300 of ${rows.length}. Search to narrow it down.`) : "",
     );
   };
   search.addEventListener("input", draw);
@@ -602,7 +783,14 @@ async function viewSkins(query = "") {
       h("div", { class: "row" },
         h("div", { class: "field" }, h("label", { for: "sq" }, "Search"), search),
         h("button", { class: "btn btn--primary", type: "button", onclick: async () => { const r = await skinDialog(null, data.items); if (r) { data = r; say("Skin added.", "ok"); draw(); } } }, "Add skin"),
+        h("button", { class: "btn", type: "button", onclick: async () => { const r = await weeklyShopDialog(data); if (r) { data = r; say(`Saved ${r.saved} skin(s) from this week's shop.`, "ok"); draw(); } } }, "Add this week's shop"),
         h("button", { class: "btn", type: "button", onclick: async () => { const r = await importDialog(); if (r) { data = r; say(`Imported: ${r.added} new, ${r.updated} updated.`, "ok"); draw(); } } }, "Import…"),
+      ),
+      h("div", { class: "row" },
+        h("div", { class: "field" }, h("label", { for: "skin-pics" }, "Add pictures (files named by skin ID, like 102428.png)"), pictures),
+        h("button", { class: "btn btn--sm", type: "button", onclick: () => downloadText("koba-skins-template.csv", skinTemplate()) }, "Download template"),
+        h("button", { class: "btn btn--sm", type: "button", onclick: () => downloadText("koba-item-shortnames.csv", itemShortnames(data.items)) }, "Item shortnames"),
+        h("button", { class: "btn btn--sm", type: "button", disabled: data.skins.length ? null : true, onclick: () => downloadText(`koba-skins-${today()}.csv`, skinExport(data.skins)) }, "Export CSV"),
       ),
       h("div", { class: "row" },
         h("div", { class: "field" }, h("label", { for: "shop-date" }, "Thursday shop date"), shopDate),

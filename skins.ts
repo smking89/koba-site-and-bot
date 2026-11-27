@@ -133,9 +133,12 @@ export function parseSkinImport(text: string): any[] {
     if (!rows) throw new SkinError("The JSON must be a list of skins, or { \"skins\": [...] }.");
     return rows;
   }
-  const lines = source.split(/\r?\n/).filter((line) => line.trim());
+  // Lines starting with # are notes (the template's examples), never skins.
+  const lines = source.split(/\r?\n/).filter((line) => line.trim() && !line.trim().startsWith("#"));
+  if (!lines.length) throw new SkinError("The CSV has no header row.");
   const header = csvLine(lines[0]).map((cell) => cell.toLowerCase().replace(/\s+/g, "_"));
   if (!header.includes("name")) throw new SkinError("The CSV needs a header row with at least name and item.");
+  if (lines.length < 2) throw new SkinError("The CSV has a header row but no skins. Lines starting with # are examples and are skipped.");
   return lines.slice(1).map((line) => Object.fromEntries(csvLine(line).map((cell, index) => [header[index] ?? `col${index}`, cell])));
 }
 
