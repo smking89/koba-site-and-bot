@@ -1,14 +1,16 @@
 import { esc, icon, toast, timeAgo, dateTime } from "../ui.js";
 import { bridgeGet, bridgeSend } from "../api.js";
 
-// Schedules & skip night: timed in-game messages, Discord posts and console command groups, plus the skip-night vote.
+// Schedules & skip night: timed in-game messages, Discord posts, kit and item drops and console command groups,
+// gather and loot boosts, and the skip-night vote.
 
 export const title = "Schedules & skip night";
-export const subtitle = "Timed messages, command groups and the night vote";
+export const subtitle = "Timed messages, drops, command groups, boosts and the night vote";
 /** Loads its own data from KOBAbot, so the dashboard's 5-second refresh leaves it alone. */
 export const ownData = true;
 
-const KINDS = { say: "In-game message", command: "Command group", broadcast: "Discord post" };
+const KINDS = { say: "In-game message", drop: "Kit or item drop", command: "Command group", broadcast: "Discord post" };
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">Schedules are set up from the Business dashboard.</p></section>`;
@@ -20,6 +22,25 @@ export function render(state, ctx) {
         <button class="btn btn--primary btn--sm" type="button" data-new>${icon("plus")} New task</button></div>
       <div class="auto__editor" data-editor hidden></div>
       <div class="auto__list" data-list><div class="card sk" style="height:80px"></div></div>
+    </section>
+    <section class="card auto__boost" data-boost>
+      <div class="card-head"><div><h3>Gather &amp; loot boosts</h3><p>Raise gathering and loot (up to 3×) now or every week. KOBAbot puts your normal rates back when a boost ends.</p></div>
+        <span class="tag" data-boost-now>…</span></div>
+      <div class="auto__grid">
+        <div class="field"><label for="bo-gather">Gather</label><input id="bo-gather" data-b="gather" type="number" min="1" max="3" step="0.1" value="2"></div>
+        <div class="field"><label for="bo-loot">Loot</label><input id="bo-loot" data-b="loot" type="number" min="1" max="3" step="0.1" value="2"></div>
+        <div class="field"><label for="bo-hours">For (hours)</label><input id="bo-hours" data-b="hours" type="number" min="0.5" max="168" step="0.5" value="2"></div>
+        <div class="field"><label for="bo-server">Game server</label><select id="bo-server" data-b="serverId"><option value="all">All servers</option></select></div>
+      </div>
+      <div class="auto__foot"><button class="btn btn--ghost btn--sm" type="button" data-boost-stop>Stop boost</button><button class="btn btn--primary btn--sm" type="button" data-boost-start>Start boost now</button></div>
+      <h4 class="homes__h">Every week (UTC)</h4>
+      <div class="auto__weekly" data-weekly></div>
+      <div class="auto__grid">
+        <div class="field"><label for="bo-bg">Normal gather</label><input id="bo-bg" data-base="gather" type="number" min="1" max="3" step="0.1"></div>
+        <div class="field"><label for="bo-bl">Normal loot</label><input id="bo-bl" data-base="loot" type="number" min="1" max="3" step="0.1"></div>
+        <label class="toggle-row auto__toggle"><span class="toggle-row__text"><strong>Announce in game</strong><span>Say when a boost starts and ends</span></span><span class="switch"><input type="checkbox" data-announce><span></span></span></label>
+      </div>
+      <div class="auto__foot"><button class="btn btn--ghost btn--sm" type="button" data-weekly-add>${icon("plus")} Add weekly boost</button><button class="btn btn--primary btn--sm" type="button" data-boost-save>Save weekly &amp; normal rates</button></div>
     </section>
     <form class="card auto__night" data-night novalidate>
       <div class="card-head"><div><h3>Skip night</h3><p>Players type the vote word (or the quick-chat phrase) in game. When enough of the players online vote, KOBAbot moves the clock forward and says so in chat.</p></div>
@@ -46,12 +67,18 @@ function editor(task, servers, channels) {
     <div class="auto__grid">
       <div class="field"><label for="ae-name">Name</label><input id="ae-name" name="name" maxlength="60" value="${esc(t.name ?? "")}" placeholder="Wipe reminder"></div>
       <div class="field"><label for="ae-kind">What it does</label><select id="ae-kind" name="kind">${Object.entries(KINDS).map(([value, label]) => `<option value="${value}"${t.kind === value ? " selected" : ""}>${label}</option>`).join("")}</select></div>
-      <div class="field" data-show="say command"><label for="ae-server">Game server</label><select id="ae-server" name="serverId">${serverOptions}</select></div>
+      <div class="field" data-show="say command drop"><label for="ae-server">Game server</label><select id="ae-server" name="serverId">${serverOptions}</select></div>
       <div class="field" data-show="broadcast"><label for="ae-channel">Discord channel</label><select id="ae-channel" name="channelId"><option value="">Choose a channel</option>${channels.map((c) => `<option value="${esc(c.id)}"${t.channelId === c.id ? " selected" : ""}>#${esc(c.name)}</option>`).join("")}</select></div>
       <div class="field" data-hide-manual><label for="ae-every">Every (minutes)</label><input id="ae-every" name="everyMinutes" type="number" min="1" max="10080" value="${esc(t.everyMinutes ?? 30)}"></div>
       <label class="toggle-row auto__toggle" data-show="command"><span class="toggle-row__text"><strong>Run only when I press Run now</strong><span>A command group with no timer</span></span><span class="switch"><input type="checkbox" name="manual" ${t.manual ? "checked" : ""}><span></span></span></label>
     </div>
-    <div class="field" data-show="say broadcast"><label for="ae-message">Message</label><textarea id="ae-message" name="message" rows="2" maxlength="2000">${esc(t.message ?? "")}</textarea></div>
+    <div class="auto__grid" data-show="drop">
+      <div class="field"><label for="ae-dropkind">Give</label><select id="ae-dropkind" name="dropKind"><option value="kit"${t.drop?.kind !== "item" ? " selected" : ""}>A kit</option><option value="item"${t.drop?.kind === "item" ? " selected" : ""}>An item</option></select></div>
+      <div class="field" data-drop="kit"><label for="ae-kit">Kit name (as on your server)</label><input id="ae-kit" name="kit" maxlength="48" value="${esc(t.drop?.kit ?? "")}" placeholder="Starter"></div>
+      <div class="field" data-drop="item"><label for="ae-item">Item shortname</label><input id="ae-item" name="item" maxlength="48" value="${esc(t.drop?.item ?? "")}" placeholder="scrap" spellcheck="false"></div>
+      <div class="field" data-drop="item"><label for="ae-amount">Amount</label><input id="ae-amount" name="amount" type="number" min="1" max="10000" value="${esc(t.drop?.amount ?? 1)}"></div>
+    </div>
+    <div class="field" data-show="say broadcast drop"><label for="ae-message">Message <span class="hint" data-show="drop">(optional, said in game after the drop)</span></label><textarea id="ae-message" name="message" rows="2" maxlength="2000">${esc(t.message ?? "")}</textarea></div>
     <div class="field" data-show="command"><label for="ae-commands">Console commands, one per line</label><textarea id="ae-commands" name="commands" rows="4" class="mono" spellcheck="false" placeholder="say Event starting in 5 minutes&#10;events.remainingtime">${esc((t.commands ?? []).join("\n"))}</textarea></div>
     <div class="auto__foot"><button class="btn btn--ghost btn--sm" type="button" data-cancel>Cancel</button><button class="btn btn--primary btn--sm" type="submit">Save task</button></div>
   </form>`;
@@ -63,7 +90,7 @@ function row(task) {
   return `<article class="auto-row${task.enabled || task.manual ? "" : " is-off"}" data-task="${esc(task.id)}">
     <div class="auto-row__main">
       <div class="auto-row__title"><span class="tag">${esc(KINDS[task.kind] ?? task.kind)}</span><strong>${esc(task.name)}</strong></div>
-      <p class="auto-row__body">${esc(task.kind === "command" ? task.commands.join(" · ") : task.message)}</p>
+      <p class="auto-row__body">${esc(task.kind === "command" ? task.commands.join(" · ") : task.kind === "drop" ? `${task.drop?.kind === "item" ? `${task.drop.amount} × ${task.drop.item}` : `Kit: ${task.drop?.kit}`}${task.message ? ` · "${task.message}"` : ""}` : task.message)}</p>
       <span class="hint">${esc(when)}${task.kind !== "broadcast" ? ` · ${esc(task.server)}` : ""}${next ? ` · ${esc(next)}` : ""}${task.lastRunAt ? ` · last ran ${esc(timeAgo(task.lastRunAt))}` : ""}</span>
     </div>
     <div class="auto-row__actions">
@@ -99,6 +126,8 @@ export function mount(root, ctx) {
     const manual = kind === "command" && form.elements.manual.checked;
     form.querySelectorAll("[data-show]").forEach((el) => (el.hidden = !el.dataset.show.split(" ").includes(kind)));
     form.querySelector("[data-hide-manual]").hidden = manual;
+    const dropKind = form.elements.dropKind?.value;
+    form.querySelectorAll("[data-drop]").forEach((el) => (el.hidden = kind !== "drop" || el.dataset.drop !== dropKind));
   };
   const openEditor = (task = null) => {
     editorEl.innerHTML = editor(task, servers, channels);
@@ -145,6 +174,10 @@ export function mount(root, ctx) {
       manual: kind === "command" && form.elements.manual.checked,
       message: form.elements.message.value,
       commands: form.elements.commands.value,
+      dropKind: form.elements.dropKind.value,
+      kit: form.elements.kit.value,
+      item: form.elements.item.value,
+      amount: Number(form.elements.amount.value),
       enabled: true,
     };
     const button = form.querySelector('[type="submit"]');
@@ -197,6 +230,66 @@ export function mount(root, ctx) {
     const res = await bridgeSend(`guilds/${guild}/skip-night`, "PUT", body);
     button.disabled = false;
     toast(res.ok ? res.message || "Saved." : res.error || "Skip night could not be saved.", res.ok ? "ok" : "error");
+  });
+
+  /* ── boosts ── */
+  const boost = page.querySelector("[data-boost]");
+  const weeklyEl = boost.querySelector("[data-weekly]");
+  let weekly = [];
+  const weeklyRow = (entry, index) => `<div class="auto__grid auto-week" data-week="${index}">
+      <div class="field"><label>Day</label><select data-w="day">${DAYS.map((day, value) => `<option value="${value}"${Number(entry.day) === value ? " selected" : ""}>${day}</option>`).join("")}</select></div>
+      <div class="field"><label>Starts (hour, UTC)</label><input data-w="startHour" type="number" min="0" max="23" value="${esc(entry.startHour ?? 18)}"></div>
+      <div class="field"><label>Lasts (hours)</label><input data-w="hours" type="number" min="1" max="168" value="${esc(entry.hours ?? 6)}"></div>
+      <div class="field"><label>Gather</label><input data-w="gather" type="number" min="1" max="3" step="0.1" value="${esc(entry.gather ?? 2)}"></div>
+      <div class="field"><label>Loot</label><input data-w="loot" type="number" min="1" max="3" step="0.1" value="${esc(entry.loot ?? 2)}"></div>
+      <button class="btn btn--ghost btn--xs srv-danger" type="button" data-week-remove="${index}">Remove</button>
+    </div>`;
+  const drawWeekly = () => {
+    weeklyEl.innerHTML = weekly.length ? weekly.map(weeklyRow).join("") : `<p class="hint">No weekly boosts. Add one for your weekend or wipe day.</p>`;
+  };
+  const readWeekly = () => {
+    weekly = [...weeklyEl.querySelectorAll("[data-week]")].map((row) => Object.fromEntries([...row.querySelectorAll("[data-w]")].map((input) => [input.dataset.w, Number(input.value)])));
+  };
+  const applyBoost = (res) => {
+    if (!res?.ok) return;
+    const s = res.settings;
+    boost.querySelector('[data-base="gather"]').value = s.base.gather;
+    boost.querySelector('[data-base="loot"]').value = s.base.loot;
+    boost.querySelector("[data-announce]").checked = s.announce;
+    weekly = s.weekly;
+    drawWeekly();
+    const live = res.now.find((entry) => entry.label !== "normal");
+    const tag = boost.querySelector("[data-boost-now]");
+    const until = live?.until ? ` until ${new Date(live.until).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}` : "";
+    tag.textContent = live ? `${live.label === "weekly" ? "Weekly boost" : "Boost"} on: ${live.gather}× gather, ${live.loot}× loot${until}` : `Normal rates: ${s.base.gather}× gather, ${s.base.loot}× loot`;
+    tag.className = `tag ${live ? "tag--green" : ""}`;
+    const select = boost.querySelector('[data-b="serverId"]');
+    if (select.options.length === 1) select.insertAdjacentHTML("beforeend", res.now.map((entry) => `<option value="${esc(entry.id)}">${esc(entry.name || entry.id)}</option>`).join(""));
+  };
+  bridgeGet(`guilds/${guild}/boosts`).then(applyBoost);
+  boost.addEventListener("click", async (event) => {
+    const remove = event.target.closest("[data-week-remove]");
+    if (remove) {
+      readWeekly();
+      weekly.splice(Number(remove.dataset.weekRemove), 1);
+      return drawWeekly();
+    }
+    if (event.target.closest("[data-weekly-add]")) {
+      readWeekly();
+      weekly.push({ day: 5, startHour: 18, hours: 6, gather: 2, loot: 2 });
+      return drawWeekly();
+    }
+    const value = (name) => boost.querySelector(`[data-b="${name}"]`).value;
+    let res = null;
+    if (event.target.closest("[data-boost-start]")) res = await bridgeSend(`guilds/${guild}/boosts/start`, "POST", { gather: Number(value("gather")), loot: Number(value("loot")), hours: Number(value("hours")), serverId: value("serverId") });
+    else if (event.target.closest("[data-boost-stop]")) res = await bridgeSend(`guilds/${guild}/boosts/stop`, "POST", {});
+    else if (event.target.closest("[data-boost-save]")) {
+      readWeekly();
+      res = await bridgeSend(`guilds/${guild}/boosts`, "PUT", { weekly, announce: boost.querySelector("[data-announce]").checked, base: { gather: Number(boost.querySelector('[data-base="gather"]').value), loot: Number(boost.querySelector('[data-base="loot"]').value) } });
+    } else return;
+    if (!res.ok) return toast(res.error || "That did not work.", "error");
+    applyBoost(res);
+    toast(res.message || "Saved.");
   });
 
   load();

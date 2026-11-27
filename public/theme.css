@@ -1086,6 +1086,10 @@ body .tag--founder { background: #fff1f0; color: #b00000; border: 1px solid #ffd
 .auto__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
 .auto__toggle { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; min-height: 58px; }
 .auto__foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.auto__boost .auto__grid + .auto__foot { margin-bottom: 6px; }
+.auto__weekly { display: grid; gap: 10px; margin: 6px 0 12px; }
+.auto-week { grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)) auto; padding: 10px; border: 1px solid var(--line, #e4e7ee); border-radius: 12px; background: var(--surface-2, #f7f8fb); }
+@media (max-width: 900px) { .auto__weekly .auto-week { grid-template-columns: repeat(2, minmax(0, 1fr)); } .auto__weekly .auto-week .btn { grid-column: 1 / -1; } }
 .auto__editor { margin: 4px 0 14px; padding: 14px; border: 1px dashed var(--line); border-radius: 14px; background: #fafbfc; }
 .auto-edit { display: grid; gap: 10px; }
 .auto-edit textarea { width: 100%; resize: vertical; }

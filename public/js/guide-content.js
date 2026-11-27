@@ -68,9 +68,9 @@ export const GUIDES = {
     tips: ["Players need a linked console account to use /home in Discord.", "In game they type !sethome, then !home to go back."],
   },
   automation: {
-    what: "Timed in-game messages, Discord posts and console command groups, plus the skip-night vote.",
-    steps: ["Press New task and choose In-game message, Discord post or Command group.", "Set how often it runs, or make a command group run only when you press Run now.", "Turn on Skip night and choose how many votes are needed."],
-    tips: ["Command groups take one console command per line.", "Your plan decides how many scheduled tasks you can have."],
+    what: "Timed in-game messages, Discord posts, kit and item drops and console command groups, plus gather and loot boosts and the skip-night vote.",
+    steps: ["Press New task and choose In-game message, Kit or item drop, Command group or Discord post.", "Set how often it runs, or make a command group run only when you press Run now.", "Under Gather & loot boosts, start a boost now or add a weekly one (times are UTC).", "Turn on Skip night and choose how many votes are needed."],
+    tips: ["A kit drop gives a kit you made on your server to everyone online. An item drop needs the item shortname, like scrap or rifle.ak.", "Boosts go up to 3x. When a boost ends, KOBAbot puts your normal rates back.", "Command groups take one console command per line.", "Your plan decides how many scheduled tasks you can have."],
   },
   battlepass: {
     what: "Battle pass ranks and rewards for your players, with regular and VIP rewards.",

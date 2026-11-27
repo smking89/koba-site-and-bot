@@ -12,8 +12,9 @@ import { ALL_CAUSES, CAUSE_GROUPS, CHANNEL_KINDS, PLACEHOLDERS, deathMessageSett
 import { activeEvents, countdownSettings } from './events-countdown.js';
 import { HOME_DEFAULTS, deleteHome, homeSettings, listHomes } from './homes-service.js';
 import { SKIP_NIGHT_DEFAULTS, skipNightSettings } from './skip-night.js';
+import { SCALE_MAX, SCALE_MIN, boostSettings, desiredRates } from './boosts.js';
 import { getTask, listTasks, removeTask, setTaskEnabled, upsertTask } from '../db/repositories/tasks.js';
-import { runTask, singleLine } from './task-runner.js';
+import { dropLines, runTask, singleLine } from './task-runner.js';
 import { assertPlanLimit, countScheduledTasks } from './plan-service.js';
 
 /**
@@ -100,6 +101,7 @@ export async function liveRoute({ guild, method, area, itemId, body = {}, query,
   }
 
   if (area === 'schedules') return schedulesRoute({ guild, method, itemId, body, actorId, manager });
+  if (area === 'boosts') return boostsRoute({ guild, method, itemId, body, actorId, manager });
   if (area === 'skip-night') return skipNightRoute({ guild, method, itemId, body, actorId });
   if (area === 'homes') return homesRoute({ guild, method, itemId, body, actorId });
   if (area === 'death-messages') return deathMessagesRoute({ guild, method, itemId, body, actorId, manager });
@@ -359,7 +361,7 @@ async function skipNightRoute({ guild, method, itemId, body, actorId }) {
 
 /* ── scheduled messages and command groups ──────────────────────────────── */
 
-const TASK_KINDS = ['say', 'command', 'broadcast'];
+const TASK_KINDS = ['say', 'command', 'broadcast', 'drop'];
 const MAX_COMMANDS = 20;
 
 function taskView(task, servers) {
@@ -378,8 +380,9 @@ function taskView(task, servers) {
     enabled: Boolean(task.enabled),
     serverId: payload.serverId ?? null,
     server: payload.serverId === 'all' ? 'All servers' : servers.get(payload.serverId) ?? (payload.serverId ? 'Removed server' : 'First connected server'),
-    message: task.kind === 'say' ? payload.message ?? task.command ?? '' : task.kind === 'broadcast' ? payload.content ?? '' : '',
+    message: task.kind === 'say' ? payload.message ?? task.command ?? '' : task.kind === 'broadcast' ? payload.content ?? '' : task.kind === 'drop' ? payload.announce ?? '' : '',
     commands: task.kind === 'command' ? (Array.isArray(payload.commands) ? payload.commands : [task.command].filter(Boolean)) : [],
+    drop: task.kind === 'drop' ? { kind: payload.dropKind, kit: payload.kit ?? '', item: payload.item ?? '', amount: payload.amount ?? 1, announce: payload.announce ?? '' } : null,
     channelId: payload.channelId ?? null,
     lastRunAt: task.last_run_at ? Number(task.last_run_at) : null,
     nextRunAt: task.enabled && !payload.manual && task.next_run_at ? Number(task.next_run_at) : null,
@@ -435,6 +438,24 @@ async function schedulesRoute({ guild, method, itemId, body, actorId, manager })
       }
       payload.commands = commands;
       command = commands[0];
+    } else if (kind === 'drop') {
+      const dropKind = body.dropKind === 'item' ? 'item' : body.dropKind === 'kit' ? 'kit' : null;
+      if (!dropKind) throw new ValidationError('Choose whether the drop is a kit or an item.');
+      payload.dropKind = dropKind;
+      if (dropKind === 'kit') {
+        const kit = String(body.kit ?? '').trim();
+        if (!/^[^"\\;\u0000-\u001f\u007f]{1,48}$/.test(kit)) throw new ValidationError('Enter the kit name as it is on your server (no quotes or semicolons).');
+        payload.kit = kit;
+      } else {
+        const item = String(body.item ?? '').trim().toLowerCase();
+        if (!/^[a-z0-9][a-z0-9._-]{0,47}$/.test(item)) throw new ValidationError('Enter the item shortname, like rifle.ak or scrap.');
+        const amount = Math.trunc(Number(body.amount));
+        if (!Number.isInteger(amount) || amount < 1 || amount > 10000) throw new ValidationError('The amount must be from 1 to 10000.');
+        payload.item = item;
+        payload.amount = amount;
+      }
+      payload.announce = singleLine(body.message, 240);
+      command = dropLines(payload)[0];
     } else {
       const content = String(body.message ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, 2000);
       if (!content) throw new ValidationError('Write the Discord message.');
@@ -473,6 +494,56 @@ async function schedulesRoute({ guild, method, itemId, body, actorId, manager })
     removeTask(task.id);
     recordSettingsAudit(guild.id, actorId, 'schedules', null, { action: 'deleted', name: task.name, kind: task.kind });
     return { ...schedulesView(guild, manager), message: `${task.name} deleted.` };
+  }
+  return null;
+}
+
+/* ── gather and loot boosts ─────────────────────────────────────────────── */
+
+const scale = (value, label) => {
+  const number = Math.round(Number(value) * 10) / 10;
+  if (!Number.isFinite(number) || number < SCALE_MIN || number > SCALE_MAX) throw new ValidationError(`${label} must be from ${SCALE_MIN} to ${SCALE_MAX}.`);
+  return number;
+};
+
+function boostsView(guild, manager) {
+  const settings = boostSettings(guild.id);
+  const now = Date.now();
+  return {
+    settings,
+    now: listServers(guild.id).map((server) => ({ id: server.id, name: server.label, connected: Boolean(manager?.connections?.get?.(server.id)?.connected), ...desiredRates(settings, server.id, now) })),
+  };
+}
+
+async function boostsRoute({ guild, method, itemId, body, actorId, manager }) {
+  if (method === 'GET' && !itemId) return boostsView(guild, manager);
+  const current = boostSettings(guild.id);
+  if (method === 'PUT' && !itemId) {
+    const weekly = (Array.isArray(body.weekly) ? body.weekly : []).slice(0, 7).map((entry, index) => {
+      const day = Math.trunc(Number(entry.day));
+      const startHour = Math.trunc(Number(entry.startHour));
+      const hours = Math.trunc(Number(entry.hours));
+      if (!(day >= 0 && day <= 6)) throw new ValidationError('Choose a day for each weekly boost.');
+      if (!(startHour >= 0 && startHour <= 23)) throw new ValidationError('Weekly boosts start on the hour, 0 to 23 (UTC).');
+      if (!(hours >= 1 && hours <= 168)) throw new ValidationError('A weekly boost lasts 1 to 168 hours.');
+      return { id: String(entry.id || `w${index}`).slice(0, 12), day, startHour, hours, gather: scale(entry.gather, 'Gather'), loot: scale(entry.loot, 'Loot'), enabled: entry.enabled !== false };
+    });
+    const next = { ...current, base: { gather: scale(body.base?.gather ?? 1, 'Normal gather'), loot: scale(body.base?.loot ?? 1, 'Normal loot') }, announce: body.announce !== false, weekly };
+    patchGuildSetting(guild.id, 'boosts', next, { actorId });
+    return { ...boostsView(guild, manager), message: 'Boost settings saved. Servers update within a minute.' };
+  }
+  if (method === 'POST' && itemId === 'start') {
+    const hours = Number(body.hours);
+    if (!(hours >= 0.5 && hours <= 168)) throw new ValidationError('A boost lasts from half an hour to 168 hours.');
+    const serverId = clean(body.serverId, 40) || 'all';
+    if (serverId !== 'all' && !listServers(guild.id).some((server) => server.id === serverId)) throw new ValidationError('That game server is not part of this Discord.');
+    const active = { gather: scale(body.gather, 'Gather'), loot: scale(body.loot, 'Loot'), until: Date.now() + Math.round(hours * 3_600_000), serverId, startedBy: String(actorId ?? '').slice(0, 60) };
+    patchGuildSetting(guild.id, 'boosts', { ...current, active }, { actorId });
+    return { ...boostsView(guild, manager), message: `Boost started for ${hours} hour${hours === 1 ? '' : 's'}. Servers update within a minute.` };
+  }
+  if (method === 'POST' && itemId === 'stop') {
+    patchGuildSetting(guild.id, 'boosts', { ...current, active: null }, { actorId });
+    return { ...boostsView(guild, manager), message: 'Boost stopped. Servers go back to normal within a minute.' };
   }
   return null;
 }

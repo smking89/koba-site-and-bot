@@ -589,6 +589,14 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     cooldownMinutes: 30,
   },
 
+  // Gather and loot boosts (boosts.js): base rates, a boost started now, and weekly windows (UTC).
+  boosts: {
+    base: { gather: 1, loot: 1 },
+    announce: true,
+    active: null,
+    weekly: [],
+  },
+
   // Map details per game server, set on the Business dashboard: { [serverId]: { mapSize, mapSeed, iconUrl } }.
   serverProfiles: {},
 });
