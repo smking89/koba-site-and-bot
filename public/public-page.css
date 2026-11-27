@@ -26,8 +26,17 @@
 .pp-brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
 .pp-brand img { width: auto; height: 32px; filter: none; }
 .pp-brand span { font-size: 14px; font-weight: 850; letter-spacing: 0.15em; }
+.pp-header-links { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.pp-header-links a { padding: 8px 10px; border-radius: 8px; color: var(--muted); font-size: 13px; font-weight: 650; text-decoration: none; }
+.pp-header-links a:hover { color: var(--text); background: rgba(127, 127, 127, 0.08); }
+@media (max-width: 640px) {
+  .pp-header-inner { flex-wrap: wrap; height: auto; padding: 8px 0 4px; row-gap: 2px; }
+  .pp-header-inner .pp-header-action { margin-left: auto; }
+  .pp-header-links { order: 3; width: 100%; margin-left: -10px; }
+  .pp-header-links a { padding: 8px 10px; font-size: 12.5px; }
+}
 .pp-header-action {
-  margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+  margin-left: 0; display: inline-flex; align-items: center; justify-content: center;
   min-height: 44px; padding: 7px 13px; border: 1px solid var(--line); border-radius: 9px;
   color: var(--muted); font-size: 12px; font-weight: 650;
   transition: border-color 0.15s, color 0.15s, background 0.15s;

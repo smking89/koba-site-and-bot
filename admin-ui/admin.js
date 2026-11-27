@@ -109,7 +109,7 @@ function shell(active, ...content) {
   app.replaceChildren(
     h("div", { class: "shell" },
       h("nav", { class: "side", "aria-label": "Staff sections" },
-        h("div", { class: "side__brand" }, h("img", { src: "/koba-wordmark.png", alt: "KOBA" }), h("span", {}, "Staff")),
+        h("a", { class: "side__brand", href: "#overview", "aria-label": "Staff overview", title: "Staff overview" }, h("img", { src: "/koba-wordmark.png", alt: "KOBA" }), h("span", {}, "Staff")),
         NAV.filter((item) => item.show()).map((item) => h("a", { class: "nav", href: `#${item.id}`, "aria-current": item.id === active ? "page" : null }, item.label)),
         h("div", { class: "side__me" },
           h("div", {}, h("strong", {}, me.staff.name)),

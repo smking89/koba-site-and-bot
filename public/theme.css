@@ -1264,3 +1264,11 @@ body select:not([multiple]) {
 .econ__group legend { padding: 0 6px; font-weight: 700; font-size: 13px; color: #17191d; }
 .econ__group > .hint { margin: 0 0 10px; }
 .econ__group .auto__toggle { margin-bottom: 10px; }
+
+/* Logo goes home; a short row of website links under the dashboard menu */
+.sidebar a.brand { text-decoration: none; border-radius: 10px; }
+.sidebar a.brand:hover { background: #f6f7f9; }
+.sidebar a.brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.site-links { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 6px 2px; font-size: 12px; }
+.site-links a { color: #5b6270; text-decoration: none; padding: 4px 0; }
+.site-links a:hover { color: #101114; text-decoration: underline; }
