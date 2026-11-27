@@ -1,18 +1,9 @@
 import { esc, icon } from "../ui.js";
+import { ACHIEVEMENTS, badgeSrc } from "../achievements-data.js";
 
 export const title = "Achievements";
 export const subtitle = "Yearly and gameplay badges earned across your console servers";
 
-const ACHIEVEMENTS = [
-  { key: "first", label: "First Blood", desc: "Land your first kill", icon: "bolt", rarity: "common", test: (p) => p.kills > 0 },
-  { key: "century", label: "Century", desc: "Reach 100 lifetime kills", icon: "fire", rarity: "rare", test: (p) => p.kills >= 100 },
-  { key: "survivor", label: "Survivor", desc: "Play for 50 hours", icon: "shield", rarity: "common", test: (p) => p.playtime >= 3000 },
-  { key: "streak", label: "On a Roll", desc: "Hold a 5 day streak", icon: "clock", rarity: "rare", test: (p) => p.streak >= 5 },
-  { key: "sharpshooter", label: "Sharpshooter", desc: "Take down 50 scientists", icon: "search", rarity: "epic", test: (p) => p.scientistKills >= 50 },
-  { key: "trader", label: "Trader", desc: "Complete a shop order", icon: "cart", rarity: "common", test: (_p, orders) => orders.some((order) => order.status === "delivered") },
-  { key: "pass", label: "Pass Holder", desc: "Reach battle pass tier 10", icon: "battlepass", rarity: "epic", test: (_p, _orders, tier) => tier >= 10 },
-  { key: "vip", label: "VIP", desc: "Support the server with VIP", icon: "gift", rarity: "legendary", test: (p) => p.vip },
-];
 
 function itemsFor(state, session) {
   const me = session?.playerId ? state.players.find((player) => player.id === session.playerId) : null;
@@ -37,7 +28,7 @@ export function render(state, ctx) {
     </div>
     <div class="achievement-grid">
       ${items.map((achievement) => `<article class="achievement achievement--${achievement.rarity}${achievement.unlocked ? " is-unlocked" : " is-locked"}" title="${esc(achievement.desc)}">
-        <span class="achievement__icon">${icon(achievement.icon)}</span>
+        <span class="achievement__icon"><img class="achievement__badge" src="${badgeSrc(achievement.key)}" alt="" loading="lazy" decoding="async"></span>
         <div><strong>${esc(achievement.label)}</strong><span>${esc(achievement.desc)}</span></div>
         ${achievement.unlocked ? '<span class="achievement__state">Earned</span>' : '<span class="achievement__state">Locked</span>'}
       </article>`).join("")}

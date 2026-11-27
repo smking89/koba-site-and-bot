@@ -1197,3 +1197,13 @@ span.interest { cursor: default; }
   .interest { min-height: 40px; }
   .interest-add { max-width: none; }
 }
+
+/* ── achievement badges (Vector Ranks by RhosGFX, CC0) ───────────────────── */
+body .achievement { align-items: center; gap: 12px; }
+body .achievement__icon, body .achievement.is-unlocked .achievement__icon { width: 52px; height: 52px; border-radius: 0; background: transparent !important; }
+.achievement__badge { width: 52px; height: 52px; object-fit: contain; display: block; }
+body .achievement.is-locked { opacity: 1; filter: none; }
+.achievement.is-locked .achievement__badge { filter: grayscale(1); opacity: .35; }
+.achievement.is-locked strong { color: #6b7280; }
+.achievement.is-unlocked .achievement__badge { filter: drop-shadow(0 6px 10px rgba(16, 24, 40, .18)); }
+@media (max-width: 620px) { body .achievement__icon, .achievement__badge { width: 44px; height: 44px; } }

@@ -2,6 +2,7 @@ import { esc, fmt, icon, timeAgo, toast, dateTime, kobaIdLabel, clock } from "..
 import { bridgeGet, bridgeSend, openBusinessAccount } from "../api.js";
 import { profileHero, mountProfile } from "../profile.js";
 import { regionCode, regionLabel } from "../regions.js";
+import { ACHIEVEMENTS, badgeSrc } from "../achievements-data.js";
 
 export const title = "My dashboard";
 export function subtitle(state, ctx) {
@@ -10,16 +11,6 @@ export function subtitle(state, ctx) {
 
 const STATUS = { queued: "tag--amber", delivered: "tag--green", refunded: "tag--red" };
 
-const ACHIEVEMENTS = [
-  { key: "first", label: "First Blood", desc: "Land your first kill", icon: "bolt", rarity: "common", test: (p) => p.kills > 0 },
-  { key: "century", label: "Century", desc: "Reach 100 lifetime kills", icon: "fire", rarity: "rare", test: (p) => p.kills >= 100 },
-  { key: "survivor", label: "Survivor", desc: "Play for 50 hours", icon: "shield", rarity: "common", test: (p) => p.playtime >= 3000 },
-  { key: "streak", label: "On a Roll", desc: "Hold a 5 day streak", icon: "clock", rarity: "rare", test: (p) => p.streak >= 5 },
-  { key: "sharpshooter", label: "Sharpshooter", desc: "Take down 50 scientists", icon: "search", rarity: "epic", test: (p) => p.scientistKills >= 50 },
-  { key: "trader", label: "Trader", desc: "Complete a shop order", icon: "cart", rarity: "common", test: (_p, orders) => orders.some((order) => order.status === "delivered") },
-  { key: "pass", label: "Pass Holder", desc: "Reach battle pass tier 10", icon: "battlepass", rarity: "epic", test: (p, _orders, tier) => tier >= 10 },
-  { key: "vip", label: "VIP", desc: "Support the server with VIP", icon: "gift", rarity: "legendary", test: (p) => p.vip },
-];
 
 function scoreFor(player) {
   return Math.max(0, Math.round(Number(player?.xp || 0) / 100));
@@ -116,7 +107,7 @@ export function render(state, ctx) {
     <div class="card-head"><div><h3>Achievements</h3><p>Yearly and gameplay badges · earned in full colour</p></div><span class="tag">${achievements.filter((item) => item.unlocked).length} / ${achievements.length}</span></div>
     <div class="achievement-grid">
       ${achievements.map((achievement) => `<article class="achievement achievement--${achievement.rarity}${achievement.unlocked ? " is-unlocked" : " is-locked"}" title="${esc(achievement.desc)}">
-        <span class="achievement__icon">${icon(achievement.icon)}</span>
+        <span class="achievement__icon"><img class="achievement__badge" src="${badgeSrc(achievement.key)}" alt="" loading="lazy" decoding="async"></span>
         <div><strong>${esc(achievement.label)}</strong><span>${esc(achievement.desc)}</span></div>
         ${achievement.unlocked ? '<span class="achievement__state">Earned</span>' : '<span class="achievement__state">Locked</span>'}
       </article>`).join("")}
