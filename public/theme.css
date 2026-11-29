@@ -1312,3 +1312,41 @@ body select:not([multiple]) {
 .user-menu svg { width: 16px; height: 16px; flex: 0 0 16px; }
 @keyframes user-menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .user-menu { animation: none; } .subtab { transition: none; } }
+
+/* Upload boxes (dropzone.js): a dashed drop area with the formats and size limit underneath */
+.dropzone { position: relative; display: grid; gap: 8px; width: 100%; min-width: 0; cursor: pointer; text-align: left; }
+.dropzone__input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; opacity: 0; }
+.dropzone__area {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-height: 150px; padding: 26px 18px; border: 2px dashed rgba(248, 8, 1, 0.42); border-radius: 14px;
+  background: #fff6f5; color: #4b5260; text-align: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease;
+}
+.dropzone__icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; background: #ffffff; color: #e50701; box-shadow: 0 6px 18px -10px rgba(198, 0, 0, 0.55); }
+.dropzone__icon svg { width: 24px; height: 24px; }
+.dropzone__copy { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 4px; font-size: 13.5px; line-height: 1.5; }
+.dropzone__copy strong { flex-basis: 100%; color: #17191d; font-size: 14px; font-weight: 700; margin-bottom: 2px; }
+.dropzone__browse { color: #d50700; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.dropzone__chosen { font-size: 12.5px; font-weight: 600; color: #17191d; overflow-wrap: anywhere; }
+.dropzone__chosen:empty { display: none; }
+.dropzone__meta { display: flex; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; font-size: 12px; color: #6b7280; }
+.dropzone__meta span:empty { display: none; }
+.dropzone:hover .dropzone__area, .dropzone.is-focus .dropzone__area { border-color: #f80801; background: #fff0ee; }
+.dropzone.is-focus .dropzone__area { box-shadow: 0 0 0 3px rgba(248, 8, 1, 0.16); }
+.dropzone.is-drag .dropzone__area { border-style: solid; border-color: #f80801; background: #ffe9e6; transform: scale(1.01); }
+.dropzone.has-file .dropzone__area { border-style: solid; border-color: rgba(22, 163, 74, 0.55); background: #f3fbf5; }
+.dropzone.has-file .dropzone__icon { color: #15803d; }
+.dropzone.is-wrong .dropzone__area { border-color: #c60000; background: #fff0ee; }
+.dropzone.is-wrong .dropzone__chosen { color: #b00000; }
+
+/* Compact: one line, for rows and tight spaces */
+.dropzone--compact { display: inline-grid; width: auto; }
+.dropzone--compact .dropzone__area { flex-direction: row; justify-content: flex-start; gap: 10px; min-height: 0; padding: 8px 14px 8px 8px; border-radius: 10px; border-width: 1.5px; text-align: left; }
+.dropzone--compact .dropzone__icon { width: 30px; height: 30px; flex: 0 0 30px; box-shadow: none; background: #ffffff; }
+.dropzone--compact .dropzone__icon svg { width: 18px; height: 18px; }
+.dropzone--compact .dropzone__copy { justify-content: flex-start; font-size: 12.5px; gap: 0 3px; }
+.dropzone--compact .dropzone__copy strong { flex-basis: auto; font-size: 13px; margin: 0 6px 0 0; }
+.dropzone--compact .dropzone__chosen { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .dropzone__area { transition: none; } .dropzone.is-drag .dropzone__area { transform: none; } }
+/* On the profile banner, the compact upload box sits on a white card so it reads over any picture */
+.profile-banner .dropzone--compact .dropzone__area { background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(6px); }

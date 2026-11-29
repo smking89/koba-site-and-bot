@@ -109,7 +109,7 @@ function rankRows(data, tier) {
           ${[1, 2, 3, 4, 5, 6].map((value) => `<option value="${value}" ${value === style ? "selected" : ""}>Style ${value}</option>`).join("")}
         </select>
         <input type="number" data-rank-badge value="${rank.badge ?? rank.position}" min="1" max="25" style="width:62px" aria-label="Rank ${rank.position} badge number">
-        <label class="btn btn--xs btn--ghost">Upload<input type="file" accept="image/png,image/webp" data-rank-file hidden></label>
+        <input type="file" accept="image/png,image/webp" data-rank-file data-dz="compact" data-dz-label="Badge" aria-label="Rank ${rank.position} badge picture">
       </div>`;
     })
     .join("");

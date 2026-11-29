@@ -10,7 +10,7 @@ export function profileHero({ session, displayName, subtitle = "", tags = "", ac
   return `
   <section class="profile-card${compact ? " profile-card--compact" : ""}" data-profile-card>
     <div class="profile-banner${banner ? " has-image" : ""}"${banner ? ` style="background-image:url('${banner}')"` : ""}>
-      <label class="btn btn--sm btn--ghost profile-upload">Upload banner<input type="file" accept="image/png,image/jpeg,image/webp" data-upload="banner" hidden></label>
+      <input type="file" accept="image/png,image/jpeg,image/webp" data-upload="banner" data-dz="compact" data-dz-label="Upload banner" data-dz-max="2 MB">
       ${banner ? '<button class="btn btn--sm btn--ghost" type="button" data-clear="banner">Remove</button>' : ""}
     </div>
     <div class="profile-body">
@@ -23,7 +23,7 @@ export function profileHero({ session, displayName, subtitle = "", tags = "", ac
         ${subtitle ? `<p class="hint" style="margin-top:4px">${subtitle}</p>` : ""}
       </div>
       <div class="profile-actions">
-        <label class="btn btn--sm btn--ghost profile-upload">Upload avatar<input type="file" accept="image/png,image/jpeg,image/webp" data-upload="avatar" hidden></label>
+        <input type="file" accept="image/png,image/jpeg,image/webp" data-upload="avatar" data-dz="compact" data-dz-label="Upload avatar" data-dz-max="2 MB">
         ${avatar ? '<button class="btn btn--sm btn--ghost" type="button" data-clear="avatar">Remove</button>' : ""}
         ${actions}
       </div>

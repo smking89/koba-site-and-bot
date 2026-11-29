@@ -347,7 +347,7 @@ export function render(state, ctx) {
         <p class="hint">Move respawn groups, saved locations, builds and the Dial-a-Ride setup between servers.</p>
         <div class="row row--wrap" style="gap:8px">
           <button class="btn btn--sm" type="button" data-preset-export>Export preset</button>
-          <label class="btn btn--sm btn--ghost" style="cursor:pointer;margin:0">Import preset<input type="file" accept="application/json,.json" data-preset-import hidden></label>
+          <input type="file" accept="application/json,.json" data-preset-import data-dz="compact" data-dz-label="Import preset">
         </div>
         <p class="hint" data-preset-status role="status" aria-live="polite"></p>
       </section>`

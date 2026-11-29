@@ -169,12 +169,12 @@ export function mount(root, ctx) {
             <span class="pp-picture__label">Avatar</span>
             <div class="pp-picture__row">
               <div class="pp-upload-thumb pp-upload-thumb--avatar" data-page-avatar></div>
-              <div class="pp-picture__copy"><strong>Upload a new picture</strong><p class="hint">Square images work best. We crop automatically.</p><div class="row" style="gap:6px;margin-top:9px"><label class="btn btn--sm btn--ghost">Replace<input type="file" accept="image/png,image/jpeg,image/webp" data-page-upload="avatar" hidden></label><button class="btn btn--sm btn--ghost" type="button" data-page-clear="avatar">Remove</button></div></div>
+              <div class="pp-picture__copy"><input type="file" accept="image/png,image/jpeg,image/webp" data-page-upload="avatar" data-dz-label="Upload a new picture" data-dz-max="2 MB"><div class="row row--between" style="gap:6px;margin-top:8px"><p class="hint">Square images work best. We crop automatically.</p><button class="btn btn--xs btn--ghost" type="button" data-page-clear="avatar">Remove</button></div></div>
             </div>
             <span class="pp-picture__label">Banner</span>
             <div class="pp-picture__row pp-picture__row--banner">
               <div class="pp-upload-thumb pp-upload-thumb--banner" data-page-banner><span>${icon("image")} Wide image</span></div>
-              <div class="pp-picture__copy"><strong>Upload a new banner</strong><p class="hint">Wide images work best. We crop automatically.</p><div class="row" style="gap:6px;margin-top:9px"><label class="btn btn--sm btn--ghost">Replace<input type="file" accept="image/png,image/jpeg,image/webp" data-page-upload="banner" hidden></label><button class="btn btn--sm btn--ghost" type="button" data-page-clear="banner">Remove</button></div></div>
+              <div class="pp-picture__copy"><input type="file" accept="image/png,image/jpeg,image/webp" data-page-upload="banner" data-dz-label="Upload a new banner" data-dz-max="2 MB"><div class="row row--between" style="gap:6px;margin-top:8px"><p class="hint">Wide images work best. We crop automatically.</p><button class="btn btn--xs btn--ghost" type="button" data-page-clear="banner">Remove</button></div></div>
             </div>
           </div>
         </section>

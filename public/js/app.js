@@ -44,6 +44,7 @@ import * as homes from "./views/homes.js";
 import * as automation from "./views/automation.js";
 import * as start from "./views/start.js";
 import { mountHelpButton, offerTourOnce, startTour } from "./guide.js";
+import { initDropzones } from "./dropzone.js";
 
 const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog, live, health, stats, "death-messages": deathMessages, homes, automation, start };
 
@@ -521,6 +522,8 @@ async function refresh({ silent = false } = {}) {
 }
 
 async function boot() {
+  // Every file input on every page becomes a drag-and-drop upload box.
+  initDropzones(document.body);
   document.getElementById("server-chip").addEventListener("click", () => {
     location.hash = session?.role === "owner" ? (session.guildId ? "#/servers" : "#/owner") : "#/link";
   });

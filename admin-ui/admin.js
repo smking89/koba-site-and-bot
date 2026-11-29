@@ -1,6 +1,7 @@
 // KOBA staff dashboard. Everything is built with DOM nodes and textContent, never HTML strings, so nothing a customer typed
 // can run here. The server decides what each level may see; this file only hides what the server already refuses.
 
+import { initDropzones } from "./dropzone.js";
 const app = document.getElementById("app");
 let me = null;
 
@@ -509,7 +510,7 @@ function weeklyShopDialog(data) {
         ),
         h("div", { class: "row" },
           h("div", { class: "field" }, h("label", { for: `wk-id-${n}` }, "Skin ID (if known)"), h("input", { class: "input mono", id: `wk-id-${n}`, "data-f": "skinId", inputmode: "numeric", maxlength: 20 })),
-          h("div", { class: "field" }, h("label", { for: `wk-file-${n}` }, "Picture (optional)"), h("input", { class: "input", id: `wk-file-${n}`, "data-f": "file", type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" })),
+          h("div", { class: "field" }, h("label", { for: `wk-file-${n}` }, "Picture (optional)"), h("input", { class: "input", id: `wk-file-${n}`, "data-f": "file", type: "file", "data-dz": "compact", "data-dz-label": "Picture", accept: "image/png,image/jpeg,image/webp,image/gif" })),
         ),
         h("label", { class: "soft", for: `wk-new-${n}` }, h("input", { type: "checkbox", id: `wk-new-${n}`, "data-f": "isNew" }), " New release this week"),
       );
@@ -621,7 +622,7 @@ function skinDialog(skin, items) {
     const seen = h("input", { class: "input", id: "s-seen", type: "date", value: skin?.lastSeenAt ?? "" });
     const tags = h("input", { class: "input", id: "s-tags", maxlength: 200, value: (skin?.tags ?? []).join(", "), placeholder: "halloween, bundle" });
     const imageUrl = h("input", { class: "input", id: "s-img", value: skin?.ownImage ? skin.image : "", placeholder: "https://… or upload below" });
-    const upload = h("input", { class: "input", id: "s-file", type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" });
+    const upload = h("input", { class: "input", id: "s-file", type: "file", "data-dz-label": "Upload a picture", "data-dz-max": "2 MB", accept: "image/png,image/jpeg,image/webp,image/gif" });
     const hidden = h("input", { type: "checkbox", id: "s-hidden", checked: skin?.hidden ? true : null });
     const error = h("div", { class: "notice bad", role: "alert", hidden: true });
     const save = h("button", { class: "btn btn--primary", type: "submit" }, skin ? "Save skin" : "Add skin");
@@ -672,7 +673,7 @@ function skinDialog(skin, items) {
 function importDialog() {
   return new Promise((resolve) => {
     const text = h("textarea", { class: "input mono", id: "imp-text", rows: 10, placeholder: "name,item,skin_id,generation,release_date,last_seen_date,image,tags\nNeon Ak,rifle.ak,102428,new,2026-11-20,2026-11-26,https://…,neon" });
-    const file = h("input", { class: "input", id: "imp-file", type: "file", accept: ".csv,.json,text/csv,application/json" });
+    const file = h("input", { class: "input", id: "imp-file", type: "file", "data-dz-label": "Choose a CSV or JSON file", "data-dz-max": "8 MB", accept: ".csv,.json,text/csv,application/json" });
     const error = h("div", { class: "notice bad", role: "alert", hidden: true });
     file.addEventListener("change", async () => {
       const chosen = file.files?.[0];
@@ -726,7 +727,7 @@ async function viewSkins(query = "") {
   const status = h("div", {});
 
   const say = (text, kind) => notice(status, text, kind);
-  const pictures = h("input", { class: "input", id: "skin-pics", type: "file", multiple: true, accept: "image/png,image/jpeg,image/webp,image/gif" });
+  const pictures = h("input", { class: "input", id: "skin-pics", type: "file", multiple: true, "data-dz-label": "Add pictures, each named by its skin ID", "data-dz-max": "2 MB each", accept: "image/png,image/jpeg,image/webp,image/gif" });
   pictures.addEventListener("change", async () => {
     if (!pictures.files?.length) return;
     pictures.disabled = true;
@@ -843,4 +844,6 @@ async function start() {
 }
 
 window.addEventListener("hashchange", route);
+// Every file input becomes a drag-and-drop upload box (dropzone.js).
+initDropzones(document.body);
 start();
