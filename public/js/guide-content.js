@@ -152,16 +152,16 @@ export const GUIDES = {
 /** The dashboard tour. `target` is a CSS selector; `mobile` steps replace `desktop` ones on phones. */
 export const TOUR = {
   desktop: [
-    { target: "#nav", title: "Your menu", text: "Every tool is grouped here: Server, Stats, Player systems, Commerce, Discord and Account." },
-    { target: "#nav .nav-row", title: "On/off switches", text: "The switch beside a tool turns that KOBAbot system on or off for your Discord. Grey means off." },
+    { target: "#nav", title: "Your menu", text: "Six areas: Home, Server, Players, Systems, Store and Discord. Each one remembers the page you were on." },
+    { target: "#subtabs", title: "Pages in this area", text: "The pages of the area you are in. A small \"off\" tag means that system is switched off. Turn systems on or off in Server › Settings." },
     { target: "#page-title", title: "This page", text: "The page name and what it is for." },
     { target: "[data-help-btn]", title: "Help on every page", text: "Press ? on any page to see what it does and how to use it." },
     { target: "#refresh-btn", title: "Sync", text: "Refreshes everything from your server right now." },
-    { target: "#nav a[href='#/start']", title: "Get started", text: "The setup checklist. It ticks itself off as you go." },
+    { target: "#user-menu-btn", title: "Your account", text: "Settings, the audit log and Sign out are in this menu." },
   ],
   mobile: [
-    { target: "#tabbar", title: "Quick tabs", text: "Your most used pages. Tap More for every other tool." },
-    { target: "#tabbar [data-more]", title: "More", text: "Opens the full menu, with the on/off switch for each system." },
+    { target: "#tabbar", title: "Quick tabs", text: "Home, Server, Players and Store. Tap More for Systems, Discord and your account." },
+    { target: "#subtabs", title: "Pages in this area", text: "Swipe these tabs to move between the pages of the area you are in." },
     { target: "#page-title", title: "This page", text: "The page name and what it is for." },
     { target: "[data-help-btn]", title: "Help on every page", text: "Tap ? on any page to see what it does and how to use it." },
   ],

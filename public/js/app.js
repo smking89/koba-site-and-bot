@@ -48,29 +48,37 @@ import { mountHelpButton, offerTourOnce, startTour } from "./guide.js";
 const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: setupWizard, account, server, overview, players, leaderboards, bounties, teams, tickets, marketplace, orders, economy, kits, battlepass, achievements, store, protection, events, teleports, entities, shop, wipes, giveaways, "public-page": publicPage, discord, killfeed, settings, servers, audit: auditLog, live, health, stats, "death-messages": deathMessages, homes, automation, start };
 
 // The phone tab bar holds four pages plus "More", which opens the full menu: five icons, one menu button.
-// [view, label, switch] — the switch is a KOBAbot system switch shown beside the item (see bridge-dashboard.js).
-const OWNER_NAV = [
-  { group: "START", items: [["start", "Get started"]] },
-  { group: "SERVER", items: [["overview", "Overview"], ["players", "Players"], ["live", "Live console"], ["health", "Server health"], ["servers", "Server settings"], ["server", "Server tools"], ["entities", "Entity Tools"], ["wipes", "Wipes & Events"]] },
-  { group: "STATS", items: [["stats", "Player stats", "leaderboards"], ["killfeed", "Kill feed", "killfeed"], ["death-messages", "Death & events"]] },
-  { group: "PLAYER SYSTEMS", items: [["homes", "Home teleports", "homes"], ["automation", "Schedules & night"], ["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"]] },
-  { group: "COMMERCE", items: [["shop", "Shop & Kits", "shop"], ["orders", "Orders"], ["economy", "Economy"], ["store", "Ads"]] },
-  { group: "DISCORD", items: [["discord", "KOBAbot"], ["teams", "Roles"]] },
-  { group: "Account", items: [["audit", "Audit log"], ["owner", "Bot setup"], ["account", "Settings"]] },
+// Business accounts get six areas in the menu; each area's pages are tabs under the page title.
+// Tab: [view, label, tool] — the tool is a KOBAbot system switch (see bridge-dashboard.js); an "off" tag shows when it is off.
+const OWNER_AREAS = [
+  { id: "home", label: "Home", icon: "overview", tabs: [["start", "Get started"], ["overview", "Overview"]] },
+  { id: "server", label: "Server", icon: "server", tabs: [["live", "Live console"], ["health", "Health"], ["servers", "Settings"], ["server", "Tools"], ["entities", "Entity tools"], ["wipes", "Wipes & events"]] },
+  { id: "players", label: "Players", icon: "players", tabs: [["players", "Players"], ["stats", "Stats", "leaderboards"]] },
+  { id: "systems", label: "Systems", icon: "bolt", tabs: [["homes", "Home teleports", "homes"], ["automation", "Schedules & night"], ["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"], ["killfeed", "Kill feed", "killfeed"], ["death-messages", "Death messages"]] },
+  { id: "store", label: "Store", icon: "shop", tabs: [["shop", "Shop & kits", "shop"], ["orders", "Orders"], ["economy", "Economy"], ["store", "Ads"]] },
+  { id: "discord", label: "Discord", icon: "discord", tabs: [["discord", "KOBAbot"], ["teams", "Roles"], ["owner", "Bot setup"]] },
 ];
+// Account pages live in the profile menu, not the main menu.
+const OWNER_ACCOUNT = [["account", "Settings"], ["audit", "Audit log"]];
+const PLAYER_ACCOUNT = [["account", "Settings"]];
+const areaOf = (view) => OWNER_AREAS.find((area) => area.tabs.some(([key]) => key === view)) ?? null;
+// The last page opened in each area, so going back to an area returns to it.
+const lastTab = {};
+const areaHref = (area) => `#/${lastTab[area.id] && area.tabs.some(([key]) => key === lastTab[area.id]) ? lastTab[area.id] : area.tabs[0][0]}`;
 
 const PLAYER_NAV = [
-  { group: "You", items: [["player", "Overview"], ["link", "My Servers"], ["battlepass", "Battle Pass & Rewards"], ["orders", "Shop & Orders"], ["achievements", "Achievements"], ["account", "Settings"]] },
+  { group: "You", items: [["player", "Overview"], ["link", "My Servers"], ["battlepass", "Battle Pass & Rewards"], ["orders", "Shop & Orders"], ["achievements", "Achievements"]] },
 ];
 
 const PLAYER_VIEWS = new Set(["player", "link", "marketplace", "store", "orders", "battlepass", "achievements", "leaderboards", "bounties", "teams", "events", "kits", "tickets", "account", "entities"]);
 
 const TABS_BY_ROLE = {
+  // Business: four areas; "More" opens the menu with all six.
   owner: [
-    ["overview", "Overview", "overview"],
-    ["live", "Console", "terminal"],
-    ["players", "Players", "players"],
-    ["shop", "Shop", "shop"],
+    ["area:home", "Home", "overview"],
+    ["area:server", "Server", "server"],
+    ["area:players", "Players", "players"],
+    ["area:store", "Store", "shop"],
   ],
   player: [
     ["player", "Overview", "overview"],
@@ -113,6 +121,7 @@ const ctx = {
 function setTools(list) {
   tools = Object.fromEntries((list ?? []).map((tool) => [tool.id, { label: tool.label, enabled: Boolean(tool.enabled) }]));
   renderNav();
+  renderSubtabs();
 }
 
 async function loadTools() {
@@ -134,7 +143,7 @@ async function switchTool(id, enabled) {
   return res;
 }
 
-const homeFor = (role) => (role === "player" ? "player" : "owner");
+const homeFor = (role) => (role === "player" ? "player" : "start");
 
 function queuedOrders() {
   if (!state) return 0;
@@ -174,6 +183,7 @@ function route() {
   if (location.hash !== `#/${next}`) history.replaceState(null, "", `#/${next}`);
   setNav(false);
   render();
+  renderSubtabs();
   if (state) chrome();
   // The linked Discord can change on Bot setup; reload its switches when it does.
   if (session?.role === "owner" && session.guildId && session.guildId !== toolsGuild) loadTools();
@@ -204,6 +214,18 @@ function renderNav() {
     return;
   }
   const queued = queuedOrders();
+  if (session.role === "owner") {
+    const active = areaOf(current);
+    const badge = (area) =>
+      area.id === "players" && state ? `<span class="nav-badge">${state.derived.online}</span>`
+      : area.id === "store" && queued ? `<span class="nav-badge">${queued}</span>`
+      : area.id === "discord" && liveInfo.botOnline === false ? `<span class="nav-badge" style="color:#c60000">off</span>` : "";
+    const ownerHtml = `<div class="nav-areas">${OWNER_AREAS.map((area) => `<a class="nav-item${active?.id === area.id ? " is-active" : ""}" href="${areaHref(area)}"${active?.id === area.id ? ' aria-current="true"' : ""}>${icon(area.icon)}<span>${area.label}</span>${badge(area)}</a>`).join("")}</div>`;
+    if (nav.dataset.html === ownerHtml) return;
+    nav.dataset.html = ownerHtml;
+    nav.innerHTML = ownerHtml;
+    return;
+  }
   const navHtml = navItems()
     .map(
       ({ group, items }) => `
@@ -251,25 +273,60 @@ function renderTabbar() {
   tabbar.style.display = "";
   const queued = queuedOrders();
   const tabs = (TABS_BY_ROLE[session.role] ?? TABS_BY_ROLE.owner).slice(0, 4);
-  const inMore = !tabs.some(([key]) => key === current);
+  const activeArea = areaOf(current)?.id;
+  const isOn = (key) => (key.startsWith("area:") ? key.slice(5) === activeArea : key === current);
+  const hrefOf = (key) => (key.startsWith("area:") ? areaHref(OWNER_AREAS.find((area) => area.id === key.slice(5))) : `#/${key}`);
+  const inMore = !tabs.some(([key]) => isOn(key));
   const tabHtml =
     tabs
       .map(
-        ([key, label, ico]) => `<a class="tabbar__item${current === key ? " is-active" : ""}" href="#/${key}"${current === key ? ' aria-current="page"' : ""}>
+        ([key, label, ico]) => `<a class="tabbar__item${isOn(key) ? " is-active" : ""}" href="${hrefOf(key)}"${isOn(key) ? ' aria-current="page"' : ""}>
         <span class="tabbar__ico">${icon(ico)}</span>${label}
-        ${key === "orders" && queued ? `<span class="nav-badge">${queued}</span>` : ""}
+        ${(key === "orders" || key === "area:store") && queued ? `<span class="nav-badge">${queued}</span>` : ""}
       </a>`,
       )
       .join("") +
     `<button class="tabbar__item${inMore ? " is-active" : ""}" type="button" data-more aria-controls="sidebar" aria-expanded="${navOpen}" aria-label="More pages">
       <span class="tabbar__ico">${icon("menu")}</span>More
-      ${queued && !tabs.some(([key]) => key === "orders") ? `<span class="nav-badge">${queued}</span>` : ""}
+      ${queued && !tabs.some(([key]) => key === "orders" || key === "area:store") ? `<span class="nav-badge">${queued}</span>` : ""}
     </button>`;
   if (tabbar.dataset.html === tabHtml) return;
   tabbar.dataset.html = tabHtml;
   tabbar.innerHTML = tabHtml;
   tabbar.querySelector("[data-more]").addEventListener("click", () => setNav(true));
 }
+
+/** The current area's pages as tabs under the page title (Business accounts). */
+function renderSubtabs() {
+  const bar = document.getElementById("subtabs");
+  if (!bar) return;
+  const area = session?.role === "owner" && current !== "setup" ? areaOf(current) : null;
+  if (!area || area.tabs.length < 2) {
+    bar.hidden = true;
+    bar.innerHTML = "";
+    delete bar.dataset.html;
+    return;
+  }
+  lastTab[area.id] = current;
+  const html = area.tabs
+    .map(([key, label, toolId]) => {
+      const off = toolId && tools?.[toolId] && !tools[toolId].enabled;
+      return `<a class="subtab${key === current ? " is-active" : ""}" href="#/${key}"${key === current ? ' aria-current="page"' : ""}>${esc(label)}${off ? '<span class="subtab__off" title="Switched off in Server › Settings">off</span>' : ""}</a>`;
+    })
+    .join("");
+  bar.hidden = false;
+  if (bar.dataset.html !== html) {
+    bar.dataset.html = html;
+    bar.innerHTML = html;
+  }
+  bar.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+// Closes the profile menu on a click anywhere else; set by renderUser, listened for once.
+let closeUserMenu = () => {};
+document.addEventListener("click", (event) => {
+  if (!event.target.closest?.(".user")) closeUserMenu();
+});
 
 function renderUser() {
   const user = document.querySelector(".user");
@@ -287,11 +344,36 @@ function renderUser() {
       <strong>${esc(session.name)}</strong>
       <span>${roleLabel} · ${esc(kobaIdLabel(session.kobaId))}</span>
     </div>
-    <button class="icon-btn" type="button" id="sign-out" aria-label="Sign out" title="Sign out" style="width:32px;height:32px;margin-left:auto">${icon("external")}</button>`;
+    <button class="icon-btn user-menu-btn" type="button" id="user-menu-btn" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" title="Account">${icon("settings")}</button>
+    <div class="user-menu" id="user-menu" role="menu" hidden>
+      ${(session.role === "owner" ? OWNER_ACCOUNT : PLAYER_ACCOUNT).map(([key, label]) => `<a role="menuitem" href="#/${key}">${icon(key)}<span>${label}</span></a>`).join("")}
+      <button role="menuitem" type="button" data-sign-out>${icon("external")}<span>Sign out</span></button>
+    </div>`;
   if (user.dataset.html === userHtml) return;
   user.dataset.html = userHtml;
   user.innerHTML = userHtml;
-  user.querySelector("#sign-out").addEventListener("click", async () => {
+  const menu = user.querySelector("#user-menu");
+  const menuBtn = user.querySelector("#user-menu-btn");
+  const setMenu = (open) => {
+    menu.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    if (open) menu.querySelector("[role=menuitem]")?.focus();
+  };
+  menuBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setMenu(menu.hidden);
+  });
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) setMenu(false);
+  });
+  closeUserMenu = () => setMenu(false);
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setMenu(false);
+      menuBtn.focus();
+    }
+  });
+  menu.querySelector("[data-sign-out]").addEventListener("click", async () => {
     await logout();
     location.reload();
   });
@@ -356,6 +438,7 @@ function chrome() {
   renderUser();
   renderNav();
   renderTabbar();
+  renderSubtabs();
 }
 
 let providers = { discord: false, xbox: false };

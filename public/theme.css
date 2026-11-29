@@ -1272,3 +1272,43 @@ body select:not([multiple]) {
 .site-links { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 6px 2px; font-size: 12px; }
 .site-links a { color: #5b6270; text-decoration: none; padding: 4px 0; }
 .site-links a:hover { color: #101114; text-decoration: underline; }
+
+/* Business menu: six areas, with the area's pages as tabs under the page title */
+.nav-areas { display: grid; gap: 2px; padding-top: 6px; }
+.nav-areas .nav-item { padding-top: 11px; padding-bottom: 11px; font-size: 14px; font-weight: 600; }
+.subtabs {
+  display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none;
+  padding: 0 24px; background: #ffffff; border-bottom: 1px solid var(--line);
+  -webkit-overflow-scrolling: touch;
+}
+.subtabs::-webkit-scrollbar { display: none; }
+.subtabs[hidden] { display: none; }
+.subtab {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  padding: 12px 12px 11px; color: #5b6270; font-size: 13px; font-weight: 600; text-decoration: none; white-space: nowrap;
+  border-bottom: 2px solid transparent; transition: color 0.15s ease, border-color 0.2s ease;
+}
+.subtab:hover { color: #101114; }
+.subtab.is-active { color: #101114; border-bottom-color: var(--accent); }
+.subtab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 6px; }
+.subtab__off { font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #8a919c; background: #f1f3f6; border-radius: 999px; padding: 1px 6px; }
+@media (max-width: 900px) { .subtabs { padding: 0 10px; } .subtab { padding: 12px 10px 11px; } }
+
+/* Profile menu: Settings, Audit log, Sign out */
+.user { position: relative; }
+.user-menu-btn { width: 32px; height: 32px; margin-left: auto; }
+.user-menu {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 60;
+  display: grid; gap: 2px; padding: 6px; background: #ffffff; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 18px 40px -18px rgba(16, 24, 40, 0.35);
+  animation: user-menu-in 0.16s ease-out;
+}
+.user-menu[hidden] { display: none; }
+.user-menu a, .user-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+  background: none; color: #3f4652; font: inherit; font-size: 13px; font-weight: 600; text-align: left; text-decoration: none; cursor: pointer;
+}
+.user-menu a:hover, .user-menu button:hover, .user-menu a:focus-visible, .user-menu button:focus-visible { background: #f3f5f7; color: #101114; outline: none; }
+.user-menu svg { width: 16px; height: 16px; flex: 0 0 16px; }
+@keyframes user-menu-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .user-menu { animation: none; } .subtab { transition: none; } }
