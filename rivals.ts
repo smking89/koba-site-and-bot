@@ -6,6 +6,8 @@
  * (POST /api/profile), so it is the same picture everywhere on KOBA.
  */
 
+import { gameStats } from "./playfab.ts";
+
 export const RIVALS_PLATFORMS = ["playstation", "xbox", "steam"] as const;
 export const RIVALS_REGIONS = ["na", "eu", "oce", "asia-sa"] as const;
 export const RIVALS_GROUPS = ["Solo", "Duo", "Trio", "Quad", "Zerg"] as const;
@@ -119,8 +121,8 @@ export function rivalsMe(account: { id: string; name: string; email?: string; ko
       avatar: avatar ?? "",
       createdAt: account.createdAt,
     },
-    // Stats arrive from linked servers later; a new player starts at zero.
-    stats: { level: 1, exp: 0, kills: 0, deaths: 0, wipes: 0, raids: 0, hours: 0, score: 0 },
+    // Scores come from PlayFab (playfab.ts); a new player starts at zero.
+    stats: gameStats(account as any),
     options: { platforms: RIVALS_PLATFORMS, regions: RIVALS_REGIONS, groups: RIVALS_GROUPS, tags: RIVALS_TAGS },
   };
 }
@@ -178,7 +180,7 @@ export function publicCard(account: AccountLike, avatar: string | undefined, now
     platform: p.platform,
     online: p.showOnline && now - (account.rivalsSeenAt ?? 0) < ONLINE_MS,
     bio: p.bio,
-    hours: 0, kills: 0, deaths: 0, wipes: 0, raids: 0, exp: 0, score: 0, level: 1,
+    ...gameStats(account as any),
     country: p.country,
     groupSize: p.groupSize,
     region: REGION_LABEL[p.region] ?? p.region,

@@ -32,6 +32,7 @@ import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
 import { cleanUsername, findByUsername, publicPlayer } from "./usernames.ts";
 import { createSessionStore } from "./session-store.ts";
+import { playfabLogin, playfabReady, syncPlayfab } from "./playfab.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
@@ -818,6 +819,16 @@ function botCatalog() {
 }
 
 /** Starts a sign-in and returns its key. `req` tells a phone app (180-day sign-in) from a browser (7 days). */
+/** Links the account to PlayFab and refreshes its scores in the background; saves if anything changed. */
+const playfabBusy = new Set<string>();
+function refreshPlayfab(account: Account) {
+  if (!playfabReady() || playfabBusy.has(account.id)) return;
+  playfabBusy.add(account.id);
+  syncPlayfab(account as any)
+    .then((changed) => changed && save())
+    .finally(() => playfabBusy.delete(account.id));
+}
+
 function startSession(session: Session, req?: any) {
   return sessions.start(session, { app: req ? wantsAppToken(req) : false });
 }
@@ -4759,6 +4770,24 @@ async function handleRequest(req: any, res: any) {
     }
   }
 
+  // A PlayFab session for the signed-in player, for the phone apps' PlayFab features (multiplayer, leaderboards).
+  // The KOBA server signs in with the secret key, so the apps never hold it.
+  if (path === "/api/playfab/session" && req.method === "GET") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!playfabReady()) return json(res, 503, { ok: false, error: "Game stats aren't available right now." });
+    try {
+      const login = await playfabLogin(account.id);
+      if (account.playfabId !== login.PlayFabId) {
+        account.playfabId = login.PlayFabId;
+        save();
+      }
+      return json(res, 200, { ok: true, titleId: process.env.PLAYFAB_TITLE_ID, playfabId: login.PlayFabId, sessionTicket: login.SessionTicket, entityToken: login.EntityToken });
+    } catch {
+      return json(res, 502, { ok: false, error: "Game stats aren't available right now." });
+    }
+  }
+
   // The phone app collects a finished Discord/Xbox sign-in with its secret: the claim is found by the secret's hash.
   if (path === "/api/auth/app/claim" && req.method === "POST") {
     const body = await readBody(req);
@@ -4799,6 +4828,7 @@ async function handleRequest(req: any, res: any) {
       session.region = result.profile.region;
       save();
     }
+    refreshPlayfab(account);
     const me = rivalsMe(account, profileFor(session).avatar);
     return json(res, 200, { ...me, account: { ...me.account, username: account.username ?? "" } });
   }
@@ -4826,6 +4856,7 @@ async function handleRequest(req: any, res: any) {
   const publicPlayerPath = /^\/api\/players\/([^/]+)$/.exec(path);
   if (publicPlayerPath && req.method === "GET") {
     const owner = findByUsername(db.accounts as any[], decodeURIComponent(publicPlayerPath[1]));
+    if (owner) refreshPlayfab(owner);
     const player = owner ? publicPlayer(owner, db.profileImages?.[`account:${owner.id}`]?.avatar, Date.now()) : null;
     if (!player) return json(res, 404, { ok: false, error: "No player has that username." });
     return json(res, 200, { ok: true, player });
@@ -6362,6 +6393,14 @@ function purgeDeletedAccounts() {
   save();
   pruneUploads(0);
 }
+// PlayFab: every player with a card gets fresh scores every 10 minutes (one at a time, so PlayFab isn't flooded).
+setInterval(async () => {
+  if (!playfabReady()) return;
+  let changed = false;
+  for (const account of db.accounts) if (account.rivals && !account.status) changed = (await syncPlayfab(account)) || changed;
+  if (changed) save();
+}, 10 * 60_000).unref?.();
+
 // Saved sign-ins: load them, write changes every 30 seconds, and once more when the server stops.
 console.log(`Restored ${sessions.load()} saved sign-in(s).`);
 purgeDeletedAccounts();
