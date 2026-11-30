@@ -24,7 +24,8 @@ export function Root() {
     if (auth.ok) setProviders(auth.providers);
     if (!auth.ok || !auth.session) {
       setMe(null);
-      return setView("welcome");
+      const params = new URLSearchParams(window.location.search);
+      return setView(params.get("register") === "1" ? "register" : params.get("login") === "1" || window.location.hash === "#settings" ? "login" : "welcome");
     }
     const mine = await api<Me>("/api/rivals/me");
     if (!mine.ok) return setView("welcome");

@@ -61,7 +61,8 @@ export function pageMarkup(data = {}, { preview = false } = {}) {
   const server = data.server ?? {};
   const live = data.live ?? {};
   const marketplace = data.marketplace ?? {};
-  const show = page.show ?? {};
+  // The server store and marketplace are gone; older pages that had them switched on just hide them.
+  const show = { ...(page.show ?? {}), shop: false, marketplace: false };
   const socials = SOCIALS.map((social) => socialLink(social.key, page.socials?.[social.key], preview)).join("");
   const banner = page.banner
     ? ` style="background-image:url('${esc(page.banner)}')"`

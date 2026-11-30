@@ -508,7 +508,7 @@ try {
   expect(portal.status === 200 && portal.data.url === "https://billing.stripe.test/session", `billing portal failed: ${JSON.stringify(portal.data)}`);
   const portalRequest = stripeRequests.find((request) => request.path === "/v1/billing_portal/sessions");
   expect(portalRequest?.form.customer === "cus_test_koba", "billing portal did not use the Stripe customer");
-  expect(String(portalRequest?.form.return_url || "").startsWith(`${appBase}/app/`), "billing portal return URL was not the dashboard");
+  expect(String(portalRequest?.form.return_url || "").startsWith(`${appBase}/business/app/`), "billing portal return URL was not the dashboard");
 
   const cancelledEvent = {
     id: "evt_cancelled",

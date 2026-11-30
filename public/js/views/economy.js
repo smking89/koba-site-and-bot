@@ -18,7 +18,7 @@ const GROUPS = [
 
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">The economy is set by the server owner.</p></section>`;
-  if (!ctx.session.guildId) return `<section class="card"><div class="empty">Connect your Discord in <a href="#/owner">Bot setup</a> to set your economy.</div></section>`;
+  if (!ctx.session.guildId) return `<section class="card"><div class="empty">Connect your Discord server in <a href="#/owner">Plan &amp; billing</a> to set your economy.</div></section>`;
   return `<div class="econ" data-econ>
     <div class="grid cols-4" data-stats>
       ${["Players with coins", "In wallets", "In banks", "In circulation"].map((label) => `<div class="stat"><div class="stat__label">${label}</div><div class="stat__value">…</div></div>`).join("")}

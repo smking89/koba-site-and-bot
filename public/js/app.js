@@ -420,10 +420,10 @@ function chrome() {
     const main = servers.find((server) => server.connected) ?? servers[0] ?? null;
     const players = servers.reduce((total, server) => total + (server.connected && Number.isFinite(server.players) ? server.players : 0), 0);
     const slots = servers.reduce((total, server) => total + (server.connected && Number.isFinite(server.maxPlayers) ? server.maxPlayers : 0), 0);
-    const title = main ? main.label : session.guildId ? (liveInfo.servers ? "No game server yet" : "Loading servers…") : "Connect your Discord";
+    const title = main ? main.label : session.guildId ? (liveInfo.servers ? "No game server yet" : "Loading servers…") : "No server connected";
     const sub = main
       ? `${main.host}:${main.port}${servers.length > 1 ? ` · +${servers.length - 1} more` : ""}`
-      : session.guildId ? "Add one in Server settings" : "Open Bot setup";
+      : session.guildId ? "Add one in Server settings" : "Open Plan & billing";
     const dot = main?.connected ? "var(--green)" : "var(--dim)";
     chip.innerHTML = `<span class="server-chip__dot" style="background:${dot}"></span>
       <span class="server-chip__text"><strong>${esc(title)}</strong><span>${esc(sub)}</span></span>

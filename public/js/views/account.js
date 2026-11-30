@@ -38,7 +38,7 @@ export function render(state, ctx) {
     <div>
       <span class="tag ${isBusiness ? "tag--red" : "tag--green"}">${isBusiness ? "Business account" : "Player account"}</span>
       <h2>${esc(session?.name ?? "KOBA account")}</h2>
-      <p class="hint">${isBusiness ? "Run console servers, storefronts, kits and KOBAbot from one screen." : "Track rewards, stats, battle pass and orders across every server you play on."}</p>
+      <p class="hint">${isBusiness ? "List your servers on KOBA Rivals and manage your plan." : "Track rewards, stats, battle pass and orders across every server you play on."}</p>
     </div>
     <div class="koba-id-box">
       <strong class="mono" data-kobaid>${esc(kobaIdLabel(session?.kobaId))}</strong>
@@ -82,7 +82,7 @@ export function render(state, ctx) {
       <div class="divider" style="margin:14px 0"></div>
       ${
         isBusiness
-          ? `<a class="btn btn--sm btn--ghost" href="#/owner">Open Business dashboard ${icon("arrow")}</a>`
+          ? `<a class="btn btn--sm btn--ghost" href="#/owner">Plan &amp; billing ${icon("arrow")}</a>`
           : `<button class="btn btn--sm btn--ghost" type="button" data-open-business>Open a Business account ${icon("arrow")}</button>
              <p class="hint" style="margin-top:8px">Creates the owner side of your KOBA account and a new KOBA-BIZ ID.</p>`
       }

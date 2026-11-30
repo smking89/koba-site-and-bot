@@ -147,6 +147,16 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
     window.setTimeout(() => setToast((current) => (current === text ? "" : current)), 2600);
   }, []);
 
+  // Links from KOBAbot and emails: koba.games/#settings and #profile open those screens.
+  useEffect(() => {
+    if (!live) return;
+    const hash = window.location.hash;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time deep link on arrival
+    if (hash === "#settings" || hash === "#profile") setTab("profile");
+    if (hash === "#settings") setScreen("settings");
+    if (hash) history.replaceState(null, "", window.location.pathname);
+  }, [live]);
+
   // Remember the platform and mode between visits.
   useEffect(() => {
     const savedFamily = storage.get("rivals.family");

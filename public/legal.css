@@ -15,7 +15,7 @@
 .hs-footer__legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
 
 .info-page {
-  background: #ffffff;
+  background: #111113;
   color: var(--text);
 }
 
@@ -23,8 +23,8 @@
   padding: calc(var(--header-h) + 78px) 0 54px;
   border-bottom: 1px solid var(--line-soft);
   background:
-    radial-gradient(circle at 82% 28%, rgba(16, 24, 40, 0.045), transparent 34%),
-    linear-gradient(180deg, #ffffff, #fafbfc);
+    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.063), transparent 34%),
+    linear-gradient(180deg, #111113, #18181b);
 }
 
 .info-hero__inner {
@@ -39,15 +39,15 @@
   margin: 16px 0 18px;
   font-family: var(--hs-serif);
   font-size: clamp(42px, 5.6vw, 68px);
-  font-weight: 400;
+  font-weight: 800;
   line-height: 0.99;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.03em;
 }
 
 .info-hero__lead {
   max-width: 650px;
   margin: 0;
-  color: #4b5563;
+  color: #d4d4d8;
   font-size: 16px;
   line-height: 1.7;
 }
@@ -57,13 +57,13 @@
   padding: 24px;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: #ffffff;
-  box-shadow: 0 24px 50px -42px rgba(16, 24, 40, 0.35);
+  background: #111113;
+  box-shadow: 0 24px 50px -42px rgba(0, 0, 0, 0.77);
 }
 
 .info-hero__meta span {
   display: block;
-  color: #8a919c;
+  color: #a1a1aa;
   font-family: var(--mono);
   font-size: 9px;
   font-weight: 700;
@@ -79,7 +79,7 @@
 
 .info-hero__meta p {
   margin: 8px 0 0;
-  color: #6b7280;
+  color: #d4d4d8;
   font-size: 11.5px;
   line-height: 1.55;
 }
@@ -100,7 +100,7 @@
 .info-toc > span {
   display: block;
   margin-bottom: 12px;
-  color: #8a919c;
+  color: #a1a1aa;
   font-family: var(--mono);
   font-size: 9px;
   font-weight: 750;
@@ -112,7 +112,7 @@
   display: block;
   padding: 7px 0;
   border-top: 1px solid var(--line-soft);
-  color: #5b6470;
+  color: #d4d4d8;
   font-size: 12px;
   line-height: 1.4;
 }
@@ -146,7 +146,7 @@
 
 .info-body p,
 .info-body li {
-  color: #3f4652;
+  color: #d4d4d8;
   font-size: 14px;
   line-height: 1.75;
 }
@@ -172,7 +172,7 @@
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: 0 12px 12px 0;
-  background: #f8f9fb;
+  background: #18181b;
 }
 
 .info-callout strong { display: block; margin-bottom: 4px; font-size: 13px; }
@@ -182,7 +182,7 @@
   margin-top: 26px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
-  color: #7a828e;
+  color: #a1a1aa;
   font-size: 11.5px;
 }
 

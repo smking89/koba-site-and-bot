@@ -1073,6 +1073,7 @@ const PUBLIC_PAGE_SOCIAL_BASE: Record<string, string> = {
   discord: "https://discord.gg/",
   website: "",
 };
+const REMOVED_PAGES = new Set(["/kit-builder", "/skins", "/parser-generator", "/rce-rgb-text", "/rce-random-seed-generator", "/rce-terrain-editor", "/colour-picker", "/kit-management", "/server-reference", "/store", "/marketplace", "/tools"]);
 const RESERVED_PAGE_SLUGS = new Set([
   "api",
   "app",
@@ -1145,7 +1146,7 @@ function defaultPublicPage(account: Account, session: Session): PublicPageConten
     avatar: profile.avatar ?? "",
     banner: profile.banner ?? "",
     socials: {},
-    show: { shop: true, marketplace: true, clans: true },
+    show: { shop: false, marketplace: false, clans: true },
   };
 }
 
@@ -3817,18 +3818,18 @@ const HTML_ALIASES: Record<string, string> = {
   "/landing.html": "/business",
   "/business.html": "/business",
   "/index.html": "/business/app",
-  "/kit-builder.html": "/kit-builder",
+  "/kit-builder.html": "/",
   "/coc.html": "/coc",
   "/terms.html": "/terms",
   "/privacy.html": "/privacy",
-  "/skins.html": "/skins",
-  "/parser-generator.html": "/parser-generator",
-  "/rce-rgb-text.html": "/rce-rgb-text",
-  "/rce-random-seed-generator.html": "/rce-random-seed-generator",
-  "/rce-terrain-editor.html": "/rce-terrain-editor",
-  "/colour-picker.html": "/colour-picker",
-  "/kit-management.html": "/kit-management",
-  "/server-reference.html": "/server-reference",
+  "/skins.html": "/",
+  "/parser-generator.html": "/",
+  "/rce-rgb-text.html": "/",
+  "/rce-random-seed-generator.html": "/",
+  "/rce-terrain-editor.html": "/",
+  "/colour-picker.html": "/",
+  "/kit-management.html": "/",
+  "/server-reference.html": "/",
 };
 
 /** Serve the public-page shell with metadata and server-rendered content. */
@@ -4601,14 +4602,14 @@ async function handleRequest(req: any, res: any) {
     const active = linkMode ? sessionOf(req) : null;
     const account = active ? accountForSession(active) : undefined;
     if (linkMode && !account) {
-      res.writeHead(302, { Location: "/app/?auth_error=Sign%20in%20before%20linking%20an%20account.#/link" });
+      res.writeHead(302, { Location: "/business/app/?auth_error=Sign%20in%20before%20linking%20an%20account.#/link" });
       return res.end();
     }
     if (!providerReady(provider)) {
       const names = provider === "discord" ? "DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET" : "XBOX_CLIENT_ID and XBOX_CLIENT_SECRET";
       const error = `${provider === "discord" ? "Discord" : "Xbox"} sign-in is not configured. Set ${names}, add ${oauthRedirect(provider, req)} as a redirect URI, then restart the dashboard.`;
       if (linkMode) {
-        res.writeHead(302, { Location: `/app/?link_error=${encodeURIComponent(error)}#/link` });
+        res.writeHead(302, { Location: `/business/app/?link_error=${encodeURIComponent(error)}#/link` });
         return res.end();
       }
       return json(res, 503, { ok: false, error });
@@ -4635,7 +4636,7 @@ async function handleRequest(req: any, res: any) {
     const pending = oauthStates.get(state);
     const fail = (message: string) => {
       const linkMode = Boolean(pending?.mode === "link" || sessionOf(req));
-      const location = linkMode ? `/app/?link_error=${encodeURIComponent(message)}#/link` : `/app/?auth_error=${encodeURIComponent(message)}`;
+      const location = linkMode ? `/business/app/?link_error=${encodeURIComponent(message)}#/link` : `/business/app/?auth_error=${encodeURIComponent(message)}`;
       res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: location });
       return res.end();
     };
@@ -4673,7 +4674,7 @@ async function handleRequest(req: any, res: any) {
         if (!active || !account || account.id !== pending.accountId) throw new Error("Your KOBA session changed. Sign in again and retry the link.");
         linkOAuthAccount(account, provider, profile);
         Object.assign(active, sessionFor(account));
-        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: `/app/?linked=${provider}#/link` });
+        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: `/business/app/?linked=${provider}#/link` });
         return res.end();
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
@@ -5098,8 +5099,8 @@ async function handleRequest(req: any, res: any) {
               customer,
               client_reference_id: account.id,
               line_items: [{ price, quantity: 1 }],
-              success_url: `${origin}/app/?checkout=success#/owner`,
-              cancel_url: `${origin}/app/?checkout=cancelled#/owner`,
+              success_url: `${origin}/business/app/?checkout=success#/owner`,
+              cancel_url: `${origin}/business/app/?checkout=cancelled#/owner`,
               allow_promotion_codes: true,
               billing_address_collection: "auto",
               metadata: { accountId: account.id, tier, interval, ...(session.guildId ? { guildId: session.guildId } : {}) },
@@ -5176,8 +5177,8 @@ async function handleRequest(req: any, res: any) {
           customer,
           client_reference_id: account.id,
           line_items: [{ price, quantity: 1 }],
-          success_url: `${origin}/app/?checkout=success#/owner`,
-          cancel_url: `${origin}/app/?checkout=cancelled#/owner`,
+          success_url: `${origin}/business/app/?checkout=success#/owner`,
+          cancel_url: `${origin}/business/app/?checkout=cancelled#/owner`,
           expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
           billing_address_collection: "auto",
           metadata: { accountId: account.id, tier, lifetime: "1" },
@@ -5559,7 +5560,7 @@ async function handleRequest(req: any, res: any) {
       const portal = await stripeRequest<any>("billing_portal/sessions", {
         body: {
           customer: account.stripeCustomerId,
-          return_url: `${origin}/app/#/owner`,
+          return_url: `${origin}/business/app/#/owner`,
         },
       });
       if (!portal?.url) throw new Error("Stripe did not return a billing portal URL.");
@@ -5815,20 +5816,20 @@ async function handleRequest(req: any, res: any) {
   }
 
   if (path === "/me" || path === "/me/") {
-    res.writeHead(302, { Location: "/app/#/player" });
+    res.writeHead(302, { Location: "/#profile" });
     return res.end();
   }
   if (path === "/store" || path === "/store/") {
-    res.writeHead(302, { Location: "/app/#/store" });
+    res.writeHead(302, { Location: "/" });
     return res.end();
   }
   if (path === "/servers" || path === "/servers/") {
-    res.writeHead(302, { Location: "/app/#/server" });
+    res.writeHead(302, { Location: "/business/app/#/servers" });
     return res.end();
   }
 
   if (path === "/me/settings" && req.method === "GET") {
-    res.writeHead(302, { Location: "/app/#/link" });
+    res.writeHead(302, { Location: "/#settings" });
     return res.end();
   }
 
@@ -6100,12 +6101,15 @@ async function handleRequest(req: any, res: any) {
   if (path === "/business/app" || path === "/business/app/") {
     return serveFile(res, join(PUBLIC, "index.html"), "no-store", req.method === "HEAD");
   }
+  // KOBA is the KOBA Rivals app now: the old tools, skin store, kit builder and marketplace are gone, and their
+  // addresses send people to the app instead of a dead page.
+  if (REMOVED_PAGES.has(path.replace(/\/+$/, "").replace(/\.(html|js)$/, ""))) {
+    res.writeHead(301, { Location: "/" });
+    return res.end();
+  }
   if (path === "/app" || path === "/app/" || path === "/landing" || path === "/landing/") {
     res.writeHead(301, { Location: (path.startsWith("/app") ? "/business/app/" : "/business") + (url.search || "") });
     return res.end();
-  }
-  if (path === "/kit-builder" || path === "/kit-builder/") {
-    return serveFile(res, join(PUBLIC, "kit-builder.html"), "no-store", req.method === "HEAD");
   }
   if (path === "/coc" || path === "/coc/") {
     return serveFile(res, join(PUBLIC, "coc.html"), "no-store", req.method === "HEAD");
@@ -6115,30 +6119,6 @@ async function handleRequest(req: any, res: any) {
   }
   if (path === "/privacy" || path === "/privacy/") {
     return serveFile(res, join(PUBLIC, "privacy.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/skins" || path === "/skins/") {
-    return serveFile(res, join(PUBLIC, "skins.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/parser-generator" || path === "/parser-generator/") {
-    return serveFile(res, join(PUBLIC, "parser-generator.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/rce-rgb-text" || path === "/rce-rgb-text/") {
-    return serveFile(res, join(PUBLIC, "rce-rgb-text.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/rce-random-seed-generator" || path === "/rce-random-seed-generator/") {
-    return serveFile(res, join(PUBLIC, "rce-random-seed-generator.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/rce-terrain-editor" || path === "/rce-terrain-editor/") {
-    return serveFile(res, join(PUBLIC, "rce-terrain-editor.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/colour-picker" || path === "/colour-picker/") {
-    return serveFile(res, join(PUBLIC, "colour-picker.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/kit-management" || path === "/kit-management/") {
-    return serveFile(res, join(PUBLIC, "kit-management.html"), "no-store", req.method === "HEAD");
-  }
-  if (path === "/server-reference" || path === "/server-reference/") {
-    return serveFile(res, join(PUBLIC, "server-reference.html"), "no-store", req.method === "HEAD");
   }
   const publicPageRoute = /^\/s\/([a-z0-9-]{2,32})\/?$/.exec(path);
   if (publicPageRoute && (req.method === "GET" || req.method === "HEAD")) {

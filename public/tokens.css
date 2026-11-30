@@ -1,24 +1,24 @@
 /* KOBA shared design tokens — imported by the landing page, dashboard and kit builder. */
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
 
   /* surfaces */
-  --bg: #ffffff;
-  --bg-2: #f7f8fa;
-  --panel: #ffffff;
-  --panel-2: #f8f9fb;
-  --panel-3: #f1f3f6;
-  --line: #e4e7ec;
-  --line-soft: #eef0f3;
-  --line-strong: #d0d5dd;
+  --bg: #09090b;
+  --bg-2: #0f0f11;
+  --panel: #111113;
+  --panel-2: #18181b;
+  --panel-3: #232327;
+  --line: #26262a;
+  --line-soft: #1f1f23;
+  --line-strong: #3a3a40;
 
   /* type */
-  --text: #101114;
-  --muted: #3f4652;
-  --dim: #6b7280;
+  --text: #f4f4f5;
+  --muted: #d4d4d8;
+  --dim: #8e8e93;
 
-  /* brand — KOBA red with a white-on-black base */
+  /* brand: KOBA red on the KOBA Rivals dark palette */
   --brand-lime: #ff2a1a;
   --brand-green: #f80801;
   --brand-mint: #c60000;
@@ -29,20 +29,20 @@
   --accent-2: #ff3b2f;
   --accent-deep: #c60000;
   --accent-grad: linear-gradient(135deg, #ff2a1a 0%, #f80801 48%, #d50700 100%);
-  --accent-grad-soft: linear-gradient(135deg, #f8f9fb, #ffffff);
-  --accent-border-grad: linear-gradient(135deg, #101114, #6b7280);
-  --accent-text: #d50700;
-  --accent-text-soft: #b00000;
-  --amber: #b45309;
-  --green: #0b8a4b;
-  --red: #d50700;
-  --blue: #2563eb;
-  --violet: #7c3aed;
+  --accent-grad-soft: linear-gradient(135deg, #18181b, #111113);
+  --accent-border-grad: linear-gradient(135deg, #3a3a40, #26262a);
+  --accent-text: #ff4b42;
+  --accent-text-soft: #ff6b63;
+  --amber: #fbbf24;
+  --green: #2fd16b;
+  --red: #ff4b42;
+  --blue: #60a5fa;
+  --violet: #a78bfa;
 
   /* shape and type */
   --radius: 16px;
   --radius-sm: 10px;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-  --shadow: 0 24px 60px -28px rgba(16, 24, 40, 0.18);
+  --shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.7);
 }

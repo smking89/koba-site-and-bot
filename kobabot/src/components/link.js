@@ -35,10 +35,10 @@ export function openLinkPanel(notice = null, profile = null) {
           quick
             ? `Your KOBA profile${profile.displayName ? ` (**${profile.displayName}**)` : ''} has a verified Xbox account. Press it below to link instantly. No in-game step needed.`
             : [
-                '**Fastest:** sign in with Discord, link Xbox under **Link console** (quick chat, then the DM), and run `/link` again. It is one click after that.',
+                '**Fastest (Xbox):** sign in on the KOBA site with your Xbox account, then run `/link` again. It is one click after that.',
                 '',
                 '**Or verify in game:**',
-                '**1.** Copy your **KOBAid** from your profile settings on the site.',
+                '**1.** Copy your **KOBAid** from **Profile → Settings** on the KOBA site.',
                 '**2.** Choose your console below, join the server and send the quick chat the bot gives you.',
                 '**3.** KOBAbot DMs you. Reply with your KOBAid to finish.',
               ].join('\n'),
@@ -60,7 +60,7 @@ export function openLinkPanel(notice = null, profile = null) {
       row(
         button({ id: customId('link', 'xbox'), label: quick ? 'Other Xbox account' : 'Xbox', style: quick ? ButtonStyle.Secondary : ButtonStyle.Success }),
         button({ id: customId('link', 'psn'), label: 'PlayStation', style: quick ? ButtonStyle.Secondary : ButtonStyle.Primary }),
-        linkButton({ label: quick ? 'My KOBA profile' : 'Sign in on KOBA', url: `${env.site.url.replace(/\/+$/, '')}/app/#/link` }),
+        linkButton({ label: quick ? 'My KOBA profile' : 'Sign in on KOBA', url: `${env.site.url.replace(/\/+$/, '')}/#settings` }),
       ),
     ],
   };

@@ -148,7 +148,7 @@ export const kobaIdPrompt = (attempt) =>
         ? `We saw **${attempt.gamertag}** use the quick chat in game.`
         : `Let's link **${attempt.gamertag}** to your KOBA profile.`,
       '',
-      `Open **${env.site.url.replace(/^https?:\/\//, '').replace(/\/+$/, '')}/app/#/link**, sign in, and copy the **KOBAid** shown on your dashboard.`,
+      `Open **${env.site.url.replace(/^https?:\/\//, '').replace(/\/+$/, '')}**, sign in, and copy the **KOBAid** from **Profile → Settings**.`,
       'Reply to this message with just your KOBAid: nine characters starting with **P**, like `P7K3QX9MA`.',
       '',
       `No account yet? Create one at ${env.site.url}/?register=1 — your KOBAid is generated automatically and stays tied to it.`,

@@ -14,7 +14,7 @@ const enc = encodeURIComponent;
 function notLinked() {
   return `<section class="card">
     <div class="card-head"><div><h3>Connect your Discord first</h3><p>Server settings are saved in KOBAbot for one Discord server.</p></div></div>
-    <p class="hint">Open <a href="#/owner">Bot setup</a>, add KOBAbot to your Discord and link it here. Then come back to connect your game servers.</p>
+    <p class="hint">Connect your Discord server in <a href="#/owner">Plan &amp; billing</a>, then come back to add your game servers.</p>
   </section>`;
 }
 
@@ -147,7 +147,7 @@ export function mount(root, ctx) {
     els.count.textContent = data.limit === null ? `${used} server${used === 1 ? "" : "s"}` : `${used} of ${data.limit} used`;
     els.list.innerHTML = used ? data.servers.map(serverCard).join("") : `<div class="empty">No game servers yet. Add your first one below.</div>`;
     els.add.innerHTML = full
-      ? `<div class="note"><span>${icon("lock")}</span><div><strong>Your plan's server slots are full</strong><p class="hint" style="margin-top:4px">Remove a server, or add a server slot in <a href="#/owner">Bot setup</a>.</p></div></div>`
+      ? `<div class="note"><span>${icon("lock")}</span><div><strong>Your plan's server slots are full</strong><p class="hint" style="margin-top:4px">Remove a server, or add a server slot in <a href="#/owner">Plan &amp; billing</a>.</p></div></div>`
       : `<details class="srv-add__box"${used ? "" : " open"}><summary>${icon("plus")} Add a game server</summary>${serverForm({ submitLabel: "Test and save" })}</details>`;
   };
 

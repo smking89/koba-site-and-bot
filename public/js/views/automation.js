@@ -14,7 +14,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">Schedules are set up from the Business dashboard.</p></section>`;
-  if (!ctx.session?.guildId) return `<section class="card"><p class="hint">Link KOBAbot in <a href="#/owner">Bot setup</a> first.</p></section>`;
+  if (!ctx.session?.guildId) return `<section class="card"><p class="hint">Connect your Discord server in <a href="#/owner">Plan &amp; billing</a> first.</p></section>`;
   return `<div class="auto" data-auto>
     <div data-auto-status></div>
     <section class="card">

@@ -58,7 +58,7 @@ export function render(state, ctx) {
   return `
   ${hero}
   <section class="card card--accent" data-bot-status>
-    <div class="row" style="gap:10px"><span class="sk" style="width:16px;height:16px;border-radius:50%"></span><span class="hint">Checking the KOBAbot bridge…</span></div>
+    <div class="row" style="gap:10px"><span class="sk" style="width:16px;height:16px;border-radius:50%"></span><span class="hint">Checking your Discord connection…</span></div>
   </section>
   <section class="card" data-plan-card>
     <div class="card-head">
@@ -149,38 +149,22 @@ export function mount(root, ctx) {
       <div class="field" style="justify-content:flex-end"><label>&nbsp;</label><button class="btn btn--sm btn--primary" type="submit">Connect server</button></div>
     </form>`;
 
+  // Owners see their Discord connection only; bridge internals (address, secret, bot version) stay on the staff site.
   const statusCard = (status) => `
     <div class="row row--between row--wrap" style="gap:10px">
       <div class="row row--wrap" style="gap:8px">
         ${icon("discord")}
-        <h3 style="margin:0;font-size:14px">KOBAbot bridge</h3>
-        <span class="tag ${status.online ? "tag--green" : "tag--red"}">${status.online ? "CONNECTED" : "OFFLINE"}</span>
-        <span class="hint">${esc(status.bridgeUrl ?? "")}</span>
+        <h3 style="margin:0;font-size:14px">Discord server</h3>
+        ${status.guild ? `<span class="tag tag--green">Connected</span>` : `<span class="tag">Not connected</span>`}
       </div>
-      <div class="row row--wrap">
-        <span class="tag tag--mono">secret ${status.secretConfigured ? "set" : "missing"}</span>
-        <button class="btn btn--sm btn--ghost" data-refresh type="button">Refresh</button>
-      </div>
+      <button class="btn btn--sm btn--ghost" data-refresh type="button">Refresh</button>
     </div>
-    <div class="row row--wrap" style="margin-top:10px;gap:6px">
-      ${status.guild ? `<span class="tag">${esc(status.guild.name)}</span><span class="tag">${fmt(status.guild.members)} members</span><span class="tag">plan ${esc(status.guild.plan ?? "basic")}</span>` : ""}
-      ${Number(status.pendingDeletes) ? `<span class="tag tag--amber">${fmt(status.pendingDeletes)} delete${Number(status.pendingDeletes) === 1 ? "" : "s"} pending</span>` : ""}
-      <span class="tag">bot v${esc(status.catalog?.version || "?")}</span>
-      <span class="tag">${fmt(status.catalog?.commands)} command files</span>
-      <span class="tag">${fmt(status.catalog?.panels)} panels</span>
-      ${status.health ? `<span class="tag ${status.health.discordReady ? "tag--green" : "tag--red"}">discord ${status.health.discordReady ? "ready" : "not ready"}</span><span class="tag">${fmt(status.health.guilds)} guilds</span><span class="tag">up ${fmt(Math.round((status.health.uptimeSec ?? 0) / 60))} min</span>${Number.isFinite(status.health.ping) ? `<span class="tag">ping ${status.health.ping}ms</span>` : ""}` : ""}
-    </div>
-    ${status.healthError ? `<div class="note note--warn" style="margin-top:12px"><span>${icon("bolt")}</span><div><strong>Health check failed</strong><p class="hint" style="margin-top:4px">${esc(status.healthError)}</p></div></div>` : ""}
-    ${
-      status.error
-        ? `<div class="note note--warn" style="margin-top:12px"><span>${icon("bolt")}</span><div><strong>Bridge not available</strong><p class="hint" style="margin-top:4px">${esc(status.error)}</p>
-            <p class="hint" style="margin-top:6px">Start KOBAbot with <span class="mono">BRIDGE_SECRET</span> set (24+ chars), then set the same value on this dashboard and restart it.</p></div></div>`
-        : ""
-    }
+    ${status.guild ? `<div class="row row--wrap" style="margin-top:10px;gap:6px"><span class="tag">${esc(status.guild.name)}</span><span class="tag">${fmt(status.guild.members)} members</span><span class="tag">plan ${esc(status.guild.plan ?? "basic")}</span></div>` : ""}
+    ${status.error ? `<div class="note note--warn" style="margin-top:12px"><span>${icon("bolt")}</span><div><strong>Plans are unavailable right now</strong><p class="hint" style="margin-top:4px">Try again in a minute. If it keeps happening, email <a href="mailto:support@koba.games">support@koba.games</a>.</p></div></div>` : ""}
     ${!guild ? guildForm : ""}`;
 
   const loadStatus = async () => {
-    statusEl.innerHTML = `<div class="row" style="gap:10px"><span class="hint">Checking the KOBAbot bridge…</span></div>`;
+    statusEl.innerHTML = `<div class="row" style="gap:10px"><span class="hint">Checking your Discord connection…</span></div>`;
     const status = await botStatus(guild);
     statusEl.innerHTML = statusCard(status);
     statusEl.querySelector("[data-refresh]")?.addEventListener("click", () => loadStatus());

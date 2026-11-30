@@ -12,12 +12,12 @@ const PREF_KEY = 'links_embed_message';
 export function buildLinksMessage() {
   const site = env.site.url.replace(/\/+$/, '');
   const display = site.replace(/^https?:\/\//, '');
-  const app = `${site}/app/`;
-  const shopUrl = `${app}#/store`;
-  const linkUrl = `${app}#/link`;
+  // KOBA Rivals is the player app at the site root; Settings shows the player's KOBAid.
+  const linkUrl = `${site}/#settings`;
+  const businessUrl = `${site}/business`;
   const buttons = [
-    linkButton({ label: 'KOBA', url: site, icon: 'koba' }),
-    linkButton({ label: 'KOBA Shop', url: shopUrl, icon: 'koba' }),
+    linkButton({ label: 'KOBA Rivals', url: site, icon: 'koba' }),
+    linkButton({ label: 'For server owners', url: businessUrl, icon: 'koba' }),
     env.site.discordInviteUrl ? linkButton({ label: 'Discord invite', url: env.site.discordInviteUrl, icon: 'discord' }) : null,
     button({ id: customId('link', 'open'), label: 'Link my account', style: ButtonStyle.Success }),
   ].filter(Boolean);
@@ -28,16 +28,16 @@ export function buildLinksMessage() {
         title: 'KOBA links',
         color: COLORS.brand,
         description: [
-          `**KOBA** is the home of the community: build kits for free, manage your Rust Console server and keep your PlayStation and Xbox players in one place. It all lives at **${display}**.`,
+          `**KOBA Rivals** finds you teammates and servers for Rust PC and Rust Console Edition. Open **${display}** on your phone to swipe, match and chat.`,
           '',
-          '**KOBA Shop**: official kits and community extras for Rust Console.',
+          `**Server owners**: list your server on KOBA Rivals at **${display}/business**.`,
           '',
-          `Playing on a console? Open **Link console** on the site (${linkUrl.replace(/^https?:\/\//, '')}), then press **Link my account** or run \`/link\`. Get your **KOBAid** there if you have not signed in yet.`,
+          `Playing on a console? Sign in at **${display}**, copy your **KOBAid** from **Profile → Settings**, then press **Link my account** or run \`/link\`.`,
         ].join('\n'),
         fields: [
-          { name: 'Site', value: display, inline: true },
-          { name: 'KOBA Shop', value: `${display}/app/#/store`, inline: true },
-          { name: 'Link console', value: `${display}/app/#/link`, inline: true },
+          { name: 'KOBA Rivals', value: display, inline: true },
+          { name: 'Server owners', value: `${display}/business`, inline: true },
+          { name: 'Your KOBAid', value: `${display} → Profile → Settings`, inline: true },
           ...(env.site.discordInviteUrl ? [{ name: 'Discord', value: env.site.discordInviteUrl, inline: true }] : []),
         ],
         timestamp: false,

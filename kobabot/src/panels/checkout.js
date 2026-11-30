@@ -26,7 +26,7 @@ export default {
     const purchaseButtons = [];
     if (open) {
       purchaseButtons.push(linkButton({ label: 'See plans & buy', url: `${site}/#plans` }));
-      purchaseButtons.push(linkButton({ label: 'Manage your plan', url: `${site}/app/#/owner` }));
+      purchaseButtons.push(linkButton({ label: 'Manage your plan', url: `${site}/business/app/#/owner` }));
       if (config.portalUrl) purchaseButtons.push(linkButton({ label: 'Giveaway portal', url: config.portalUrl }));
       if (config.supportUrl) purchaseButtons.push(linkButton({ label: 'Support', url: config.supportUrl }));
     }

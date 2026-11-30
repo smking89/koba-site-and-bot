@@ -40,7 +40,7 @@ export function featuresPayload() {
           { name: 'Server operations', value: 'WebRCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
           { name: 'Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
           { name: 'White-label branding', value: 'Backup-first brand controls from `/white-label` or the dashboard, with a live preview, transparent favicon and wordmark uploads, reusable asset library with ZIP export, reset-to-default and dashboard-wide application.', inline: false },
-          { name: 'KOBA Shop & Kit Builder', value: 'Official KOBA maps, monuments, plugins, skins and kits for Rust PC and Rust Console at koba.games/store. The Kit Builder at koba.games/kit-builder is free, needs no login and can read the kits already on your Rust Console server.', inline: false },
+          { name: 'KOBA Rivals', value: 'Find teammates and servers for Rust PC and Rust Console Edition at koba.games: swipe, match and chat. Server owners list their servers at koba.games/business.', inline: false },
           { name: 'KOBA coins & business console', value: 'Buy KOBA coins once and spend them on boosts and plans. The KOBAbot dashboard connects your game servers, Discord, public page, support tickets and billing in one place.', inline: false },
           { name: 'KOBA Pro portal', value: 'Subscribers get a customizable giveaway portal using the KOBA palette, with branded pages, prizes, tasks and entry tracking.', inline: false },
         ],

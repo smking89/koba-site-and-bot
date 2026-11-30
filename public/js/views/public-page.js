@@ -220,11 +220,9 @@ export function mount(root, ctx) {
         </section>
 
         <section class="card">
-          <div class="card-head"><div><h3>What to show</h3><p>Choose the sections visitors can see</p></div><span class="tag">${Object.values(draft.show).filter(Boolean).length} / 3 on</span></div>
+          <div class="card-head"><div><h3>What to show</h3><p>Choose the sections visitors can see</p></div><span class="tag">${draft.show.clans ? "1 / 1" : "0 / 1"} on</span></div>
           <div class="stack" style="gap:0">
             ${[
-              ["shop", "My shop", "Send visitors to your server store"],
-              ["marketplace", "My marketplace store", "Show a preview of live listings"],
               ["clans", "Clans", "Show the clans tracked on your server"],
             ].map(([key, label, desc]) => `<label class="toggle-row"><span class="toggle-row__text"><strong>${label}</strong><span>${desc}</span></span><span class="switch"><input type="checkbox" name="show.${key}" ${draft.show[key] ? "checked" : ""}><span></span></span></label>`).join("")}
           </div>

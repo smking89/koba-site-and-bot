@@ -10,7 +10,7 @@ export const ownData = true;
 
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">Home teleports are set up from the Business dashboard.</p></section>`;
-  if (!ctx.session?.guildId) return `<section class="card"><p class="hint">Link KOBAbot in <a href="#/owner">Bot setup</a> first.</p></section>`;
+  if (!ctx.session?.guildId) return `<section class="card"><p class="hint">Connect your Discord server in <a href="#/owner">Plan &amp; billing</a> first.</p></section>`;
   return `<div class="homes" data-homes>
     <div data-homes-status></div>
     <form class="card homes__form" data-homes-form novalidate>

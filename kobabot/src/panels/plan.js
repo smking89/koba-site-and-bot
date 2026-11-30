@@ -136,12 +136,12 @@ export default {
       // Same page as the add-on button: seats, billing and the extra-server card
       // all live in one dashboard card, so Discord lands people where the
       // controls actually are.
-      addOns.push(linkButton({ label: 'Manage seats & billing', url: `${siteUrl}/app/#/owner` }));
+      addOns.push(linkButton({ label: 'Manage seats & billing', url: `${siteUrl}/business/app/#/owner` }));
     }
     if (siteUrl && summary.active) {
       // The site sells the add-on on the same subscription, so the seat and the
       // extra game server arrive together.
-      addOns.push(linkButton({ label: `Add a game server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: `${siteUrl}/app/#/owner` }));
+      addOns.push(linkButton({ label: `Add a game server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: `${siteUrl}/business/app/#/owner` }));
     } else {
       if (config.seatMonthlyUrl) {
         addOns.push(linkButton({ label: `Extra server · ${EXTRA_SERVER_PRICING.monthlyLabel}`, url: config.seatMonthlyUrl }));

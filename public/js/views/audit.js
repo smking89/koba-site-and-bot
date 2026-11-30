@@ -14,7 +14,7 @@ const areaLabel = (key) => AREA_LABELS[key] ?? key.replace(/([a-z])([A-Z])/g, "$
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">The audit log is part of the Business dashboard.</p></section>`;
   if (!ctx.session?.guildId) {
-    return `<section class="card"><div class="card-head"><div><h3>Connect your Discord first</h3><p>The audit log is kept by KOBAbot for one Discord server.</p></div></div><p class="hint">Link KOBAbot in <a href="#/owner">Bot setup</a>.</p></section>`;
+    return `<section class="card"><div class="card-head"><div><h3>Connect your Discord first</h3><p>The audit log covers one connected Discord server.</p></div></div><p class="hint">Connect your Discord server in <a href="#/owner">Plan &amp; billing</a> first.</p></section>`;
   }
   return `<section class="card" data-audit-page>
     <form class="audit-filters" data-audit-filters role="search">
