@@ -20,8 +20,9 @@ function returnAddress() {
 }
 
 /**
- * Returns a session key, or an error to show. The app makes a secret, sends only its SHA-256 to koba.games, and
- * proves it knows the secret when it trades the one-time code for a key, so a code caught by another app is useless.
+ * Returns a session key, or an error to show. The app makes a secret and sends only its SHA-256 to koba.games.
+ * After sign-in, koba.games says "You're signed in"; when the player closes that page, the app collects the
+ * sign-in by sending the secret. Nobody else knows it, so nobody else can collect the sign-in.
  */
 export async function signInWith(provider: Provider): Promise<{ token: string } | { error: string } | { cancelled: true }> {
   const bytes = Crypto.getRandomBytes(32);
@@ -29,13 +30,14 @@ export async function signInWith(provider: Provider): Promise<{ token: string } 
   const challenge = base64url(await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier, { encoding: Crypto.CryptoEncoding.BASE64 }));
   const returnTo = returnAddress();
   const start = `${API_BASE}/api/auth/oauth/${provider}/start?${new URLSearchParams({ from: "app", return: returnTo, challenge })}`;
-  const result = await WebBrowser.openAuthSessionAsync(start, returnTo);
-  if (result.type !== "success") return { cancelled: true };
-  const params = new URL(result.url).searchParams;
-  const error = params.get("error");
-  if (error) return { error };
-  const code = params.get("code");
-  if (!code) return { error: "Sign-in didn't finish. Please try again." };
-  const res = await api<{ token: string }>("/api/auth/app/exchange", { code, verifier });
-  return res.ok ? { token: res.token } : { error: res.error };
+  await WebBrowser.openAuthSessionAsync(start, returnTo);
+  // koba.games showed "You're signed in", the player closed it, and the app collects the sign-in
+  // with its secret. A short retry covers a close that lands a moment before the sign-in is saved.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await api<{ token: string }>("/api/auth/app/claim", { verifier });
+    if (res.ok) return { token: res.token };
+    if (res.status !== 404) return { error: res.error };
+    await new Promise((resolve) => setTimeout(resolve, 800));
+  }
+  return { cancelled: true };
 }

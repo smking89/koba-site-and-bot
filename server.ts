@@ -976,14 +976,25 @@ const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAut
 
 /**
  * Discord and Xbox sign-in for the KOBA phone apps. The app opens the normal sign-in in a secure browser with a
- * challenge (the SHA-256 of a secret it keeps); when sign-in finishes, the browser returns to the app with a
- * one-time code. The app trades the code plus its secret for a session key (POST /api/auth/app/exchange), so a
- * code caught by anyone else is useless.
+ * challenge (the SHA-256 of a secret it keeps). When sign-in finishes, koba.games shows "You're signed in"; the
+ * player closes it and the app collects the sign-in by sending the secret (POST /api/auth/app/claim). Only the
+ * app that started the sign-in knows the secret, so nobody else can collect it. This needs no return link into
+ * the app, which doesn't work everywhere (Expo Go, some Android browsers).
  */
 const APP_RETURN = /^(kobarivals|kobaplay):\/\/auth$|^exp:\/\/[A-Za-z0-9.:-]+\/--\/auth$/;
-const appCodes = new Map<string, { accountId: string; challenge: string; at: number }>();
-const APP_CODE_MS = 2 * 60_000;
-const appRedirect = (returnTo: string, params: Record<string, string>) => `${returnTo}?${new URLSearchParams(params)}`;
+/** Finished app sign-ins waiting to be collected, by challenge. Each is collected once, within 5 minutes. */
+const appClaims = new Map<string, { at: number; accountId?: string; error?: string }>();
+const APP_CLAIM_MS = 5 * 60_000;
+
+function appSignedInPage(res: any, ok: boolean, message: string) {
+  const title = ok ? "You're signed in" : "Sign-in didn't work";
+  const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  res.writeHead(ok ? 200 : 400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · KOBA</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:14px;padding:28px;background:#08080a;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center}
+img{width:64px;height:64px;margin:0 auto}h1{margin:6px 0 0;font-size:26px}p{margin:0;color:#a1a1aa}</style></head>
+<body><img src="/assets/koba-mark.png" alt="KOBA"><h1>${esc(title)}</h1><p>${esc(message)}</p></body></html>`);
+}
 const providerReady = (provider: Provider) => Boolean(OAUTH[provider].clientId && OAUTH[provider].clientSecret);
 
 /** The callback URL this deployment sends. It must be registered verbatim at the provider. */
@@ -4641,8 +4652,9 @@ async function handleRequest(req: any, res: any) {
       return json(res, 400, { ok: false, error: "This sign-in link isn't valid. Update the app and try again." });
     }
     if (fromApp && !providerReady(provider)) {
-      res.writeHead(302, { Location: appRedirect(appReturn, { error: `${provider === "discord" ? "Discord" : "Xbox"} sign-in isn't available right now.` }) });
-      return res.end();
+      const message = `${provider === "discord" ? "Discord" : "Xbox"} sign-in isn't available right now.`;
+      appClaims.set(appChallenge, { at: Date.now(), error: message });
+      return appSignedInPage(res, false, `${message} Close this page to go back to KOBA Rivals.`);
     }
     const active = linkMode ? sessionOf(req) : null;
     const account = active ? accountForSession(active) : undefined;
@@ -4680,9 +4692,10 @@ async function handleRequest(req: any, res: any) {
     const state = url.searchParams.get("state") ?? "";
     const pending = oauthStates.get(state);
     const fail = (message: string) => {
-      if (pending?.from === "app" && pending.appReturn) {
-        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: appRedirect(pending.appReturn, { error: message }) });
-        return res.end();
+      if (pending?.from === "app" && pending.appChallenge) {
+        appClaims.set(pending.appChallenge, { at: Date.now(), error: message });
+        res.setHeader("Set-Cookie", oauthStateCookie(req, "", 0));
+        return appSignedInPage(res, false, `${message} Close this page to go back to KOBA Rivals.`);
       }
       const linkMode = Boolean(pending?.mode === "link" || sessionOf(req));
       const rivals = pending?.from === "rivals";
@@ -4731,11 +4744,10 @@ async function handleRequest(req: any, res: any) {
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
       if (pending.from === "app" && pending.appReturn && pending.appChallenge) {
-        for (const [key, entry] of appCodes) if (Date.now() - entry.at > APP_CODE_MS) appCodes.delete(key);
-        const code = randomUUID();
-        appCodes.set(code, { accountId: account.id, challenge: pending.appChallenge, at: Date.now() });
-        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: appRedirect(pending.appReturn, { code }) });
-        return res.end();
+        for (const [key, entry] of appClaims) if (Date.now() - entry.at > APP_CLAIM_MS) appClaims.delete(key);
+        appClaims.set(pending.appChallenge, { at: Date.now(), accountId: account.id });
+        res.setHeader("Set-Cookie", oauthStateCookie(req, "", 0));
+        return appSignedInPage(res, true, "Close this page to go back to KOBA Rivals.");
       }
       const token = startSession(sessionFor(account));
       // Back to where sign-in started: KOBA Rivals, or the Business dashboard (which asks a new account what it is,
@@ -4747,18 +4759,16 @@ async function handleRequest(req: any, res: any) {
     }
   }
 
-  // The phone app trades a one-time sign-in code, plus the secret behind its challenge, for a session key.
-  if (path === "/api/auth/app/exchange" && req.method === "POST") {
+  // The phone app collects a finished Discord/Xbox sign-in with its secret: the claim is found by the secret's hash.
+  if (path === "/api/auth/app/claim" && req.method === "POST") {
     const body = await readBody(req);
-    const code = String(body?.code ?? "");
-    const entry = appCodes.get(code);
-    appCodes.delete(code);
     const verifier = String(body?.verifier ?? "");
-    const proof = createHash("sha256").update(verifier).digest("base64url");
-    if (!entry || Date.now() - entry.at > APP_CODE_MS || verifier.length < 43 || proof !== entry.challenge) {
-      return json(res, 400, { ok: false, error: "That sign-in expired. Please try again." });
-    }
-    const account = db.accounts.find((a) => a.id === entry.accountId);
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const claim = verifier.length >= 43 ? appClaims.get(challenge) : undefined;
+    if (!claim || Date.now() - claim.at > APP_CLAIM_MS) return json(res, 404, { ok: false, code: "pending", error: "Sign-in didn't finish. Please try again." });
+    appClaims.delete(challenge);
+    if (claim.error || !claim.accountId) return json(res, 400, { ok: false, error: claim.error ?? "Sign-in didn't finish. Please try again." });
+    const account = db.accounts.find((a) => a.id === claim.accountId);
     if (!account) return json(res, 400, { ok: false, error: "That sign-in expired. Please try again." });
     const session = sessionFor(account);
     const token = sessions.start(session, { app: true });

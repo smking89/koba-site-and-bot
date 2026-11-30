@@ -130,8 +130,8 @@ async function oauth(providerName) {
   return { session: session.session, sessionCookie };
 }
 
-/** The phone app's sign-in: start with a challenge, come back to the app with a one-time code, trade it for a key. */
-async function appOauth(providerName, { verifierOverride } = {}) {
+/** The phone app's sign-in: start with a challenge, see "You're signed in", then collect the sign-in with the secret. */
+async function appOauth(providerName) {
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const startRes = await fetch(`${appBase}/api/auth/oauth/${providerName}/start?${new URLSearchParams({ from: "app", return: "kobarivals://auth", challenge })}`, { redirect: "manual" });
@@ -139,12 +139,11 @@ async function appOauth(providerName, { verifierOverride } = {}) {
   const stateCookie = cookieNamed(startRes.headers, "koba_oauth_state");
   const authorizeRes = await fetch(startRes.headers.get("location"), { redirect: "manual" });
   const callbackRes = await fetch(authorizeRes.headers.get("location"), { redirect: "manual", headers: { cookie: stateCookie } });
-  const back = callbackRes.headers.get("location") || "";
-  expect(back.startsWith("kobarivals://auth?code="), `app ${providerName} callback went to ${back}`);
+  const page = await callbackRes.text();
+  expect(callbackRes.status === 200 && (page.includes("You're signed in") || page.includes("You&#39;re signed in")), `app ${providerName} callback did not show the signed-in page (${callbackRes.status})`);
   expect(!cookieNamed(callbackRes.headers, "koba_session"), `app ${providerName} callback also set a browser session`);
-  const code = new URL(back).searchParams.get("code");
-  const exchange = (v) => fetch(`${appBase}/api/auth/app/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, verifier: v }) }).then(async (r) => ({ status: r.status, data: await r.json() }));
-  return { verifier, code, exchange: () => exchange(verifierOverride ?? verifier) };
+  const claim = (v) => fetch(`${appBase}/api/auth/app/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ verifier: v }) }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  return { claim: (v = verifier) => claim(v) };
 }
 
 try {
@@ -198,17 +197,16 @@ try {
   const badReturn = await fetch(`${appBase}/api/auth/oauth/discord/start?${new URLSearchParams({ from: "app", return: "https://evil.example/auth", challenge: "a".repeat(43) })}`, { redirect: "manual" });
   expect(badReturn.status === 400, `an app sign-in returning to another website was allowed (${badReturn.status})`);
   for (const providerName of ["discord", "xbox"]) {
-    const first = await appOauth(providerName);
-    const traded = await first.exchange();
-    expect(traded.status === 200 && typeof traded.data.token === "string", `app ${providerName} exchange failed: ${JSON.stringify(traded.data)}`);
-    const viaKey = await fetch(`${appBase}/api/auth/session`, { headers: { authorization: `Bearer ${traded.data.token}` } }).then((r) => r.json());
+    const flow = await appOauth(providerName);
+    expect((await flow.claim(randomBytes(32).toString("base64url"))).status === 404, `app ${providerName} sign-in was collected without the app's secret`);
+    const got = await flow.claim();
+    expect(got.status === 200 && typeof got.data.token === "string", `app ${providerName} collect failed: ${JSON.stringify(got.data)}`);
+    const viaKey = await fetch(`${appBase}/api/auth/session`, { headers: { authorization: `Bearer ${got.data.token}` } }).then((r) => r.json());
     expect(viaKey.session?.accountId, `app ${providerName} key did not sign in`);
-    expect((await first.exchange()).status === 400, `app ${providerName} code worked twice`);
-    const stolen = await appOauth(providerName, { verifierOverride: randomBytes(32).toString("base64url") });
-    expect((await stolen.exchange()).status === 400, `app ${providerName} code worked without the app's secret`);
+    expect((await flow.claim()).status === 404, `app ${providerName} sign-in was collected twice`);
   }
 
-  console.log("OAuth check passed: Discord and Xbox start, state validation, token exchange, profile fetch and session creation all succeeded, including phone app sign-in (one-time code, secret check, no reuse).");
+  console.log("OAuth check passed: Discord and Xbox start, state validation, token exchange, profile fetch and session creation all succeeded, including phone app sign-in (signed-in page, collected only with the app's secret, only once).");
 } finally {
   for (const child of children) {
     try {
