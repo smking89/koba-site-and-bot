@@ -60,7 +60,7 @@ export function mount(root, ctx) {
       shell.querySelector("[data-page-retry]")?.addEventListener("click", load);
       return;
     }
-    draft = { ...res.page, socials: { ...(res.page.socials ?? {}) }, show: { ...(res.page.show ?? {}) } };
+    draft = { ...res.page, socials: { ...(res.page.socials ?? {}) }, show: { ...(res.page.show ?? {}) }, rivals: { listed: false, family: "console", region: "na", gather: "2x", wipeSchedule: "Weekly", nextWipeAt: 0, maxPlayers: 100, mapSize: 3500, connect: "", hashtags: [], ...(res.page.rivals ?? {}) } };
     published = Boolean(res.published);
     publishedPage = res.publishedPage ?? null;
     publishedAt = res.publishedAt ?? null;
@@ -186,6 +186,22 @@ export function mount(root, ctx) {
         </section>
 
         <section class="card">
+          <div class="card-head"><div><h3>KOBA Rivals listing</h3><p>The server card players swipe on KOBA Rivals</p></div><span class="tag">Rivals</span></div>
+          <label class="toggle-row"><span class="toggle-row__text"><strong>List on KOBA Rivals</strong><span>Shows once this page is published</span></span><span class="switch"><input type="checkbox" name="rv.listed" ${draft.rivals.listed ? "checked" : ""}><span></span></span></label>
+          <div class="grid2" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+            <div class="field"><label for="rv-family">Platform</label><select id="rv-family" name="rv.family">${[["console", "Console (PS & Xbox)"], ["pc", "PC (Steam)"]].map(([v, l]) => `<option value="${v}" ${draft.rivals.family === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+            <div class="field"><label for="rv-region">Region</label><select id="rv-region" name="rv.region">${[["na", "NA"], ["eu", "EU"], ["oce", "OCE"], ["asia-sa", "Asia / SA"]].map(([v, l]) => `<option value="${v}" ${draft.rivals.region === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+            <div class="field"><label for="rv-gather">Gather rate</label><input id="rv-gather" name="rv.gather" value="${esc(draft.rivals.gather)}" placeholder="2x"></div>
+            <div class="field"><label for="rv-wipes">Wipes</label><select id="rv-wipes" name="rv.wipeSchedule">${["Weekly", "Biweekly", "Monthly"].map((v) => `<option ${draft.rivals.wipeSchedule === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+            <div class="field"><label for="rv-next">Next wipe</label><input id="rv-next" type="datetime-local" name="rv.nextWipeAt" value="${draft.rivals.nextWipeAt ? new Date(draft.rivals.nextWipeAt - new Date(draft.rivals.nextWipeAt).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ""}"></div>
+            <div class="field"><label for="rv-max">Max players</label><input id="rv-max" type="number" min="1" max="1000" name="rv.maxPlayers" value="${esc(String(draft.rivals.maxPlayers || ""))}"></div>
+            <div class="field"><label for="rv-size">Map size</label><input id="rv-size" type="number" min="1000" max="6000" step="250" name="rv.mapSize" value="${esc(String(draft.rivals.mapSize || ""))}"></div>
+            <div class="field"><label for="rv-tags">Hashtags</label><input id="rv-tags" name="rv.hashtags" value="${esc((draft.rivals.hashtags ?? []).join(" "))}" placeholder="2x trio weekly"></div>
+          </div>
+          <div class="field" style="margin-top:10px"><label for="rv-connect">How to join</label><input id="rv-connect" name="rv.connect" value="${esc(draft.rivals.connect)}" placeholder="PC: play.yourserver.gg:28015 · Console: name to search in Play → Community"><span class="hint">Shown when a player taps Join Server. Live players and queue appear once your server is connected.</span></div>
+        </section>
+
+        <section class="card">
           <div class="card-head"><div><h3>Map</h3><p>Shown on your server's KOBA Rivals card</p></div><span class="tag">Rivals</span></div>
           <div class="pp-picture">
             <span class="pp-picture__label">Map picture</span>
@@ -248,6 +264,15 @@ export function mount(root, ctx) {
       if (name.startsWith("social.")) draft.socials[name.slice(7)] = input.value;
       else if (name.startsWith("show.")) draft.show[name.slice(5)] = input.checked;
       else if (name === "slug" || name === "name" || name === "about" || name === "mapUrl") draft[name] = input.value;
+      else if (name.startsWith("rv.")) {
+        const key = name.slice(3);
+        draft.rivals[key] =
+          key === "listed" ? input.checked
+          : key === "nextWipeAt" ? (input.value ? new Date(input.value).getTime() : 0)
+          : key === "maxPlayers" || key === "mapSize" ? Number(input.value) || 0
+          : key === "hashtags" ? input.value.split(/[\s,]+/).map((t) => t.replace(/^#/, "")).filter(Boolean)
+          : input.value;
+      }
       else return;
       dirty = true;
       if (name === "about") {
@@ -320,6 +345,7 @@ export function mount(root, ctx) {
       banner: draft.banner ?? "",
       mapImage: draft.mapImage ?? "",
       mapUrl: draft.mapUrl ?? "",
+      rivals: draft.rivals,
       socials: draft.socials,
       show: draft.show,
     };
@@ -330,7 +356,7 @@ export function mount(root, ctx) {
       toast(res.error || "Could not save the page.", "error");
       return;
     }
-    draft = { ...res.page, socials: { ...(res.page.socials ?? {}) }, show: { ...(res.page.show ?? {}) } };
+    draft = { ...res.page, socials: { ...(res.page.socials ?? {}) }, show: { ...(res.page.show ?? {}) }, rivals: { listed: false, family: "console", region: "na", gather: "2x", wipeSchedule: "Weekly", nextWipeAt: 0, maxPlayers: 100, mapSize: 3500, connect: "", hashtags: [], ...(res.page.rivals ?? {}) } };
     published = Boolean(res.published);
     publishedPage = res.publishedPage ?? null;
     publishedAt = res.publishedAt ?? null;

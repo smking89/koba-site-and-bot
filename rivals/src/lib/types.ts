@@ -57,10 +57,11 @@ export type Server = {
   mapImage?: string;
   /** The owner's link to their map on RCE Maps (console) or Just Wiped (PC). */
   mapUrl?: string;
-  players: number;
+  /** Live numbers, once the server is connected; missing until then. */
+  players?: number;
   maxPlayers: number;
-  queue: number;
-  fps: number;
+  queue?: number;
+  fps?: number;
   /** Gather rate as players say it: "1x", "2x", "5x". */
   gather: string;
   /** How often it wipes, e.g. "Weekly", "Monthly". */
@@ -73,6 +74,8 @@ export type Server = {
   wipeAt: number;
   socials: Socials;
   connect: string;
+  /** The server's public KOBA page, e.g. /koba-eu. */
+  page?: string;
 };
 
 export type Sponsored<T> = T & { sponsored: { by: string } };

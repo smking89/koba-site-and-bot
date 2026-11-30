@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bell, MessageCircle, Search, Settings as Settings2, SlidersHorizontal, UserPlus, X } from "lucide-react";
+import { Bell, MessageCircle, RotateCcw, Search, Settings as Settings2, SlidersHorizontal, UserPlus, X } from "lucide-react";
 import { NavIcon, type NavIconName } from "./NavIcon";
 import type { FamilyFilter, Mode, Player, Server, Sponsored } from "@/lib/types";
-import { bracketOf, familyOf } from "@/lib/brackets";
+import { familyOf } from "@/lib/brackets";
 import { ME, MOCK_NOW, PLAYERS, SERVERS, SPONSORED_PLAYERS, SPONSORED_SERVERS } from "@/data/mock";
-import { Hud } from "./card/Card";
 import { RivalCard } from "./card/RivalCard";
 import { ServerCard } from "./card/ServerCard";
 import { SwipeDeck } from "./SwipeDeck";
@@ -14,14 +13,16 @@ import { MatchOverlay } from "./MatchOverlay";
 import { JoinSheet } from "./JoinSheet";
 import { ProfileSheet } from "./ProfileSheet";
 import { Avatar } from "./Avatar";
+import { ChatScreen, ReportSheet } from "./Chat";
 import { ProfileForm } from "./account/ProfileForm";
 import { Settings } from "./account/Settings";
-import { REGION_LABEL, type Me } from "@/lib/api";
+import { api, REGION_LABEL, type Me } from "@/lib/api";
 import { Sheet } from "./Sheet";
 
 type Tab = "friends" | "match" | "chats" | "profile";
-type RivalSort = "best" | "online" | "score";
-type ServerSort = "players" | "wipe" | "queue";
+type ServerSort = "wipe" | "players" | "queue";
+type MatchItem = { id: string; at: number; player: Player; last: { text: string; at: number; mine: boolean } | null; unread: number };
+type Matches = { matches: MatchItem[]; sent: Player[]; unread: number };
 
 const SPONSOR_AT = 3;
 const TABS: { id: Tab; label: string; title: string; icon: NavIconName }[] = [
@@ -48,38 +49,42 @@ const storage = {
   },
 };
 
-/** Phase 1 stand-in for live WebRCON numbers: small random changes every few seconds. */
-function useLiveServers<T extends Server>(initial: T[]) {
+/** Preview only: sample servers' numbers drift a little so the cards feel alive. */
+function useDriftingServers<T extends Server>(initial: T[], on: boolean) {
   const [servers, setServers] = useState(initial);
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!on || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = setInterval(() => {
       setServers((list) =>
         list.map((server) => {
-          if (Math.random() > 0.45) return server;
+          if (Math.random() > 0.45 || server.players === undefined) return server;
           const players = Math.min(server.maxPlayers, Math.max(0, server.players + Math.round((Math.random() - 0.45) * 4)));
-          const queue = players >= server.maxPlayers - 2 ? Math.max(0, server.queue + Math.round((Math.random() - 0.4) * 3)) : Math.max(0, server.queue - 1);
-          const fps = Math.min(64, Math.max(30, server.fps + Math.round((Math.random() - 0.5) * 4)));
+          const queue = players >= server.maxPlayers - 2 ? Math.max(0, (server.queue ?? 0) + Math.round((Math.random() - 0.4) * 3)) : Math.max(0, (server.queue ?? 0) - 1);
+          const fps = Math.min(64, Math.max(30, (server.fps ?? 60) + Math.round((Math.random() - 0.5) * 4)));
           return { ...server, players, queue, fps };
         }),
       );
     }, 3500);
     return () => clearInterval(timer);
-  }, []);
+  }, [on]);
   return servers;
 }
 
-function useNow() {
+/** The clock for countdowns: real time when signed in, a fixed sample time in the preview. */
+function useNow(live: boolean) {
   const [now, setNow] = useState(MOCK_NOW);
   useEffect(() => {
     const started = Date.now();
-    const timer = setInterval(() => setNow(MOCK_NOW + (Date.now() - started)), 1000);
+    const base = live ? started : MOCK_NOW;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the static HTML uses the sample time; switch to the real clock after mount
+    setNow(base);
+    const timer = setInterval(() => setNow(base + (Date.now() - started)), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [live]);
   return now;
 }
 
-/** The signed-in player as a card (or the demo player in the desktop preview). */
+/** The signed-in player as a card (or the sample player in the preview). */
 function playerFromMe(me: Me | null): Player {
   if (!me?.profile) return ME;
   const p = me.profile;
@@ -90,9 +95,21 @@ function playerFromMe(me: Me | null): Player {
   };
 }
 
-export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me: Me) => void; onSignedOut?: () => void }) {
+function ago(at: number, now: number) {
+  const minutes = Math.max(0, Math.round((now - at) / 60_000));
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+}
+
+/**
+ * KOBA Rivals. Signed in (`me`), everything is real: players to swipe, matches, chats and listed servers.
+ * Without `me` it is the preview, filled with sample players and servers so people can see how it works.
+ */
+export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | null; onMe?: (me: Me) => void; onSignedOut?: () => void; previewBanner?: { onCreate: () => void; onExit: () => void } }) {
+  const live = Boolean(me);
   const self = playerFromMe(me);
-  const myScore = self.score;
   const [screen, setScreen] = useState<"" | "edit" | "settings">("");
   const [tab, setTab] = useState<Tab>("match");
   const [mode, setMode] = useState<Mode>("rivals");
@@ -100,23 +117,35 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
   const [onlineOnly, setOnlineOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
-  const [myBracket, setMyBracket] = useState(false);
-  const [rivalSort, setRivalSort] = useState<RivalSort>("best");
-  const [serverSort, setServerSort] = useState<ServerSort>("players");
-  // The deck cycles: ✕ or ✓ moves on to the next player, and the list starts again after the last one.
-  const [pos, setPos] = useState(0);
-  const [matches, setMatches] = useState(0);
+  const [serverSort, setServerSort] = useState<ServerSort>("wipe");
   const [serverPos, setServerPos] = useState(0);
-  const [friends, setFriends] = useState<Player[]>([]);
-  const [requests, setRequests] = useState<Player[]>([]);
-  const [match, setMatch] = useState<Player | null>(null);
+  const [match, setMatch] = useState<{ player: Player; matchId?: string } | null>(null);
   const [profile, setProfile] = useState<Player | null>(null);
   const [joining, setJoining] = useState<Server | null>(null);
+  const [chat, setChat] = useState<{ matchId: string; player: Player } | null>(null);
+  const [reporting, setReporting] = useState<Player | null>(null);
   const [filters, setFilters] = useState(false);
+  const [notices, setNotices] = useState(false);
   const [toast, setToast] = useState("");
-  const servers = useLiveServers(SERVERS);
-  const sponsoredServers = useLiveServers(SPONSORED_SERVERS);
-  const now = useNow();
+  const now = useNow(live);
+
+  // Preview state: a cycling sample deck where every second ✓ is a match.
+  const [pos, setPos] = useState(0);
+  const [previewLikes, setPreviewLikes] = useState(0);
+  const [previewMatches, setPreviewMatches] = useState<Player[]>([]);
+  const [previewSent, setPreviewSent] = useState<Player[]>([]);
+  const sampleServers = useDriftingServers(SERVERS, !live);
+  const sponsoredServers = useDriftingServers(SPONSORED_SERVERS, !live);
+
+  // Live state, from the KOBA API.
+  const [livePlayers, setLivePlayers] = useState<Player[] | null>(null);
+  const [liveServers, setLiveServers] = useState<Server[] | null>(null);
+  const [liveMatches, setLiveMatches] = useState<Matches>({ matches: [], sent: [], unread: 0 });
+
+  const say = useCallback((text: string) => {
+    setToast(text);
+    window.setTimeout(() => setToast((current) => (current === text ? "" : current)), 2600);
+  }, []);
 
   // Remember the platform and mode between visits.
   useEffect(() => {
@@ -136,81 +165,106 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
     storage.set("rivals.mode", value);
   };
 
-  const say = useCallback((text: string) => {
-    setToast(text);
-    window.setTimeout(() => setToast((current) => (current === text ? "" : current)), 2600);
+  const loadDeck = useCallback(async () => {
+    const res = await api<{ players: Player[] }>(`/api/rivals/deck?family=${family}`);
+    setLivePlayers(res.ok ? res.players : []);
+  }, [family]);
+  const loadServers = useCallback(async () => {
+    const res = await api<{ servers: Server[] }>("/api/rivals/servers");
+    setLiveServers(res.ok ? res.servers : []);
+  }, []);
+  const loadMatches = useCallback(async () => {
+    const res = await api<Matches>("/api/rivals/matches");
+    if (res.ok) setLiveMatches({ matches: res.matches, sent: res.sent, unread: res.unread });
   }, []);
 
+  useEffect(() => {
+    if (!live) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching the deck for the chosen platform
+    loadDeck();
+  }, [live, loadDeck]);
+  useEffect(() => {
+    if (!live) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- first load, then check for new matches and messages
+    loadServers();
+    loadMatches();
+    const timer = window.setInterval(loadMatches, 15_000);
+    return () => window.clearInterval(timer);
+  }, [live, loadServers, loadMatches]);
+
   const q = query.trim().toLowerCase();
-  const myBracketId = bracketOf(myScore).id;
 
   const rivals = useMemo(() => {
-    const list = PLAYERS.filter(
+    const source = live ? livePlayers ?? [] : PLAYERS.filter((p) => family === "all" || familyOf(p.platform) === family);
+    return source.filter(
       (player) =>
-        (family === "all" || familyOf(player.platform) === family) &&
         (!onlineOnly || player.online) &&
         (!tag || player.tags.includes(tag)) &&
-        (!myBracket || bracketOf(player.score).id === myBracketId) &&
         (!q || [player.name, player.bio, player.region, ...player.tags].some((value) => value.toLowerCase().includes(q))),
     );
-    const sorters: Record<RivalSort, (a: Player, b: Player) => number> = {
-      best: (a, b) => Math.abs(a.score - myScore) - Math.abs(b.score - myScore),
-      online: (a, b) => Number(b.online) - Number(a.online) || b.score - a.score,
-      score: (a, b) => b.score - a.score,
-    };
-    return [...list].sort(sorters[rivalSort]);
-  }, [family, onlineOnly, tag, myBracket, myBracketId, q, rivalSort, myScore]);
+  }, [live, livePlayers, family, onlineOnly, tag, q]);
 
-  // The deck: the filtered players starting from the current card, with any sponsored card at a fixed spot.
+  // Live: swiped players leave the deck. Preview: the sample deck cycles, with a sponsored card at a fixed spot.
   const deck = useMemo(() => {
     const ordered: { player: Player; sponsoredBy?: string }[] = rivals.map((player) => ({ player }));
+    if (live || !ordered.length) return ordered;
     const ad = SPONSORED_PLAYERS.find((p) => family === "all" || familyOf(p.platform) === family);
     if (ad && ordered.length >= SPONSOR_AT) ordered.splice(SPONSOR_AT, 0, { player: ad, sponsoredBy: ad.sponsored.by });
-    if (!ordered.length) return ordered;
     const start = pos % ordered.length;
     return [...ordered.slice(start), ...ordered.slice(0, start)];
-  }, [rivals, pos, family]);
+  }, [live, rivals, pos, family]);
 
   const serverList = useMemo(() => {
-    const list = servers.filter(
+    const source = live ? liveServers ?? [] : sampleServers;
+    const list = source.filter(
       (server) =>
         (family === "all" || server.family === family) &&
         (!tag || server.hashtags.includes(tag)) &&
         (!q || [server.name, server.region, ...server.hashtags].some((value) => value.toLowerCase().includes(q))),
     );
     const sorters: Record<ServerSort, (a: Server, b: Server) => number> = {
-      players: (a, b) => b.players - a.players,
       wipe: (a, b) => a.wipeAt - b.wipeAt,
-      queue: (a, b) => a.queue - b.queue || b.players - a.players,
+      players: (a, b) => (b.players ?? 0) - (a.players ?? 0),
+      queue: (a, b) => (a.queue ?? 0) - (b.queue ?? 0) || (b.players ?? 0) - (a.players ?? 0),
     };
     return [...list].sort(sorters[serverSort]);
-  }, [servers, family, tag, q, serverSort]);
-  const serverAds = sponsoredServers.filter((ad) => family === "all" || ad.family === family);
-  // The server deck cycles like the player deck; a sponsored server sits second when there is one.
+  }, [live, liveServers, sampleServers, family, tag, q, serverSort]);
   const serverDeck = useMemo(() => {
     const ordered: Server[] = [...serverList];
-    if (serverAds[0] && ordered.length > 1) ordered.splice(1, 0, serverAds[0]);
+    const ad = live ? undefined : sponsoredServers.find((s) => family === "all" || s.family === family);
+    if (ad && ordered.length > 1) ordered.splice(1, 0, ad);
     if (!ordered.length) return ordered;
     const start = serverPos % ordered.length;
     return [...ordered.slice(start), ...ordered.slice(0, start)];
-  }, [serverList, serverAds, serverPos]);
+  }, [live, serverList, sponsoredServers, family, serverPos]);
 
-  const decide = (player: Player, decision: "match" | "pass") => {
-    setPos((p) => p + 1);
-    if (decision === "pass") return;
-    const count = matches + 1;
-    setMatches(count);
-    // Preview: every second ✓ is a mutual match.
-    if (count % 2 === 0) {
-      setFriends((list) => [player, ...list.filter((p) => p.id !== player.id)]);
-      setRequests((list) => list.filter((p) => p.id !== player.id));
-      setToast("");
-      setMatch(player);
-    } else {
-      setRequests((list) => [player, ...list.filter((p) => p.id !== player.id)]);
-      say(`Match request sent to ${player.name}.`);
+  const decide = async (player: Player, like: boolean) => {
+    if (!live) {
+      setPos((p) => p + 1);
+      if (!like) return;
+      const count = previewLikes + 1;
+      setPreviewLikes(count);
+      if (count % 2 === 0) {
+        setPreviewMatches((list) => [player, ...list.filter((p) => p.id !== player.id)]);
+        setPreviewSent((list) => list.filter((p) => p.id !== player.id));
+        setToast("");
+        setMatch({ player });
+      } else {
+        setPreviewSent((list) => [player, ...list.filter((p) => p.id !== player.id)]);
+        say(`Match request sent to ${player.name}.`);
+      }
+      return;
     }
+    setLivePlayers((list) => (list ?? []).filter((p) => p.id !== player.id));
+    const res = await api<{ matchId?: string }>("/api/rivals/swipe", { id: player.id, like });
+    if (!res.ok) return say(res.error);
+    if (res.matchId) {
+      setToast("");
+      setMatch({ player, matchId: res.matchId });
+    } else if (like) say(`Match request sent to ${player.name}.`);
+    loadMatches();
   };
+
   /** Share KOBA Rivals with the phone's share sheet, or copy the link. */
   const invite = async () => {
     const data = { title: "KOBA Rivals", text: "Find Rust teammates and servers on KOBA Rivals.", url: "https://koba.games/" };
@@ -224,19 +278,43 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
       /* share sheet closed */
     }
   };
-  const keepSwiping = () => {
-    setMatch(null);
-    setPos(0);
-    setMatches(0);
-  };
-  const chatSoon = (player: Player) => say(`Chat with ${player.name} arrives with KOBA Rivals chat.`);
 
-  const tags = mode === "rivals" ? [...new Set(PLAYERS.flatMap((p) => p.tags))] : [...new Set(SERVERS.flatMap((s) => s.hashtags))];
-  const filterCount = Number(onlineOnly && mode === "rivals") + Number(family !== "all") + Number(Boolean(q)) + Number(Boolean(tag)) + Number(myBracket && mode === "rivals");
+  const openChat = (player: Player, matchId?: string) => {
+    if (!live || !matchId) return say("In the app, this opens your chat with them.");
+    setChat({ matchId, player });
+  };
+  const closeChat = useCallback(
+    (text: string) => {
+      setChat(null);
+      say(text);
+      loadMatches();
+      loadDeck();
+    },
+    [say, loadMatches, loadDeck],
+  );
+
+  const matchList: MatchItem[] = live ? liveMatches.matches : previewMatches.map((player) => ({ id: `preview-${player.id}`, at: now, player, last: null, unread: 0 }));
+  const sentList = live ? liveMatches.sent : previewSent;
+  const conversations = matchList.filter((m) => m.last);
+  const unread = live ? liveMatches.unread : 0;
+  const notifications = matchList.filter((m) => m.unread > 0 || now - m.at < 86_400_000);
+  const matchIdFor = (player: Player) => matchList.find((m) => m.player.id === player.id)?.id;
+
+  const tags = mode === "rivals" ? [...new Set((live ? livePlayers ?? [] : PLAYERS).flatMap((p) => p.tags))] : [...new Set(serverList.flatMap((s) => s.hashtags))];
+  const filterCount = Number(onlineOnly && mode === "rivals") + Number(family !== "all") + Number(Boolean(q)) + Number(Boolean(tag));
   const current = TABS.find((t) => t.id === tab)!;
 
   return (
     <div className="rv-app">
+      {previewBanner ? (
+        <div className="rv-preview">
+          <span>Preview · sample players and servers</span>
+          <button type="button" onClick={previewBanner.onCreate}>Create account</button>
+          <button type="button" className="rv-preview__x" onClick={previewBanner.onExit} aria-label="Close preview">
+            <X className="size-4" />
+          </button>
+        </div>
+      ) : null}
       <header className="rv-top">
         <button type="button" className="flex items-center gap-2" onClick={() => setTab("match")} aria-label="KOBA Rivals home">
           <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="" width={34} height={34} />
@@ -258,8 +336,9 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
               <SlidersHorizontal className="size-6" />
             </button>
           ) : null}
-          <button type="button" className="rv-top__btn" onClick={() => say("No notifications yet.")} aria-label="Notifications" title="Notifications">
+          <button type="button" className="rv-top__btn relative" onClick={() => setNotices(true)} aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} title="Notifications">
             <Bell className="size-6" />
+            {unread ? <span className="rv-tabbar__count !right-1 !top-1">{unread}</span> : null}
           </button>
         </div>
       </header>
@@ -276,23 +355,33 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
               <p className="-mt-1.5 mb-1 flex items-center justify-center gap-2 text-[12px] text-white/50">
                 {mode === "rivals" ? `${deck.length} players` : `${serverList.length} servers`}
                 {tag ? <span className="text-white/80">{mode === "servers" ? "#" : ""}{tag}</span> : null}
-                <button type="button" className="text-rv-red underline underline-offset-2" onClick={() => { setQuery(""); setTag(""); setMyBracket(false); setOnlineOnly(false); changeFamily("all"); }}>
+                <button type="button" className="text-rv-red underline underline-offset-2" onClick={() => { setQuery(""); setTag(""); setOnlineOnly(false); changeFamily("all"); }}>
                   Clear
                 </button>
               </p>
             ) : null}
             {mode === "rivals" ? (
-              <SwipeDeck
-                entries={deck}
-                keyOf={(entry) => entry.player.id}
-                nameOf={(entry) => entry.player.name}
-                render={(entry, top) => <RivalCard player={entry.player} sponsoredBy={entry.sponsoredBy} onProfile={top ? () => setProfile(entry.player) : undefined} />}
-                onDecide={(entry, decision) => decide(entry.player, decision === "yes" ? "match" : "pass")}
-                yesLabel="MATCH"
-                noLabel="PASS"
-                more={{ label: "See Full Profile", open: (entry) => setProfile(entry.player) }}
-                empty={{ title: "NO MORE RIVALS", text: "Nobody fits your filters right now.", onReset: () => setPos(0) }}
-              />
+              live && livePlayers === null ? (
+                <p className="rv-loading">Finding players…</p>
+              ) : (
+                <SwipeDeck
+                  entries={deck}
+                  keyOf={(entry) => entry.player.id}
+                  nameOf={(entry) => entry.player.name}
+                  render={(entry, top) => <RivalCard player={entry.player} sponsoredBy={entry.sponsoredBy} onProfile={top ? () => setProfile(entry.player) : undefined} />}
+                  onDecide={(entry, decision) => decide(entry.player, decision === "yes")}
+                  yesLabel="MATCH"
+                  noLabel="PASS"
+                  more={{ label: "See Full Profile", open: (entry) => setProfile(entry.player) }}
+                  empty={
+                    live
+                      ? { title: "YOU'RE ALL CAUGHT UP", text: filterCount ? "Nobody else fits your filters right now." : "You've seen everyone for now. New players join every day.", onReset: loadDeck, resetLabel: "Check again" }
+                      : { title: "NO MORE RIVALS", text: "Nobody fits your filters right now.", onReset: () => setPos(0) }
+                  }
+                />
+              )
+            ) : live && liveServers === null ? (
+              <p className="rv-loading">Loading servers…</p>
             ) : (
               <SwipeDeck
                 entries={serverDeck}
@@ -305,7 +394,11 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
                 }}
                 yesLabel="JOIN"
                 noLabel="SKIP"
-                empty={{ title: "NO SERVERS", text: "Try another platform, search or tag.", onReset: () => setServerPos(0) }}
+                empty={
+                  live && !(liveServers ?? []).length
+                    ? { title: "NO SERVERS LISTED YET", text: "Servers appear here as owners list them. Own one? List it at koba.games/business.", onReset: loadServers, resetLabel: "Check again" }
+                    : { title: "NO SERVERS", text: "Try another platform, search or tag.", onReset: () => setServerPos(0) }
+                }
               />
             )}
           </>
@@ -313,23 +406,19 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
 
         {tab === "friends" ? (
           <div className="rv-page">
-            {friends.length ? <p className="rv-label !mt-1">Matches</p> : null}
-            <ul className="grid gap-2.5">
-              {friends.map((player) => (
-                <li key={player.id}>
-                  <PlayerRow player={player} note="Matched" onOpen={() => setProfile(player)} onChat={() => chatSoon(player)} />
-                </li>
+            {matchList.length ? <p className="rv-label !mt-1">Matches</p> : null}
+            <div className="rv-group">
+              {matchList.map((m) => (
+                <PlayerRow key={m.id} player={m.player} note={m.last ? "Matched · chatting" : "Matched"} onOpen={() => setProfile(m.player)} onChat={() => openChat(m.player, live ? m.id : undefined)} />
               ))}
-            </ul>
-            {requests.length ? <p className="rv-label">Requests sent</p> : null}
-            <ul className="grid gap-2.5">
-              {requests.map((player) => (
-                <li key={player.id}>
-                  <PlayerRow player={player} note="Waiting for them" onOpen={() => setProfile(player)} />
-                </li>
+            </div>
+            {sentList.length ? <p className="rv-label">Requests sent</p> : null}
+            <div className="rv-group">
+              {sentList.map((player) => (
+                <PlayerRow key={player.id} player={player} note="Waiting for them" onOpen={() => setProfile(player)} />
               ))}
-            </ul>
-            {!friends.length && !requests.length ? (
+            </div>
+            {!matchList.length && !sentList.length ? (
               <Empty title="NO FRIENDS YET" text="Swipe right on players in Matchmaking. When they match you back, they show up here." onGo={() => setTab("match")} />
             ) : null}
           </div>
@@ -337,7 +426,30 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
 
         {tab === "chats" ? (
           <div className="rv-page">
-            <Empty title="CHATS ARE COMING" text="Message your matches, with GIFs and stickers. For now, find your next teammate." onGo={() => setTab("match")} />
+            {conversations.length ? (
+              <div className="rv-group">
+                {conversations.map((m) => (
+                  <button key={m.id} type="button" className="rv-convo" onClick={() => openChat(m.player, m.id)}>
+                    <Avatar name={m.player.name} src={m.player.avatar} size={48} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className={`truncate text-[15px] ${m.unread ? "font-bold text-white" : "font-semibold text-white"}`}>{m.player.name}</span>
+                        <span className="shrink-0 text-[12px] text-[#8e8e93]">{m.last ? ago(m.last.at, now) : ""}</span>
+                      </span>
+                      <span className={`block truncate text-[13.5px] ${m.unread ? "text-white" : "text-[#8e8e93]"}`}>
+                        {m.last?.mine ? "You: " : ""}
+                        {m.last?.text}
+                      </span>
+                    </span>
+                    {m.unread ? <span className="rv-unread">{m.unread}</span> : null}
+                  </button>
+                ))}
+              </div>
+            ) : matchList.length ? (
+              <Empty title="SAY HI" text="You have matches waiting. Open one in Friends and start the chat." onGo={() => setTab("friends")} goLabel="Go to Friends" />
+            ) : (
+              <Empty title="NO CHATS YET" text={live ? "Match with players to message them here." : "In the app, you message your matches here."} onGo={() => setTab("match")} />
+            )}
           </div>
         ) : null}
 
@@ -345,14 +457,12 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
           <div className="rv-page">
             <RivalCard player={self} />
             {self.bio ? <p className="mt-4 text-[14px] leading-relaxed text-white/70">{self.bio}</p> : null}
-            {me ? (
-              <p className="mt-3 text-[12.5px] text-[#8e8e93]">Your stats fill in once your game account is linked to a KOBA server.</p>
-            ) : null}
+            {me ? <p className="mt-3 text-[12.5px] text-[#8e8e93]">Your stats fill in once your game account is linked to a KOBA server.</p> : null}
             <div className="mt-6 grid grid-cols-2 gap-3">
-              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => (me ? setScreen("edit") : say("Create an account on your phone to edit your card."))}>
+              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => (me ? setScreen("edit") : say("Create an account to edit your card."))}>
                 <span className="rv-fbtn__in">Edit profile</span>
               </button>
-              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => (me ? setScreen("settings") : say("Create an account on your phone to change settings."))}>
+              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => (me ? setScreen("settings") : say("Create an account to change settings."))}>
                 <span className="rv-fbtn__in">Settings</span>
               </button>
             </div>
@@ -365,7 +475,8 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
           <button key={id} type="button" className={tab === id ? "is-active" : ""} onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}>
             <span className="rv-tabbar__icon">
               <NavIcon name={icon} active={tab === id} className="size-6" />
-              {id === "friends" && friends.length ? <span className="rv-tabbar__count">{friends.length}</span> : null}
+              {id === "chats" && unread ? <span className="rv-tabbar__count">{unread}</span> : null}
+              {id === "friends" && !live && previewMatches.length ? <span className="rv-tabbar__count">{previewMatches.length}</span> : null}
             </span>
             {label}
           </button>
@@ -393,16 +504,6 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
               </button>
             ) : null}
           </label>
-          <p className="rv-label">Sort</p>
-          <div className="rv-seg">
-            {mode === "rivals"
-              ? ([["best", "Closest skill"], ["online", "Online"], ["score", "Top score"]] as const).map(([value, label]) => (
-                  <button key={value} type="button" className={rivalSort === value ? "is-active" : ""} onClick={() => setRivalSort(value)} aria-pressed={rivalSort === value}>{label}</button>
-                ))
-              : ([["players", "Players"], ["wipe", "Wipe soon"], ["queue", "No queue"]] as const).map(([value, label]) => (
-                  <button key={value} type="button" className={serverSort === value ? "is-active" : ""} onClick={() => setServerSort(value)} aria-pressed={serverSort === value}>{label}</button>
-                ))}
-          </div>
           {mode === "rivals" ? (
             <>
               <p className="rv-label">Players</p>
@@ -410,37 +511,74 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
                 <button type="button" className={!onlineOnly ? "is-active" : ""} onClick={() => setOnlineOnly(false)} aria-pressed={!onlineOnly}>Everyone</button>
                 <button type="button" className={onlineOnly ? "is-active" : ""} onClick={() => setOnlineOnly(true)} aria-pressed={onlineOnly}>Online now</button>
               </div>
-              <p className="rv-label">Skill</p>
+            </>
+          ) : (
+            <>
+              <p className="rv-label">Sort</p>
               <div className="rv-seg">
-                <button type="button" className={!myBracket ? "is-active" : ""} onClick={() => setMyBracket(false)} aria-pressed={!myBracket}>Everyone</button>
-                <button type="button" className={myBracket ? "is-active" : ""} onClick={() => setMyBracket(true)} aria-pressed={myBracket}>My bracket</button>
+                {([["wipe", "Wipe soon"], ["players", "Players"], ["queue", "No queue"]] as const).map(([value, label]) => (
+                  <button key={value} type="button" className={serverSort === value ? "is-active" : ""} onClick={() => setServerSort(value)} aria-pressed={serverSort === value}>{label}</button>
+                ))}
               </div>
             </>
+          )}
+          {tags.length ? (
+            <>
+              <p className="rv-label">{mode === "rivals" ? "Playstyle" : "Hashtags"}</p>
+              <ul className="flex flex-wrap gap-1.5">
+                {tags.map((value) => (
+                  <li key={value}>
+                    <button type="button" className={`rv-tag${tag === value ? " is-active" : ""}`} onClick={() => setTag((c) => (c === value ? "" : value))} aria-pressed={tag === value}>
+                      {mode === "servers" ? `#${value}` : value}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : null}
-          <p className="rv-label">{mode === "rivals" ? "Playstyle" : "Hashtags"}</p>
-          <ul className="flex flex-wrap gap-1.5">
-            {tags.map((value) => (
-              <li key={value}>
-                <button type="button" className={`rv-tag${tag === value ? " is-active" : ""}`} onClick={() => setTag((c) => (c === value ? "" : value))} aria-pressed={tag === value}>
-                  {mode === "servers" ? `#${value}` : value}
-                </button>
-              </li>
-            ))}
-          </ul>
           <button type="button" className="rv-fbtn rv-fbtn--red mt-6" onClick={() => setFilters(false)}>
             <span className="rv-fbtn__in">Show {mode === "rivals" ? `${deck.length} players` : `${serverList.length} servers`}</span>
           </button>
         </Sheet>
       ) : null}
 
+      {notices ? (
+        <Sheet title="Notifications" onClose={() => setNotices(false)}>
+          {notifications.length ? (
+            <div className="rv-group mt-4">
+              {notifications.map((m) => (
+                <button key={m.id} type="button" className="rv-convo" onClick={() => { setNotices(false); openChat(m.player, live ? m.id : undefined); }}>
+                  <Avatar name={m.player.name} src={m.player.avatar} size={40} />
+                  <span className="min-w-0 flex-1 text-[14px] text-white">
+                    {m.unread ? (
+                      <><b>{m.player.name}</b> sent you {m.unread === 1 ? "a message" : `${m.unread} messages`}.</>
+                    ) : (
+                      <>You matched with <b>{m.player.name}</b>. Say hi!</>
+                    )}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 text-[14px] text-[#8e8e93]">Nothing new. New matches and messages show up here.</p>
+          )}
+        </Sheet>
+      ) : null}
+
       {match ? (
         <MatchOverlay
-          rival={match}
-          onClose={keepSwiping}
-          onProfile={() => setProfile(match)}
+          rival={match.player}
+          onClose={() => {
+            setMatch(null);
+            if (!live) {
+              setPos(0);
+              setPreviewLikes(0);
+            }
+          }}
+          onProfile={() => setProfile(match.player)}
           onChat={() => {
             setMatch(null);
-            chatSoon(match);
+            openChat(match.player, match.matchId);
           }}
         />
       ) : null}
@@ -448,10 +586,15 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
         <ProfileSheet
           player={profile}
           onClose={() => setProfile(null)}
-          action={friends.some((p) => p.id === profile.id) ? { label: "Start Chatting", run: () => { setProfile(null); setMatch(null); chatSoon(profile); } } : undefined}
+          action={matchIdFor(profile) ? { label: "Message", run: () => { const p = profile; setProfile(null); openChat(p, live ? matchIdFor(p) : undefined); } } : undefined}
+          onReport={live && profile.id !== "me" ? () => { const p = profile; setProfile(null); setReporting(p); } : undefined}
         />
       ) : null}
+      {reporting ? (
+        <ReportSheet player={reporting} onClose={() => setReporting(null)} onDone={() => { const p = reporting; setReporting(null); closeChat(`Thanks. ${p.name} was reported and blocked.`); }} />
+      ) : null}
       {joining ? <JoinSheet server={joining} onClose={() => setJoining(null)} /> : null}
+      {chat ? <ChatScreen matchId={chat.matchId} player={chat.player} onBack={() => { setChat(null); loadMatches(); }} onProfile={() => setProfile(chat.player)} onClosed={closeChat} /> : null}
       {me && screen === "edit" ? <ProfileForm me={me} onBack={() => setScreen("")} onSaved={(next) => { onMe?.(next); setScreen(""); say("Profile saved."); }} /> : null}
       {me && screen === "settings" ? (
         <Settings me={me} onBack={() => setScreen("")} onChanged={(next) => onMe?.(next)} onSignedOut={() => onSignedOut?.()} onEdit={() => setScreen("edit")} />
@@ -465,35 +608,38 @@ export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me
 
 function PlayerRow({ player, note, onOpen, onChat }: { player: Player; note: string; onOpen: () => void; onChat?: () => void }) {
   return (
-    <Hud className="rv-row" inner="flex items-center gap-3 p-2.5" ticks={false}>
+    <div className="rv-row-item">
       <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onOpen}>
-        <span className="rv-ring shrink-0 !p-[2px]">
-          <span className="rv-ring__in">
-            <Avatar name={player.name} src={player.avatar} size={40} />
-          </span>
-          <span className={`rv-online !h-2.5 !w-2.5 !right-0 !bottom-0.5${player.online ? " is-on" : ""}`} />
+        <span className="relative shrink-0">
+          <Avatar name={player.name} src={player.avatar} size={44} />
+          <span className={`rv-online !h-3 !w-3 !right-0 !bottom-0${player.online ? " is-on" : ""}`} />
         </span>
         <span className="min-w-0">
           <span className="block truncate text-[15px] font-semibold text-white">{player.name}</span>
-          <span className="block text-[11.5px] text-white/50">LVL {player.level} · {note}</span>
+          <span className="block text-[12.5px] text-[#8e8e93]">
+            {player.region} · {note}
+          </span>
         </span>
       </button>
       {onChat ? (
-        <button type="button" className="rv-icon-btn" onClick={onChat} aria-label={`Chat with ${player.name}`}>
-          <MessageCircle className="size-[18px]" />
+        <button type="button" className="rv-icon-btn" onClick={onChat} aria-label={`Message ${player.name}`}>
+          <MessageCircle className="size-5" />
         </button>
       ) : null}
-    </Hud>
+    </div>
   );
 }
 
-function Empty({ title, text, onGo }: { title: string; text: string; onGo: () => void }) {
+function Empty({ title, text, onGo, goLabel = "Go to Matchmaking" }: { title: string; text: string; onGo: () => void; goLabel?: string }) {
   return (
     <div className="rv-empty">
       <p className="font-pixel text-[15px] text-white">{title}</p>
       <p className="mx-auto mt-1 max-w-[30ch] text-[13px] text-white/55">{text}</p>
       <button type="button" className="rv-fbtn rv-fbtn--red rv-fbtn--sm rv-fbtn--inline mt-5" onClick={onGo}>
-        <span className="rv-fbtn__in">Go to Matchmaking</span>
+        <span className="rv-fbtn__in">
+          {goLabel === "Check again" ? <RotateCcw className="size-4" /> : null}
+          {goLabel}
+        </span>
       </button>
     </div>
   );

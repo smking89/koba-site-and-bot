@@ -8,7 +8,7 @@ import { RivalCard } from "./card/RivalCard";
 import { Sheet } from "./Sheet";
 
 /** A player's full profile: card, bio, playstyle tags and links. */
-export function ProfileSheet({ player, onClose, action }: { player: Player; onClose: () => void; action?: { label: string; run: () => void } }) {
+export function ProfileSheet({ player, onClose, action, onReport }: { player: Player; onClose: () => void; action?: { label: string; run: () => void }; onReport?: () => void }) {
   const bracket = bracketOf(player.score);
   return (
     <Sheet title={player.name} kicker="PROFILE" onClose={onClose}>
@@ -29,6 +29,11 @@ export function ProfileSheet({ player, onClose, action }: { player: Player; onCl
       {action ? (
         <button type="button" className="rv-fbtn rv-fbtn--red mt-6" onClick={action.run}>
           <span className="rv-fbtn__in">{action.label}</span>
+        </button>
+      ) : null}
+      {onReport ? (
+        <button type="button" className="mt-4 w-full py-2 text-center text-[13.5px] text-[#8e8e93] hover:text-white" onClick={onReport}>
+          Report {player.name}
         </button>
       ) : null}
     </Sheet>

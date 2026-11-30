@@ -6,7 +6,7 @@ import { RivalsApp } from "./RivalsApp";
 import { LogIn, Register, Welcome } from "./account/Auth";
 import { ProfileForm } from "./account/ProfileForm";
 
-type View = "loading" | "welcome" | "login" | "register" | "setup" | "app";
+type View = "loading" | "welcome" | "login" | "register" | "setup" | "app" | "tour";
 type Session = { session: { accountId?: string } | null; providers: { discord: boolean; xbox: boolean } };
 
 /**
@@ -41,8 +41,9 @@ export function Root() {
   }, [load]);
 
   if (preview) return <RivalsApp me={null} />;
+  if (view === "tour") return <RivalsApp me={null} previewBanner={{ onCreate: () => setView("register"), onExit: () => setView("welcome") }} />;
   if (view === "loading") return <div className="rv-splash"><img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={56} height={56} /></div>;
-  if (view === "welcome") return <Welcome onLogIn={() => setView("login")} onRegister={() => setView("register")} />;
+  if (view === "welcome") return <Welcome onLogIn={() => setView("login")} onRegister={() => setView("register")} onTour={() => setView("tour")} />;
   if (view === "login") return <LogIn providers={providers} onBack={() => setView("welcome")} onDone={load} onRegister={() => setView("register")} />;
   if (view === "register") return <Register providers={providers} onBack={() => setView("welcome")} onDone={load} onLogIn={() => setView("login")} />;
   if (view === "setup" && me) return <ProfileForm me={me} first onSaved={(next) => { setMe(next); setView("app"); }} />;

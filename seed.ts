@@ -589,6 +589,8 @@ export type Account = {
   clockFormat?: "12h" | "24h";
   /** The KOBA Rivals swipe-card profile (rivals.ts). */
   rivals?: import("./rivals.ts").RivalsProfile;
+  /** Last time this player used KOBA Rivals (for the online dot). */
+  rivalsSeenAt?: number;
   role: "owner" | "player";
   createdAt: number;
 };
@@ -652,6 +654,8 @@ export type PublicPageContent = {
   mapImage?: string;
   /** A link to the server's map on RCE Maps (console) or Just Wiped (PC). */
   mapUrl?: string;
+  /** The server's KOBA Rivals card details (rivals.ts). */
+  rivals?: import("./rivals.ts").RivalsListing;
   socials: Record<string, string>;
   show: { shop: boolean; marketplace: boolean; clans: boolean };
 };

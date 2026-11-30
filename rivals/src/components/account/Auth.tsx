@@ -9,7 +9,7 @@ import { ErrorText, Field, Screen } from "./Screen";
 type Providers = { discord: boolean; xbox: boolean };
 
 /** What a signed-out phone sees first. */
-export function Welcome({ onLogIn, onRegister }: { onLogIn: () => void; onRegister: () => void }) {
+export function Welcome({ onLogIn, onRegister, onTour }: { onLogIn: () => void; onRegister: () => void; onTour: () => void }) {
   return (
     <section className="rv-welcome">
       <header className="rv-welcome__top">
@@ -39,6 +39,9 @@ export function Welcome({ onLogIn, onRegister }: { onLogIn: () => void; onRegist
         </button>
         <button type="button" className="rv-fbtn rv-fbtn--white" onClick={onLogIn}>
           <span className="rv-fbtn__in">Log in</span>
+        </button>
+        <button type="button" className="rv-welcome__tour" onClick={onTour}>
+          See how it works
         </button>
         <p className="rv-welcome__fine">
           Own a server? <a href="/business">List it on KOBA Rivals</a>

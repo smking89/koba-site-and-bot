@@ -30,7 +30,7 @@ import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
-import { normalizeRivalsProfile, rivalsMe } from "./rivals.ts";
+import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -1236,6 +1236,11 @@ function publicPageContent(body: Record<string, any>, accountId: string, existin
     banner: normalizePublicImage(body.banner, "banner", draft?.banner),
     mapImage: normalizePublicImage(body.mapImage, "map image", draft?.mapImage),
     mapUrl: normalizeMapUrl(body.mapUrl),
+    rivals: (() => {
+      const listing = normalizeListing(body.rivals);
+      if (listing && "error" in listing) throw new PublicPageError(listing.error);
+      return listing;
+    })(),
     socials,
     show,
   };
@@ -4708,6 +4713,69 @@ async function handleRequest(req: any, res: any) {
     return json(res, 200, rivalsMe(account, profileFor(session).avatar));
   }
 
+  // The server list is public: published Business listings marked "List on KOBA Rivals".
+  if (path === "/api/rivals/servers" && req.method === "GET") {
+    return json(res, 200, { ok: true, servers: rivalsServers(db.publicPages ?? [], Date.now()) });
+  }
+
+  // Matchmaking, matches and chat. Everything here needs a player with a card.
+  if (path.startsWith("/api/rivals/") && path !== "/api/rivals/me") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!account.rivals) return json(res, 409, { ok: false, error: "Set up your card first." });
+    const now = Date.now();
+    if (now - (account.rivalsSeenAt ?? 0) > 60_000) {
+      account.rivalsSeenAt = now;
+      save();
+    }
+    const avatarOf = (id: string) => db.profileImages?.[`account:${id}`]?.avatar;
+    const newId = () => randomUUID().slice(0, 12);
+    const store = db as any;
+    if (path === "/api/rivals/deck" && req.method === "GET") {
+      return json(res, 200, { ok: true, players: rivalsDeck(store, account, { family: url.searchParams.get("family") || "all" }, avatarOf, now) });
+    }
+    if (path === "/api/rivals/swipe" && req.method === "POST") {
+      const body = await readBody(req);
+      const result = rivalsSwipe(store, account, String(body.id ?? ""), Boolean(body.like), now, newId);
+      if (!result.ok) return json(res, 404, result);
+      save();
+      return json(res, 200, result);
+    }
+    if (path === "/api/rivals/matches" && req.method === "GET") {
+      return json(res, 200, { ok: true, ...rivalsMatches(store, account, avatarOf, now) });
+    }
+    const chat = /^\/api\/rivals\/matches\/([a-z0-9-]{6,40})\/(messages|unmatch)$/.exec(path);
+    if (chat && chat[2] === "messages" && req.method === "GET") {
+      const result = rivalsMessages(store, account, chat[1], now);
+      if (!result.ok) return json(res, 404, result);
+      save();
+      return json(res, 200, result);
+    }
+    if (chat && chat[2] === "messages" && req.method === "POST") {
+      const body = await readBody(req);
+      const result = rivalsSend(store, account, chat[1], body.text, now, newId);
+      if (!result.ok) return json(res, 400, result);
+      save();
+      return json(res, 200, result);
+    }
+    if (chat && chat[2] === "unmatch" && req.method === "POST") {
+      const result = rivalsUnmatch(store, account, chat[1], now);
+      if (!result.ok) return json(res, 404, result);
+      save();
+      return json(res, 200, result);
+    }
+    if (path === "/api/rivals/report" && req.method === "POST") {
+      const body = await readBody(req);
+      const result = rivalsReport(store, account, String(body.id ?? ""), body.reason, body.detail, now, newId);
+      if (!result.ok) return json(res, 404, result);
+      audit(account.email || account.name, "Rivals report", `${String(body.reason ?? "Other")} about ${String(body.id ?? "")}`);
+      save();
+      return json(res, 200, result);
+    }
+    return json(res, 404, { ok: false, error: "Not found." });
+  }
+
   if (path === "/api/auth/password" && req.method === "POST") {
     const session = sessionOf(req);
     const account = accountForSession(session);
@@ -4744,6 +4812,7 @@ async function handleRequest(req: any, res: any) {
       return json(res, 401, { ok: false, error: "Your password is incorrect." });
     }
     db.accounts = db.accounts.filter((a) => a.id !== account.id);
+    rivalsForget(db as any, account.id);
     if (db.profileImages) delete db.profileImages[`account:${account.id}`];
     for (const [token, other] of sessions) if (other.accountId === account.id) sessions.delete(token);
     audit(account.email || account.name, "Account deleted", "Deleted by the player from KOBA Rivals settings");

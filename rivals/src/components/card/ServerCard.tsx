@@ -44,9 +44,15 @@ export function ServerCard({ server, now, sponsoredBy, activeTag, onTag, onJoin 
         </span>
         {sponsoredBy ? <span className="rv-sponsor">Sponsored · {sponsoredBy}</span> : null}
         <span className="rv-chip rv-chip--live absolute right-3 top-3">
-          <span className="rv-dot" aria-hidden />
+          {server.players === undefined ? null : <span className="rv-dot" aria-hidden />}
           <span>
-            <LiveNumber value={server.players} />/{server.maxPlayers} • <LiveNumber value={server.queue} /> Queue
+            {server.players === undefined ? (
+              <>Up to {server.maxPlayers}</>
+            ) : (
+              <>
+                <LiveNumber value={server.players} />/{server.maxPlayers} • <LiveNumber value={server.queue ?? 0} /> Queue
+              </>
+            )}
           </span>
         </span>
         <div className="absolute bottom-2 left-3 right-3 flex items-end justify-between gap-3">
@@ -81,7 +87,7 @@ export function ServerCard({ server, now, sponsoredBy, activeTag, onTag, onJoin 
           <StatTile label="Gather Rate" value={server.gather} highlight />
           <StatTile label="Wipes" value={server.wipeSchedule} />
           <StatTile label="Map Size" value={server.mapSize.toLocaleString("en-US")} />
-          <StatTile label="FPS" value={<LiveNumber value={server.fps} />} />
+          {server.fps === undefined ? <StatTile label="Max Players" value={server.maxPlayers.toLocaleString("en-US")} /> : <StatTile label="FPS" value={<LiveNumber value={server.fps} />} />}
         </StatGrid>
         <TagRow tags={server.hashtags.slice(0, 4)} hash active={activeTag} onTag={onTag} />
         <div className="flex items-center justify-between gap-3 pt-0.5">

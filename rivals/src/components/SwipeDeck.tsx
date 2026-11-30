@@ -19,7 +19,7 @@ export type SwipeDeckProps<T> = {
   noLabel: string;
   /** A link under the card ("See Full Profile"). */
   more?: { label: string; open: (entry: T) => void };
-  empty: { title: string; text: string; onReset: () => void };
+  empty: { title: string; text: string; onReset: () => void; resetLabel?: string };
 };
 
 /** One card at a time: drag right (or tap ✓) for yes, drag left (or tap ✕) for no. */
@@ -61,7 +61,7 @@ export function SwipeDeck<T>({ entries, keyOf, nameOf, render, onDecide, yesLabe
           <button type="button" className="rv-fbtn rv-fbtn--white rv-fbtn--sm rv-fbtn--inline mt-5" onClick={empty.onReset}>
             <span className="rv-fbtn__in">
               <RotateCcw className="size-4" aria-hidden />
-              Start over
+              {empty.resetLabel ?? "Start over"}
             </span>
           </button>
         </div>
