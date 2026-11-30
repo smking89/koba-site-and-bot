@@ -17,7 +17,7 @@ export function RivalHead({ player, sponsoredBy, onProfile }: { player: Player; 
   return (
     <div className="rv-card__head">
       <span className="rv-mini rv-mini--l" title={PLATFORM_LABEL[player.platform]}>
-        <PlatformIcon platform={player.platform} className="size-[18px]" />
+        <PlatformIcon platform={player.platform} className="size-[18px] text-white" />
       </span>
       {sponsoredBy ? <span className="rv-sponsor">Sponsored · {sponsoredBy}</span> : null}
       {onProfile ? (

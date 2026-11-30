@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { ErrorText } from "./Screen";
@@ -27,9 +28,9 @@ export function Reactivate({ lifecycle, onDone, onSignedOut }: { lifecycle: Excl
   return (
     <section className="rv-welcome">
       <header className="rv-welcome__top">
-        <a href="/" aria-label="KOBA Rivals home">
+        <Link href="/" aria-label="KOBA Rivals home">
           <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
-        </a>
+        </Link>
       </header>
       <div className="rv-welcome__hero">
         <h1 className="font-pixel text-[28px] leading-tight text-white">{deleted ? "Restore your account?" : "Welcome back"}</h1>

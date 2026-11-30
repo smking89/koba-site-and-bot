@@ -96,7 +96,7 @@ const guildPlan = async (guild) => (await call(`/api/internal/guild-plan/${guild
 
 try {
   await new Promise((resolve) => stripe.listen(0, "127.0.0.1", resolve));
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "account-lifecycle.ts"]) cpSync(join(ROOT, file), join(temp, file));
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "account-lifecycle.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
   const env = {
     ...process.env,

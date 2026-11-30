@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { api } from "@/lib/api";
@@ -13,9 +14,9 @@ export function Welcome({ onLogIn, onRegister, onTour }: { onLogIn: () => void; 
   return (
     <section className="rv-welcome">
       <header className="rv-welcome__top">
-        <a href="/" aria-label="KOBA Rivals home">
+        <Link href="/" aria-label="KOBA Rivals home">
           <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
-        </a>
+        </Link>
         <button type="button" className="rv-welcome__login" onClick={onLogIn}>
           Log in
         </button>

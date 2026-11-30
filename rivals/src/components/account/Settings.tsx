@@ -59,7 +59,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
 }
 
 export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = "" }: { me: Me; onBack: () => void; onChanged: (me: Me) => void; onSignedOut: () => void; onEdit: () => void; notice?: string }) {
-  const [view, setView] = useState<"main" | "password" | "delete" | "deactivate">("main");
+  const [view, setView] = useState<"main" | "password" | "delete" | "deactivate" | "username">("main");
   const [msg, setMsg] = useState(notice);
   const saveToggle = async (key: "discoverable" | "showOnline", value: boolean) => {
     const res = await api<Me>("/api/rivals/me", { [key]: value });
@@ -72,6 +72,7 @@ export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = 
   };
 
   if (view === "password") return <PasswordForm hasPassword={me.account.hasPassword} onBack={() => setView("main")} onDone={() => { setView("main"); setMsg("Password saved. Other devices were signed out."); }} />;
+  if (view === "username") return <UsernameForm current={me.account.username} onBack={() => setView("main")} onDone={(username) => { onChanged({ ...me, account: { ...me.account, username } }); setView("main"); setMsg(username ? `Your page is live at koba.games/@${username}` : "Username removed. Your public page is off."); }} />;
   if (view === "delete" || view === "deactivate") return <CloseForm kind={view} hasPassword={me.account.hasPassword} onBack={() => setView("main")} onDone={onSignedOut} />;
 
   return (
@@ -81,6 +82,8 @@ export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = 
         <p className="rv-label !mt-0">Account</p>
         <div className="rv-group">
           <Row label="Edit profile" onClick={onEdit} />
+          <Row label="Username" value={me.account.username ? `@${me.account.username}` : "Not set"} onClick={() => setView("username")} />
+          {me.account.username ? <Row label="Your public page" value={`koba.games/@${me.account.username}`} href={`/@${me.account.username}`} /> : null}
           <Row label="Email" value={me.account.email || "Not set"} />
           <Row label="KOBA ID" value={me.account.kobaId} />
           <Row label={me.account.hasPassword ? "Change password" : "Set a password"} onClick={() => setView("password")} />
@@ -199,6 +202,43 @@ function CloseForm({ kind, hasPassword, onBack, onDone }: { kind: "deactivate" |
         <button type="submit" className="rv-fbtn rv-fbtn--red" disabled={busy || confirm !== copy.word}>
           <span className="rv-fbtn__in">{busy ? copy.busy : copy.button}</span>
         </button>
+      </form>
+    </Screen>
+  );
+}
+
+/** The username is the address of the player's public page: koba.games/@username. */
+function UsernameForm({ current, onBack, onDone }: { current: string; onBack: () => void; onDone: (username: string) => void }) {
+  const [value, setValue] = useState(current);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const clean = value.trim().replace(/^@/, "").toLowerCase();
+  const save = async (next: string) => {
+    setBusy(true);
+    const res = await api<{ username: string }>("/api/auth/username", { username: next });
+    setBusy(false);
+    if (!res.ok) return setError(res.error);
+    onDone(res.username);
+  };
+  return (
+    <Screen title="Username" onBack={onBack}>
+      <form className="rv-form" onSubmit={(event) => { event.preventDefault(); save(clean); }}>
+        <Field label="Username" hint="3 to 20 letters, numbers or underscores. Anyone with the link can see your page: your card, score and links. Never your email.">
+          <span className="rv-input">
+            <span className="text-[#8e8e93]">@</span>
+            <input value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={21} placeholder="yourname" required />
+          </span>
+        </Field>
+        <p className="text-[13px] text-white/55">Your page: <span className="text-white">koba.games/@{clean || "yourname"}</span></p>
+        <ErrorText text={error} />
+        <button type="submit" className="rv-fbtn rv-fbtn--red" disabled={busy || !clean || clean === current}>
+          <span className="rv-fbtn__in">{busy ? "Saving…" : "Save username"}</span>
+        </button>
+        {current ? (
+          <button type="button" className="rv-fbtn rv-fbtn--white" disabled={busy} onClick={() => save("")}>
+            <span className="rv-fbtn__in">Remove username and turn off my page</span>
+          </button>
+        ) : null}
       </form>
     </Screen>
   );

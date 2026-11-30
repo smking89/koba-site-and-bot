@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink, Play, Timer } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Map as MapIcon, Play, Timer, X } from "lucide-react";
 import type { Server } from "@/lib/types";
 import { countdown, PLATFORM_LABEL } from "@/lib/brackets";
 import { PlatformIcon } from "../brand-icons";
@@ -23,13 +24,38 @@ function sinceWipe(at: number, now: number) {
   return hours < 48 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
+/** Scrolling this far (in any scroller) closes an open map. */
+const SCROLL_TO_CLOSE = 36;
+
 export function ServerCard({ server, now, sponsoredBy, activeTag, onTag, onJoin }: ServerCardProps) {
+  // "View map" grows the map strip into the whole square map, and it eases back once the player scrolls.
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapWidth, setMapWidth] = useState(0);
+  const mapBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mapOpen || !mapBox.current) return;
+    // Where every scroller around the card was when the map opened; moving one far enough closes it.
+    const start = new Map<EventTarget, number>([[window, window.scrollY]]);
+    for (let node = mapBox.current.parentElement; node; node = node.parentElement) start.set(node, node.scrollTop);
+    const onScroll = (event: Event) => {
+      const target = event.target === document ? window : event.target;
+      if (!target || !start.has(target)) return;
+      const now = target === window ? window.scrollY : (target as Element).scrollTop;
+      if (Math.abs(now - start.get(target)!) > SCROLL_TO_CLOSE) setMapOpen(false);
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
+  }, [mapOpen]);
+  const toggleMap = () => {
+    setMapWidth(mapBox.current?.clientWidth ?? 0);
+    setMapOpen((open) => !open);
+  };
   const wipeSoon = server.wipeAt - now < 86_400_000;
   const wipeProgress = Math.min(1, Math.max(0, (now - server.lastWipeAt) / Math.max(1, server.wipeAt - server.lastWipeAt)));
   const platforms = server.platforms.map((platform) => PLATFORM_LABEL[platform]).join(" and ");
   return (
     <Hud as="article" className="rv-server" aria-label={`${server.name}, ${platforms} server`}>
-      <div className="rv-server__map">
+      <div ref={mapBox} className={`rv-server__map${mapOpen ? " is-open" : ""}`} style={mapOpen && mapWidth ? { height: mapWidth } : undefined}>
         {server.mapImage ? (
           <img src={server.mapImage} alt="" className="absolute inset-0 size-full object-cover" />
         ) : (
@@ -38,7 +64,7 @@ export function ServerCard({ server, now, sponsoredBy, activeTag, onTag, onJoin 
         <div className="absolute inset-0 bg-gradient-to-t from-[#0f0f11] via-black/10 to-black/40" aria-hidden />
         <span className="rv-chip absolute left-3 top-3">
           {server.platforms.map((platform) => (
-            <PlatformIcon key={platform} platform={platform} className="size-4" title={PLATFORM_LABEL[platform]} />
+            <PlatformIcon key={platform} platform={platform} className="size-4 text-white" title={PLATFORM_LABEL[platform]} />
           ))}
           {server.family === "pc" ? "PC" : "Console"}
         </span>
@@ -60,11 +86,11 @@ export function ServerCard({ server, now, sponsoredBy, activeTag, onTag, onJoin 
             <h3 className="truncate text-[16px] font-semibold text-white">{server.name}</h3>
             <p className="truncate text-[11.5px] text-white/60">{server.region} · {server.mapSize} map</p>
           </div>
-          {server.mapUrl ? (
-            <a className="rv-maplink" href={server.mapUrl} target="_blank" rel="noopener noreferrer" aria-label={`View ${server.name} map on ${server.family === "pc" ? "Just Wiped" : "RCE Maps"}`}>
-              View map
-              <ExternalLink className="size-3.5" aria-hidden />
-            </a>
+          {server.mapImage ? (
+            <button type="button" className="rv-maplink" onClick={toggleMap} aria-expanded={mapOpen} aria-label={mapOpen ? "Hide the map" : `View the ${server.name} map`}>
+              {mapOpen ? "Hide map" : "View map"}
+              {mapOpen ? <X className="size-3.5" aria-hidden /> : <MapIcon className="size-3.5" aria-hidden />}
+            </button>
           ) : null}
         </div>
       </div>

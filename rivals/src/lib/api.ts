@@ -19,7 +19,7 @@ export type RivalsProfile = {
 
 export type Me = {
   profile: RivalsProfile | null;
-  account: { name: string; email: string; kobaId: string; role: "player" | "owner"; hasPassword: boolean; linked: { discord: boolean; xbox: boolean }; avatar: string; createdAt: number };
+  account: { name: string; username: string; email: string; kobaId: string; role: "player" | "owner"; hasPassword: boolean; linked: { discord: boolean; xbox: boolean }; avatar: string; createdAt: number };
   stats: { level: number; exp: number; kills: number; deaths: number; wipes: number; raids: number; hours: number; score: number };
   options: { tags: string[] };
 };

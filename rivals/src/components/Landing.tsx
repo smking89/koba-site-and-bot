@@ -1,12 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
 
 /** What big screens see: the pitch, with the live app running inside a phone. */
 export function Landing() {
   const [showPhone, setShowPhone] = useState(false);
+  const screen = useRef<HTMLDivElement>(null);
+  // The app inside is a 390 × 844 phone screen, scaled to whatever height the frame has.
+  useEffect(() => {
+    const node = screen.current;
+    if (!node) return;
+    const fit = () => node.style.setProperty("--rv-phone-scale", String(node.clientHeight / 844));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     // Only the top window on a big screen embeds the app, so the app inside never embeds itself again.
     const wide = window.matchMedia("(min-width: 1024px)");
@@ -40,8 +51,7 @@ export function Landing() {
         </section>
 
         <div className="rv-phone" aria-label="KOBA Rivals running on a phone">
-          <span className="rv-phone__notch" aria-hidden />
-          <div className="rv-phone__screen">
+          <div className="rv-phone__screen" ref={screen}>
             {showPhone ? <iframe src="/?preview=1" title="KOBA Rivals app preview" /> : <div className="rv-phone__fallback">KOBA RIVALS</div>}
           </div>
         </div>

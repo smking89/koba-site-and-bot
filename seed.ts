@@ -591,6 +591,8 @@ export type Account = {
   rivals?: import("./rivals.ts").RivalsProfile;
   /** Last time this player used KOBA Rivals (for the online dot). */
   rivalsSeenAt?: number;
+  /** The KOBA username, lower case: the public page is koba.games/@username. */
+  username?: string;
   /** Set while the account is deactivated or deleted; a deleted account is removed 30 days after closedAt. */
   status?: "deactivated" | "deleted";
   closedAt?: number;

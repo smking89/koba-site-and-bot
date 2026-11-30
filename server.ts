@@ -30,6 +30,7 @@ import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
+import { cleanUsername, findByUsername, publicPlayer } from "./usernames.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
@@ -4695,8 +4696,9 @@ async function handleRequest(req: any, res: any) {
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
       const token = startSession(sessionFor(account));
-      // Players go back to KOBA Rivals; Business accounts to their dashboard.
-      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: account.role === "player" ? "/" : "/business/app/" });
+      // Back to where sign-in started: KOBA Rivals, or the Business dashboard (which asks a new account what it is,
+      // and offers a player account the switch to Business).
+      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: pending.from === "rivals" ? "/" : "/business/app/" });
       return res.end();
     } catch (err) {
       return fail(err instanceof Error ? err.message : "Sign-in failed.");
@@ -4727,7 +4729,36 @@ async function handleRequest(req: any, res: any) {
       session.region = result.profile.region;
       save();
     }
-    return json(res, 200, rivalsMe(account, profileFor(session).avatar));
+    const me = rivalsMe(account, profileFor(session).avatar);
+    return json(res, 200, { ...me, account: { ...me.account, username: account.username ?? "" } });
+  }
+
+  // Usernames: one per account, the address of the player's public page (koba.games/@username).
+  if (path === "/api/auth/username" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const body = await readBody(req);
+    if (String(body?.username ?? "").trim() === "") {
+      delete account.username;
+      save();
+      return json(res, 200, { ok: true, username: "" });
+    }
+    const result = cleanUsername(body?.username);
+    if (!result.ok) return json(res, 400, result);
+    const owner = findByUsername(db.accounts as any[], result.username);
+    if (owner && owner.id !== account.id) return json(res, 409, { ok: false, error: "That username is taken. Try another." });
+    account.username = result.username;
+    save();
+    return json(res, 200, { ok: true, username: result.username });
+  }
+
+  const publicPlayerPath = /^\/api\/players\/([^/]+)$/.exec(path);
+  if (publicPlayerPath && req.method === "GET") {
+    const owner = findByUsername(db.accounts as any[], decodeURIComponent(publicPlayerPath[1]));
+    const player = owner ? publicPlayer(owner, db.profileImages?.[`account:${owner.id}`]?.avatar, Date.now()) : null;
+    if (!player) return json(res, 404, { ok: false, error: "No player has that username." });
+    return json(res, 200, { ok: true, player });
   }
 
   // The server list is public: published Business listings marked "List on KOBA Rivals".
@@ -6127,6 +6158,11 @@ async function handleRequest(req: any, res: any) {
 
   // KOBA Rivals is the front door at the root; server owners have /business (the pitch) and
   // /business/app (their dashboard). The old /app address redirects, keeping any query string.
+  // A player's public page: koba.games/@username (the Rivals build's /u page reads the name from the address).
+  if (/^\/@[A-Za-z0-9_]{1,30}\/?$/.test(path) && (req.method === "GET" || req.method === "HEAD")) {
+    const page = join(RIVALS_OUT, "u", "index.html");
+    if (existsSync(page)) return serveFile(res, page, "no-store", req.method === "HEAD");
+  }
   if (path === "/" || path === "") {
     const rivals = join(RIVALS_OUT, "index.html");
     return serveFile(res, existsSync(rivals) ? rivals : join(PUBLIC, "business.html"), "no-store", req.method === "HEAD");

@@ -77,8 +77,9 @@ button:disabled { cursor: default; }
 .rv-deck__card.is-settling { transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .rv-deck__card.is-out { transition: transform 0.34s ease-in, opacity 0.34s ease-in; opacity: 0; }
 .rv-deck__ghost { position: absolute; inset: 0; overflow: hidden; border-radius: 16px; pointer-events: none; }
-.rv-deck__ghost--1 { z-index: 2; transform: translate(-8px, -10px) rotate(-2deg); opacity: 0.7; filter: brightness(0.6); }
-.rv-deck__ghost--2 { z-index: 1; transform: translate(8px, -16px) rotate(2.2deg); opacity: 0.5; filter: brightness(0.45); }
+/* The next card waits fully behind the top one: it only shows while the top card is dragged away. */
+.rv-deck__ghost--1 { z-index: 2; transform: scale(0.96); filter: brightness(0.6); }
+.rv-deck__ghost--2 { display: none; }
 .rv-stamp { position: absolute; z-index: 5; top: 26px; padding: 2px 10px; border-radius: 8px; font-family: var(--font-pixel); font-weight: 700; font-size: 24px; letter-spacing: 0.06em; border: 3px solid; background: rgba(0, 0, 0, 0.6); pointer-events: none; opacity: 0; }
 .rv-stamp--match { left: 16px; color: var(--rv-green); transform: rotate(-12deg); }
 .rv-stamp--pass { right: 16px; color: var(--rv-red); transform: rotate(12deg); }
@@ -133,7 +134,12 @@ button.rv-mini:hover { color: #fff; }
 /* Servers */
 .rv-servers { display: grid; gap: 14px; padding: 0 16px 20px; }
 .rv-server { --edge: var(--rv-border); --fill: var(--rv-surface); animation: rv-in 0.3s ease-out both; }
-.rv-server__map { position: relative; height: 124px; overflow: hidden; }
+.rv-server__map { position: relative; height: 124px; overflow: hidden; transition: height 0.9s cubic-bezier(0.4, 0, 0.2, 1); }
+.rv-server__map > :not(img):not(:has(.rv-maplink)) { transition: opacity 0.6s ease; }
+/* Open: the whole square map, with the labels faded out of its way. */
+.rv-server__map.is-open > :not(img):not(:has(.rv-maplink)) { opacity: 0; pointer-events: none; }
+.rv-server__map h3, .rv-server__map p { transition: opacity 0.6s ease; }
+.rv-server__map.is-open h3, .rv-server__map.is-open p { opacity: 0; }
 .rv-server .rv-stats { padding: 4px 6px 4px; }
 .rv-maplink { flex: none; display: inline-flex; align-items: center; gap: 4px; padding-bottom: 2px; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
 .rv-maplink:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -298,10 +304,10 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-land__foot a:hover { color: #fff; }
 
 /* The phone that holds the live app */
-.rv-phone { position: relative; width: 350px; height: clamp(560px, calc(100vh - 170px), 740px); padding: 10px; border-radius: 48px; background: #1c1c20; border: 1px solid #2e2e33; }
-.rv-phone__screen { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 38px; background: #000; }
-.rv-phone__screen iframe { display: block; width: 100%; height: 100%; border: 0; }
-.rv-phone__notch { position: absolute; z-index: 2; top: 8px; left: 50%; width: 90px; height: 22px; transform: translateX(-50%); border-radius: 999px; background: #000; pointer-events: none; }
+.rv-phone { position: relative; height: clamp(560px, calc(100vh - 150px), 820px); padding: 10px; border-radius: 48px; background: #1c1c20; border: 1px solid #2e2e33; }
+.rv-phone__screen { position: relative; height: 100%; aspect-ratio: 390 / 844; overflow: hidden; border-radius: 38px; background: #000; }
+/* The app runs on a real 390 × 844 phone screen, scaled to fit the frame (Landing sets --rv-phone-scale), so nothing is squeezed or cut off. */
+.rv-phone__screen iframe { display: block; width: 390px; height: 844px; border: 0; transform: scale(var(--rv-phone-scale, 0.8)); transform-origin: 0 0; }
 .rv-phone__fallback { display: grid; place-items: center; height: 100%; font-family: var(--font-pixel); color: #fff; }
 }
 
@@ -328,4 +334,42 @@ a.rv-social:hover { transform: translateY(-1px); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+/* ── Public player page: koba.games/@username ─────────────────────────── */
+.rv-pub { position: relative; min-height: 100dvh; overflow: hidden; background: #08080a; color: #fff; }
+.rv-pub__bg { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: blur(42px) brightness(0.28) saturate(1.2); transform: scale(1.1); pointer-events: none; }
+.rv-pub__top { position: relative; z-index: 1; width: min(100% - 32px, 1040px); margin: 0 auto; padding: 22px 0 0; }
+.rv-pub__grid { position: relative; z-index: 1; display: grid; gap: 40px; align-items: center; width: min(100% - 32px, 1040px); margin: 0 auto; padding: 28px 0 32px; }
+.rv-pub__who { display: grid; justify-items: center; text-align: center; }
+.rv-pub__photo { position: relative; padding: 5px; border-radius: 999px; border: 5px solid var(--rv-red); }
+.rv-pub__photo .rv-avatar-img, .rv-pub__photo .rv-avatar-none { border-radius: 999px; }
+.rv-pub__online { position: absolute; right: 12px; bottom: 12px; width: 20px; height: 20px; border-radius: 999px; background: #22c55e; border: 3px solid #08080a; }
+.rv-pub__name { margin-top: 18px; font-family: var(--font-pixel); font-weight: 700; font-size: clamp(40px, 9vw, 72px); line-height: 1; overflow-wrap: anywhere; }
+.rv-pub__handle { margin-top: 8px; font-size: 17px; font-weight: 700; color: var(--rv-red); }
+.rv-pub__line { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 8px; font-size: 14px; color: #d4d4d8; }
+.rv-pub__bio { max-width: 40ch; margin-top: 12px; font-size: 15px; line-height: 1.55; color: #a1a1aa; }
+.rv-pub__score { display: grid; gap: 14px; justify-items: center; margin-top: 24px; }
+.rv-pub__label { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #a1a1aa; }
+.rv-pub__big { display: block; font-family: var(--font-pixel); font-weight: 700; font-size: 56px; line-height: 1.05; color: var(--rv-red); }
+.rv-pub__stats { display: flex; gap: 26px; }
+.rv-pub__stats dt { font-size: 12px; color: #a1a1aa; }
+.rv-pub__stats dd { font-size: 20px; font-weight: 700; }
+.rv-pub__links { display: grid; gap: 14px; width: 100%; max-width: 420px; justify-self: center; }
+.rv-pub__link { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; padding: 0 22px 0 26px; border-radius: 999px; font-size: 16px; font-weight: 700; color: #fff; transition: transform 0.15s ease, filter 0.15s ease; }
+.rv-pub__link:hover { transform: translateY(-2px); filter: brightness(1.1); }
+.rv-pub__link--discord { background: linear-gradient(90deg, #4752c4, #6b77f5); }
+.rv-pub__link--twitch { background: linear-gradient(90deg, #6f2fd6, #a46bff); }
+.rv-pub__link--kick { background: linear-gradient(90deg, #198a08, #2fc414); }
+.rv-pub__link--youtube { background: linear-gradient(90deg, #b8001f, #ff1f45); }
+.rv-pub__link--website { background: linear-gradient(90deg, #3f3f46, #5f5f68); }
+.rv-pub__link--koba { background: linear-gradient(90deg, #a10601, #f80801); }
+.rv-pub__foot { position: relative; z-index: 1; padding-bottom: 28px; text-align: center; font-family: var(--font-pixel); font-weight: 700; color: #52525b; }
+.rv-pub--empty { display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; text-align: center; }
+.rv-pub__missing { margin-top: 12px; font-family: var(--font-pixel); font-weight: 700; font-size: 28px; }
+@media (min-width: 900px) {
+  .rv-pub__grid { grid-template-columns: 1fr 420px; gap: 64px; min-height: calc(100dvh - 160px); }
+  .rv-pub__who { justify-items: end; text-align: right; }
+  .rv-pub__line { justify-content: flex-end; }
+  .rv-pub__score { justify-items: end; }
 }
