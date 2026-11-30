@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "KOBA Rivals",
+    "slug": "koba-rivals",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/koba-mark.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "games.koba.rivals",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "associatedDomains": [
+        "applinks:koba.games"
+      ]
+    },
+    "android": {
+      "package": "games.koba.rivals",
+      "adaptiveIcon": {
+        "backgroundColor": "#08080a",
+        "foregroundImage": "./assets/koba-mark.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-font",
+      "expo-splash-screen",
+      "expo-image"
+    ],
+    "scheme": "kobarivals",
+    "backgroundColor": "#08080a",
+    "splash": {
+      "image": "./assets/koba-mark.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#08080a"
+    },
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "apiBase": "https://koba.games"
+    }
+  }
+}

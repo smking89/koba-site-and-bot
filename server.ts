@@ -710,8 +710,20 @@ function parseCookies(header = ""): Record<string, string> {
 
 const SESSION_TTL_MS = 7 * 86_400_000;
 
+/**
+ * The session key: the koba_session cookie in browsers, or "Authorization: Bearer <key>" from the KOBA phone apps,
+ * which keep the key in the phone's secure storage instead of a cookie.
+ */
+function sessionToken(req: any): string | undefined {
+  const bearer = /^Bearer\s+([A-Za-z0-9_-]{16,200})$/.exec(String(req.headers.authorization ?? ""));
+  return bearer?.[1] ?? parseCookies(req.headers.cookie || "").koba_session;
+}
+
+/** The phone apps ask for the session key in the reply ("X-KOBA-Client: app"); browsers never get it. */
+const wantsAppToken = (req: any) => String(req.headers["x-koba-client"] ?? "").toLowerCase() === "app";
+
 function sessionOf(req: any): Session | null {
-  const token = parseCookies(req.headers.cookie || "").koba_session;
+  const token = sessionToken(req);
   if (!token) return null;
   const session = sessions.get(token);
   if (!session) return null;
@@ -4579,7 +4591,7 @@ async function handleRequest(req: any, res: any) {
     const session = sessionFor(account);
     const token = startSession(session);
     res.setHeader("Set-Cookie", sessionCookie(req, token));
-    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
+    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) }, ...(wantsAppToken(req) ? { token } : {}) });
   }
 
   if (path === "/api/auth/login" && req.method === "POST") {
@@ -4601,7 +4613,7 @@ async function handleRequest(req: any, res: any) {
     const session = sessionFor(account);
     const token = startSession(session);
     res.setHeader("Set-Cookie", sessionCookie(req, token));
-    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
+    return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) }, ...(wantsAppToken(req) ? { token } : {}) });
   }
 
   const oauthStart = /^\/api\/auth\/oauth\/(discord|xbox)\/start$/.exec(path);
@@ -4706,7 +4718,7 @@ async function handleRequest(req: any, res: any) {
   }
 
   if (path === "/api/auth/logout" && req.method === "POST") {
-    const token = parseCookies(req.headers.cookie || "").koba_session;
+    const token = sessionToken(req);
     if (token) sessions.delete(token);
     res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
     return json(res, 200, { ok: true });
@@ -4844,7 +4856,7 @@ async function handleRequest(req: any, res: any) {
     }
     account.passwordHash = hashPassword(next);
     // Every other device signs out; this one stays signed in.
-    const current = parseCookies(req.headers.cookie || "").koba_session;
+    const current = sessionToken(req);
     for (const [token, other] of sessions) if (other.accountId === account.id && token !== current) sessions.delete(token);
     save();
     return json(res, 200, { ok: true });
