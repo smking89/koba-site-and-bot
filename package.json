@@ -39,6 +39,7 @@
     "oauth:check": "node scripts/check-oauth.mjs",
     "killfeed:check": "node scripts/check-killfeed-save.mjs",
     "identity:check": "node scripts/check-multi-console.mjs",
+    "sessions:check": "node scripts/check-sessions.mjs",
     "apache:check": "node scripts/check-apache-rules.mjs",
     "ops:smoke": "scripts/reboot-smoke-test.sh",
     "ops:backup": "scripts/backup-koba.sh",

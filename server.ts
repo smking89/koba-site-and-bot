@@ -31,6 +31,7 @@ import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
 import { cleanUsername, findByUsername, publicPlayer } from "./usernames.ts";
+import { createSessionStore } from "./session-store.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
@@ -318,9 +319,17 @@ type Session = {
   timezone?: string;
   clockFormat?: "12h" | "24h";
   createdAt: number;
+  /** Last use, for the phone apps' 180-day sign-in (session-store.ts). */
+  seenAt?: number;
+  /** Signed in from a KOBA phone app. */
+  app?: boolean;
 };
 
-const sessions = new Map<string, Session>();
+/** Sign-ins, saved to data/sessions.json so a restart or deploy doesn't sign everyone out (session-store.ts). */
+const sessions = createSessionStore<Session>(join(ROOT, "data", "sessions.json"), (saved) => {
+  const account = db.accounts.find((a) => a.id === saved.accountId);
+  return account ? sessionFor(account) : null;
+});
 const OWNER_EMAILS = (process.env.OWNER_EMAILS || "")
   .split(",")
   .map((value) => value.trim().toLowerCase())
@@ -708,8 +717,6 @@ function parseCookies(header = ""): Record<string, string> {
   return out;
 }
 
-const SESSION_TTL_MS = 7 * 86_400_000;
-
 /**
  * The session key: the koba_session cookie in browsers, or "Authorization: Bearer <key>" from the KOBA phone apps,
  * which keep the key in the phone's secure storage instead of a cookie.
@@ -723,15 +730,7 @@ function sessionToken(req: any): string | undefined {
 const wantsAppToken = (req: any) => String(req.headers["x-koba-client"] ?? "").toLowerCase() === "app";
 
 function sessionOf(req: any): Session | null {
-  const token = sessionToken(req);
-  if (!token) return null;
-  const session = sessions.get(token);
-  if (!session) return null;
-  if (Date.now() - session.createdAt > SESSION_TTL_MS) {
-    sessions.delete(token);
-    return null;
-  }
-  return session;
+  return sessions.get(sessionToken(req));
 }
 
 type BridgeOptions = { method?: string; body?: unknown; timeout?: number };
@@ -818,10 +817,9 @@ function botCatalog() {
   return catalogCache;
 }
 
-function startSession(session: Session) {
-  const token = randomUUID();
-  sessions.set(token, session);
-  return token;
+/** Starts a sign-in and returns its key. `req` tells a phone app (180-day sign-in) from a browser (7 days). */
+function startSession(session: Session, req?: any) {
+  return sessions.start(session, { app: req ? wantsAppToken(req) : false });
 }
 
 // ── accounts ──────────────────────────────────────────────────────────────
@@ -4589,7 +4587,7 @@ async function handleRequest(req: any, res: any) {
     db.accounts.push(account);
     save();
     const session = sessionFor(account);
-    const token = startSession(session);
+    const token = startSession(session, req);
     res.setHeader("Set-Cookie", sessionCookie(req, token));
     return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) }, ...(wantsAppToken(req) ? { token } : {}) });
   }
@@ -4611,7 +4609,7 @@ async function handleRequest(req: any, res: any) {
     if (body.clockFormat && !account.clockFormat) account.clockFormat = clockFormat(body.clockFormat);
     if (timezone || body.clockFormat) save();
     const session = sessionFor(account);
-    const token = startSession(session);
+    const token = startSession(session, req);
     res.setHeader("Set-Cookie", sessionCookie(req, token));
     return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) }, ...(wantsAppToken(req) ? { token } : {}) });
   }
@@ -4719,7 +4717,7 @@ async function handleRequest(req: any, res: any) {
 
   if (path === "/api/auth/logout" && req.method === "POST") {
     const token = sessionToken(req);
-    if (token) sessions.delete(token);
+    sessions.end(token);
     res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
     return json(res, 200, { ok: true });
   }
@@ -4857,7 +4855,7 @@ async function handleRequest(req: any, res: any) {
     account.passwordHash = hashPassword(next);
     // Every other device signs out; this one stays signed in.
     const current = sessionToken(req);
-    for (const [token, other] of sessions) if (other.accountId === account.id && token !== current) sessions.delete(token);
+    sessions.endForAccount(account.id, current);
     save();
     return json(res, 200, { ok: true });
   }
@@ -4879,7 +4877,7 @@ async function handleRequest(req: any, res: any) {
       if (blocked) return json(res, 409, { ok: false, error: blocked });
     }
     closeAccount(account as any, deleting ? "deleted" : "deactivated", Date.now());
-    for (const [token, other] of sessions) if (other.accountId === account.id) sessions.delete(token);
+    sessions.endForAccount(account.id);
     audit(account.email || account.name, deleting ? "Account deleted" : "Account deactivated", deleting ? "Scheduled for removal in 30 days; signing in before then restores it" : "Hidden until the owner signs in and reactivates");
     save();
     res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
@@ -4937,6 +4935,7 @@ async function handleRequest(req: any, res: any) {
     Object.assign(session, sessionFor(account));
     session.role = "owner";
     session.guildId = DEFAULT_GUILD_ID || session.guildId;
+    sessions.touch();
     return json(res, 200, { ok: true, session: { ...session, profile: profileFor(session) } });
   }
 
@@ -4955,6 +4954,7 @@ async function handleRequest(req: any, res: any) {
       }
     }
     session.guildId = guildId;
+    sessions.touch();
     account.guildIds = [...new Set([...(account.guildIds ?? []), guildId])].slice(-20);
     // A manual connect is an explicit override of an earlier disconnect, so
     // KOBAbot's owner auto-link may manage this server again.
@@ -4975,6 +4975,7 @@ async function handleRequest(req: any, res: any) {
     // stale server straight back on its next plan poll.
     account.unlinkedGuildIds = [...new Set([...(account.unlinkedGuildIds ?? []), guildId])].slice(-50);
     if (session.guildId === guildId) session.guildId = "";
+    sessions.touch();
     save();
     return json(res, 200, { ok: true, guildId, guildIds: account.guildIds });
   }
@@ -5883,6 +5884,7 @@ async function handleRequest(req: any, res: any) {
         const linkedTags = consoleLinks(account).map((entry) => entry.gamertag.toLowerCase());
         const demo = db.players.find((p) => linkedTags.includes(p.gamertag.toLowerCase()));
         if (demo) session.playerId = demo.id;
+        sessions.touch();
         save();
       }
       return json(res, 200, { ...status, link: primaryConsole(account) ?? null, links: consoleLinks(account) });
@@ -6294,13 +6296,25 @@ function purgeDeletedAccounts() {
     rivalsForget(db as any, account.id);
     if (db.profileImages) delete db.profileImages[`account:${account.id}`];
     db.publicPages = (db.publicPages ?? []).filter((page) => page.ownerId !== account.id);
-    for (const [token, other] of sessions) if (other.accountId === account.id) sessions.delete(token);
+    sessions.endForAccount(account.id);
     audit("system", "Account removed", `Deleted account ${account.kobaId ?? account.id} removed after its 30-day hold`);
   }
   save();
   pruneUploads(0);
 }
+// Saved sign-ins: load them, write changes every 30 seconds, and once more when the server stops.
+console.log(`Restored ${sessions.load()} saved sign-in(s).`);
 purgeDeletedAccounts();
+setInterval(() => sessions.flush(), 30_000).unref?.();
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => {
+    try {
+      sessions.flush();
+    } finally {
+      process.exit(0);
+    }
+  });
+}
 setInterval(purgeDeletedAccounts, 60 * 60_000).unref?.();
 
 const server = createServer((req, res) => {
