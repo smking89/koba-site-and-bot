@@ -34,6 +34,7 @@ export default function RootLayout() {
           <Stack.Screen name="chat/[id]" />
           <Stack.Screen name="settings" />
           <Stack.Screen name="username" />
+          <Stack.Screen name="auth" />
         </Stack>
       </AuthProvider>
     </GestureHandlerRootView>

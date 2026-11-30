@@ -972,7 +972,18 @@ const OAUTH = {
 type Provider = keyof typeof OAUTH;
 type OAuthMode = "login" | "link";
 /** `from: "rivals"` sends the browser back to KOBA Rivals (Settings or log in) instead of the Business dashboard. */
-const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max"; from?: "rivals" }>();
+const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max"; from?: "rivals" | "app"; appReturn?: string; appChallenge?: string }>();
+
+/**
+ * Discord and Xbox sign-in for the KOBA phone apps. The app opens the normal sign-in in a secure browser with a
+ * challenge (the SHA-256 of a secret it keeps); when sign-in finishes, the browser returns to the app with a
+ * one-time code. The app trades the code plus its secret for a session key (POST /api/auth/app/exchange), so a
+ * code caught by anyone else is useless.
+ */
+const APP_RETURN = /^(kobarivals|kobaplay):\/\/auth$|^exp:\/\/[A-Za-z0-9.:-]+\/--\/auth$/;
+const appCodes = new Map<string, { accountId: string; challenge: string; at: number }>();
+const APP_CODE_MS = 2 * 60_000;
+const appRedirect = (returnTo: string, params: Record<string, string>) => `${returnTo}?${new URLSearchParams(params)}`;
 const providerReady = (provider: Provider) => Boolean(OAUTH[provider].clientId && OAUTH[provider].clientSecret);
 
 /** The callback URL this deployment sends. It must be registered verbatim at the provider. */
@@ -4623,6 +4634,16 @@ async function handleRequest(req: any, res: any) {
     const roleParam = url.searchParams.get("role");
     const accountType = roleParam === "business" || requestedPlan ? "business" : roleParam === "player" ? "player" : undefined;
     const fromRivals = url.searchParams.get("from") === "rivals";
+    const fromApp = url.searchParams.get("from") === "app";
+    const appReturn = url.searchParams.get("return") ?? "";
+    const appChallenge = url.searchParams.get("challenge") ?? "";
+    if (fromApp && (linkMode || !APP_RETURN.test(appReturn) || !/^[A-Za-z0-9_-]{43}$/.test(appChallenge))) {
+      return json(res, 400, { ok: false, error: "This sign-in link isn't valid. Update the app and try again." });
+    }
+    if (fromApp && !providerReady(provider)) {
+      res.writeHead(302, { Location: appRedirect(appReturn, { error: `${provider === "discord" ? "Discord" : "Xbox"} sign-in isn't available right now.` }) });
+      return res.end();
+    }
     const active = linkMode ? sessionOf(req) : null;
     const account = active ? accountForSession(active) : undefined;
     if (linkMode && !account) {
@@ -4640,7 +4661,7 @@ async function handleRequest(req: any, res: any) {
     }
     for (const [key, entry] of oauthStates) if (Date.now() - entry.at > 10 * 60_000) oauthStates.delete(key);
     const state = randomUUID();
-    oauthStates.set(state, { provider, at: Date.now(), mode: linkMode ? "link" : "login", accountId: account?.id, accountType, requestedPlan, ...(fromRivals ? { from: "rivals" as const } : {}) });
+    oauthStates.set(state, { provider, at: Date.now(), mode: linkMode ? "link" : "login", accountId: account?.id, accountType: fromApp ? "player" : accountType, requestedPlan, ...(fromRivals ? { from: "rivals" as const } : {}), ...(fromApp ? { from: "app" as const, appReturn, appChallenge } : {}) });
     const redirect = oauthRedirect(provider, req);
     const target = new URL(OAUTH[provider].authorize);
     target.searchParams.set("client_id", OAUTH[provider].clientId);
@@ -4659,6 +4680,10 @@ async function handleRequest(req: any, res: any) {
     const state = url.searchParams.get("state") ?? "";
     const pending = oauthStates.get(state);
     const fail = (message: string) => {
+      if (pending?.from === "app" && pending.appReturn) {
+        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: appRedirect(pending.appReturn, { error: message }) });
+        return res.end();
+      }
       const linkMode = Boolean(pending?.mode === "link" || sessionOf(req));
       const rivals = pending?.from === "rivals";
       const location = linkMode
@@ -4705,6 +4730,13 @@ async function handleRequest(req: any, res: any) {
         return res.end();
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
+      if (pending.from === "app" && pending.appReturn && pending.appChallenge) {
+        for (const [key, entry] of appCodes) if (Date.now() - entry.at > APP_CODE_MS) appCodes.delete(key);
+        const code = randomUUID();
+        appCodes.set(code, { accountId: account.id, challenge: pending.appChallenge, at: Date.now() });
+        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: appRedirect(pending.appReturn, { code }) });
+        return res.end();
+      }
       const token = startSession(sessionFor(account));
       // Back to where sign-in started: KOBA Rivals, or the Business dashboard (which asks a new account what it is,
       // and offers a player account the switch to Business).
@@ -4713,6 +4745,24 @@ async function handleRequest(req: any, res: any) {
     } catch (err) {
       return fail(err instanceof Error ? err.message : "Sign-in failed.");
     }
+  }
+
+  // The phone app trades a one-time sign-in code, plus the secret behind its challenge, for a session key.
+  if (path === "/api/auth/app/exchange" && req.method === "POST") {
+    const body = await readBody(req);
+    const code = String(body?.code ?? "");
+    const entry = appCodes.get(code);
+    appCodes.delete(code);
+    const verifier = String(body?.verifier ?? "");
+    const proof = createHash("sha256").update(verifier).digest("base64url");
+    if (!entry || Date.now() - entry.at > APP_CODE_MS || verifier.length < 43 || proof !== entry.challenge) {
+      return json(res, 400, { ok: false, error: "That sign-in expired. Please try again." });
+    }
+    const account = db.accounts.find((a) => a.id === entry.accountId);
+    if (!account) return json(res, 400, { ok: false, error: "That sign-in expired. Please try again." });
+    const session = sessionFor(account);
+    const token = sessions.start(session, { app: true });
+    return json(res, 200, { ok: true, token, session: { ...session, profile: profileFor(session) } });
   }
 
   if (path === "/api/auth/logout" && req.method === "POST") {

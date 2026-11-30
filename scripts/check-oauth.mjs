@@ -5,6 +5,7 @@
  * by Discord and Xbox without needing real provider credentials.
  */
 import { cpSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -129,11 +130,28 @@ async function oauth(providerName) {
   return { session: session.session, sessionCookie };
 }
 
+/** The phone app's sign-in: start with a challenge, come back to the app with a one-time code, trade it for a key. */
+async function appOauth(providerName, { verifierOverride } = {}) {
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const startRes = await fetch(`${appBase}/api/auth/oauth/${providerName}/start?${new URLSearchParams({ from: "app", return: "kobarivals://auth", challenge })}`, { redirect: "manual" });
+  expect(startRes.status === 302, `app ${providerName} start returned ${startRes.status}`);
+  const stateCookie = cookieNamed(startRes.headers, "koba_oauth_state");
+  const authorizeRes = await fetch(startRes.headers.get("location"), { redirect: "manual" });
+  const callbackRes = await fetch(authorizeRes.headers.get("location"), { redirect: "manual", headers: { cookie: stateCookie } });
+  const back = callbackRes.headers.get("location") || "";
+  expect(back.startsWith("kobarivals://auth?code="), `app ${providerName} callback went to ${back}`);
+  expect(!cookieNamed(callbackRes.headers, "koba_session"), `app ${providerName} callback also set a browser session`);
+  const code = new URL(back).searchParams.get("code");
+  const exchange = (v) => fetch(`${appBase}/api/auth/app/exchange`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code, verifier: v }) }).then(async (r) => ({ status: r.status, data: await r.json() }));
+  return { verifier, code, exchange: () => exchange(verifierOverride ?? verifier) };
+}
+
 try {
   await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
   providerPort = provider.address().port;
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "session-store.ts", "account-lifecycle.ts"]) cpSync(join(ROOT, file), join(temp, file));
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "session-store.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 
   const env = {
@@ -176,7 +194,21 @@ try {
   const xboxRead = await fetch(`${appBase}/api/owner/blacklist`, { headers: { cookie: xbox.sessionCookie } });
   expect(xboxRead.status === 410, `the customer dashboard still served the blacklist: ${xboxRead.status}`);
 
-  console.log("OAuth check passed: Discord and Xbox start, state validation, token exchange, profile fetch and session creation all succeeded.");
+  // Phone app sign-in.
+  const badReturn = await fetch(`${appBase}/api/auth/oauth/discord/start?${new URLSearchParams({ from: "app", return: "https://evil.example/auth", challenge: "a".repeat(43) })}`, { redirect: "manual" });
+  expect(badReturn.status === 400, `an app sign-in returning to another website was allowed (${badReturn.status})`);
+  for (const providerName of ["discord", "xbox"]) {
+    const first = await appOauth(providerName);
+    const traded = await first.exchange();
+    expect(traded.status === 200 && typeof traded.data.token === "string", `app ${providerName} exchange failed: ${JSON.stringify(traded.data)}`);
+    const viaKey = await fetch(`${appBase}/api/auth/session`, { headers: { authorization: `Bearer ${traded.data.token}` } }).then((r) => r.json());
+    expect(viaKey.session?.accountId, `app ${providerName} key did not sign in`);
+    expect((await first.exchange()).status === 400, `app ${providerName} code worked twice`);
+    const stolen = await appOauth(providerName, { verifierOverride: randomBytes(32).toString("base64url") });
+    expect((await stolen.exchange()).status === 400, `app ${providerName} code worked without the app's secret`);
+  }
+
+  console.log("OAuth check passed: Discord and Xbox start, state validation, token exchange, profile fetch and session creation all succeeded, including phone app sign-in (one-time code, secret check, no reuse).");
 } finally {
   for (const child of children) {
     try {

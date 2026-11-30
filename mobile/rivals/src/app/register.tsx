@@ -2,6 +2,7 @@ import { useState } from "react";
 import { router } from "expo-router";
 import { Text } from "react-native";
 import { Screen } from "@/components/Screen";
+import { OrEmail, SocialButtons } from "@/components/SocialButtons";
 import { Body, Button, ErrorText, Field, Title } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -28,6 +29,8 @@ export default function Register() {
     <Screen>
       <Title size={30}>Create your account</Title>
       <Body muted>One KOBA account for KOBA Rivals and KOBA Play.</Body>
+      <SocialButtons />
+      <OrEmail />
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
       <Field label="Password" hint="At least 8 characters." value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" textContentType="newPassword" />
       <ErrorText text={error} />
