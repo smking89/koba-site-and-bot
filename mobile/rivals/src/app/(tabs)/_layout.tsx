@@ -6,9 +6,9 @@ import { color, font } from "@/theme";
 export default function TabLayout() {
   const { state } = useAuth();
   if (state.status !== "signedIn") return <Redirect href="/" />;
-  // Active tabs are solid, inactive ones a grey outline.
+  // Active tab: solid KOBA red. Inactive: grey outline.
   const icon = (Icon: typeof Users) => function TabIcon({ focused }: { focused: boolean }) {
-    const tint = focused ? "#fff" : color.faint;
+    const tint = focused ? color.red : color.faint;
     return <Icon size={26} color={tint} fill={focused ? tint : "transparent"} strokeWidth={focused ? 1.6 : 2} />;
   };
   return (
@@ -23,7 +23,7 @@ export default function TabLayout() {
       }}
     >
       <Tabs.Screen name="friends" options={{ title: "Friends", tabBarIcon: icon(Users) }} />
-      <Tabs.Screen name="index" options={{ title: "Matchmaking", tabBarIcon: ({ focused }) => <Gamepad2 size={26} color={focused ? color.red : color.faint} fill={focused ? color.red : "transparent"} strokeWidth={focused ? 1.6 : 2} /> }} />
+      <Tabs.Screen name="index" options={{ title: "Matchmaking", tabBarIcon: icon(Gamepad2) }} />
       <Tabs.Screen name="chats" options={{ title: "Chats", tabBarIcon: icon(Send) }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: icon(User) }} />
     </Tabs>
