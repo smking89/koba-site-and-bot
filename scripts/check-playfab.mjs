@@ -29,16 +29,22 @@ const fake = createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
   const body = JSON.parse(raw || "{}");
-  seenKeys.add(req.headers["x-secretkey"]);
+  if (req.headers["x-secretkey"]) seenKeys.add(req.headers["x-secretkey"]);
   const send = (data) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ code: 200, status: "OK", data })); };
+  if (req.url === "/Statistic/GetStatistics") {
+    // The newer Statistics: read with the title entity token, values in Scores, keyed by name.
+    if (req.headers["x-entitytoken"] !== "title-token") { res.writeHead(401); return res.end("{}"); }
+    if (body.Entity?.Type !== "title_player_account" || !/^ENT/.test(body.Entity?.Id ?? "")) { res.writeHead(400); return res.end("{}"); }
+    return send({ Entity: body.Entity, Statistics: { rust_score: { Name: "rust_score", Scores: ["1512"], Version: 0 }, rust_kills: { Name: "rust_kills", Scores: ["1842"], Version: 0 }, rust_deaths: { Name: "rust_deaths", Scores: ["949"], Version: 0 }, rust_level: { Name: "rust_level", Scores: ["37"], Version: 0 } } });
+  }
   if (req.headers["x-secretkey"] !== SECRET) { res.writeHead(401, { "content-type": "application/json" }); return res.end(JSON.stringify({ code: 401, status: "Unauthorized", error: "NotAuthorized", errorCode: 1074, errorMessage: "bad key" })); }
   if (req.url === "/Server/LoginWithServerCustomId") {
     const created = !players.has(body.ServerCustomId);
     if (created) players.set(body.ServerCustomId, `PF${players.size + 1}`);
-    return send({ PlayFabId: players.get(body.ServerCustomId), NewlyCreated: created, SessionTicket: "ticket-abc", EntityToken: { EntityToken: "entity-xyz", TokenExpiration: "2030-01-01T00:00:00Z", Entity: { Id: "E1", Type: "title_player_account" } } });
+    return send({ PlayFabId: players.get(body.ServerCustomId), NewlyCreated: created, SessionTicket: "ticket-abc", EntityToken: { EntityToken: "entity-xyz", TokenExpiration: "2030-01-01T00:00:00Z", Entity: { Id: `ENT${players.size}`, Type: "title_player_account" } } });
   }
-  if (req.url === "/Server/GetPlayerStatistics") {
-    return send({ PlayFabId: body.PlayFabId, Statistics: [{ StatisticName: "rust_score", Value: 1512, Version: 0 }, { StatisticName: "rust_kills", Value: 1842, Version: 0 }, { StatisticName: "rust_deaths", Value: 949, Version: 0 }, { StatisticName: "rust_level", Value: 37, Version: 0 }] });
+  if (req.url === "/Authentication/GetEntityToken") {
+    return send({ EntityToken: "title-token", TokenExpiration: "2030-01-01T00:00:00Z", Entity: { Id: "TEST1", Type: "title" } });
   }
   res.writeHead(404); res.end();
 });

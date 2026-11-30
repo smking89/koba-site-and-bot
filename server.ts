@@ -4778,8 +4778,9 @@ async function handleRequest(req: any, res: any) {
     if (!playfabReady()) return json(res, 503, { ok: false, error: "Game stats aren't available right now." });
     try {
       const login = await playfabLogin(account.id);
-      if (account.playfabId !== login.PlayFabId) {
+      if (account.playfabId !== login.PlayFabId || account.playfabEntityId !== login.EntityToken?.Entity?.Id) {
         account.playfabId = login.PlayFabId;
+        account.playfabEntityId = login.EntityToken?.Entity?.Id;
         save();
       }
       return json(res, 200, { ok: true, titleId: process.env.PLAYFAB_TITLE_ID, playfabId: login.PlayFabId, sessionTicket: login.SessionTicket, entityToken: login.EntityToken });

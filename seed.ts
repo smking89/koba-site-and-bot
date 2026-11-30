@@ -593,6 +593,8 @@ export type Account = {
   rivalsSeenAt?: number;
   /** This account's PlayFab player (playfab.ts), and the scores PlayFab last reported, per game. */
   playfabId?: string;
+  /** The player's PlayFab entity (title_player_account), used to read their Statistics. */
+  playfabEntityId?: string;
   games?: Record<string, { score: number; level: number; exp: number; kills: number; deaths: number; wipes: number; raids: number; hours: number; updatedAt: number }>;
   /** The KOBA username, lower case: the public page is koba.games/@username. */
   username?: string;
