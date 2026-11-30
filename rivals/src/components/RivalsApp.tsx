@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bell, ChevronRight, MessageCircle, Search, Send, SlidersHorizontal, X } from "lucide-react";
+import { Bell, MessageCircle, Search, Settings as Settings2, SlidersHorizontal, UserPlus, X } from "lucide-react";
 import { NavIcon, type NavIconName } from "./NavIcon";
-import type { FamilyFilter, Mode, Player, Server } from "@/lib/types";
+import type { FamilyFilter, Mode, Player, Server, Sponsored } from "@/lib/types";
 import { bracketOf, familyOf } from "@/lib/brackets";
-import { ME, MOCK_NOW, NEWS, PLAYERS, SERVERS, SPONSORED_PLAYERS, SPONSORED_SERVERS } from "@/data/mock";
+import { ME, MOCK_NOW, PLAYERS, SERVERS, SPONSORED_PLAYERS, SPONSORED_SERVERS } from "@/data/mock";
 import { Hud } from "./card/Card";
 import { RivalCard } from "./card/RivalCard";
 import { ServerCard } from "./card/ServerCard";
@@ -13,16 +13,18 @@ import { SwipeDeck } from "./SwipeDeck";
 import { MatchOverlay } from "./MatchOverlay";
 import { JoinSheet } from "./JoinSheet";
 import { ProfileSheet } from "./ProfileSheet";
-import { PixelAvatar } from "./PixelAvatar";
+import { Avatar } from "./Avatar";
+import { ProfileForm } from "./account/ProfileForm";
+import { Settings } from "./account/Settings";
+import { REGION_LABEL, type Me } from "@/lib/api";
 import { Sheet } from "./Sheet";
 
-type Tab = "news" | "friends" | "match" | "chats" | "profile";
+type Tab = "friends" | "match" | "chats" | "profile";
 type RivalSort = "best" | "online" | "score";
 type ServerSort = "players" | "wipe" | "queue";
 
 const SPONSOR_AT = 3;
 const TABS: { id: Tab; label: string; title: string; icon: NavIconName }[] = [
-  { id: "news", label: "News", title: "News", icon: "news" },
   { id: "friends", label: "Friends", title: "Friends", icon: "friends" },
   { id: "match", label: "Matchmaking", title: "Matchmaking", icon: "match" },
   { id: "chats", label: "Chats", title: "Chats", icon: "chats" },
@@ -77,12 +79,21 @@ function useNow() {
   return now;
 }
 
-function ago(at: number, now: number) {
-  const hours = Math.max(1, Math.round((now - at) / 3_600_000));
-  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+/** The signed-in player as a card (or the demo player in the desktop preview). */
+function playerFromMe(me: Me | null): Player {
+  if (!me?.profile) return ME;
+  const p = me.profile;
+  return {
+    id: "me", name: p.gamertag, platform: p.platform, online: p.showOnline, bio: p.bio, hours: me.stats.hours, kills: me.stats.kills, deaths: me.stats.deaths,
+    wipes: me.stats.wipes, raids: me.stats.raids, exp: me.stats.exp, country: p.country, groupSize: p.groupSize, score: me.stats.score, level: me.stats.level,
+    region: REGION_LABEL[p.region], tags: p.tags, socials: p.socials, avatar: me.account.avatar || undefined,
+  };
 }
 
-export function RivalsApp() {
+export function RivalsApp({ me, onMe, onSignedOut }: { me: Me | null; onMe?: (me: Me) => void; onSignedOut?: () => void }) {
+  const self = playerFromMe(me);
+  const myScore = self.score;
+  const [screen, setScreen] = useState<"" | "edit" | "settings">("");
   const [tab, setTab] = useState<Tab>("match");
   const [mode, setMode] = useState<Mode>("rivals");
   const [family, setFamily] = useState<FamilyFilter>("all");
@@ -95,6 +106,7 @@ export function RivalsApp() {
   // The deck cycles: ✕ or ✓ moves on to the next player, and the list starts again after the last one.
   const [pos, setPos] = useState(0);
   const [matches, setMatches] = useState(0);
+  const [serverPos, setServerPos] = useState(0);
   const [friends, setFriends] = useState<Player[]>([]);
   const [requests, setRequests] = useState<Player[]>([]);
   const [match, setMatch] = useState<Player | null>(null);
@@ -130,7 +142,7 @@ export function RivalsApp() {
   }, []);
 
   const q = query.trim().toLowerCase();
-  const myBracketId = bracketOf(ME.score).id;
+  const myBracketId = bracketOf(myScore).id;
 
   const rivals = useMemo(() => {
     const list = PLAYERS.filter(
@@ -142,12 +154,12 @@ export function RivalsApp() {
         (!q || [player.name, player.bio, player.region, ...player.tags].some((value) => value.toLowerCase().includes(q))),
     );
     const sorters: Record<RivalSort, (a: Player, b: Player) => number> = {
-      best: (a, b) => Math.abs(a.score - ME.score) - Math.abs(b.score - ME.score),
+      best: (a, b) => Math.abs(a.score - myScore) - Math.abs(b.score - myScore),
       online: (a, b) => Number(b.online) - Number(a.online) || b.score - a.score,
       score: (a, b) => b.score - a.score,
     };
     return [...list].sort(sorters[rivalSort]);
-  }, [family, onlineOnly, tag, myBracket, myBracketId, q, rivalSort]);
+  }, [family, onlineOnly, tag, myBracket, myBracketId, q, rivalSort, myScore]);
 
   // The deck: the filtered players starting from the current card, with any sponsored card at a fixed spot.
   const deck = useMemo(() => {
@@ -174,6 +186,14 @@ export function RivalsApp() {
     return [...list].sort(sorters[serverSort]);
   }, [servers, family, tag, q, serverSort]);
   const serverAds = sponsoredServers.filter((ad) => family === "all" || ad.family === family);
+  // The server deck cycles like the player deck; a sponsored server sits second when there is one.
+  const serverDeck = useMemo(() => {
+    const ordered: Server[] = [...serverList];
+    if (serverAds[0] && ordered.length > 1) ordered.splice(1, 0, serverAds[0]);
+    if (!ordered.length) return ordered;
+    const start = serverPos % ordered.length;
+    return [...ordered.slice(start), ...ordered.slice(0, start)];
+  }, [serverList, serverAds, serverPos]);
 
   const decide = (player: Player, decision: "match" | "pass") => {
     setPos((p) => p + 1);
@@ -218,14 +238,19 @@ export function RivalsApp() {
   return (
     <div className="rv-app">
       <header className="rv-top">
-        <button type="button" className="flex items-center gap-2" onClick={() => setTab("news")} aria-label="KOBA Rivals news">
+        <button type="button" className="flex items-center gap-2" onClick={() => setTab("match")} aria-label="KOBA Rivals home">
           <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="" width={34} height={34} />
         </button>
         <h1 className="rv-top__title">{current.title}</h1>
         <div className="rv-top__icons">
           {tab === "friends" ? (
             <button type="button" className="rv-top__btn" onClick={invite} aria-label="Invite friends to KOBA Rivals" title="Invite friends">
-              <Send className="size-6" />
+              <UserPlus className="size-6" />
+            </button>
+          ) : null}
+          {tab === "profile" && me ? (
+            <button type="button" className="rv-top__btn" onClick={() => setScreen("settings")} aria-label="Settings" title="Settings">
+              <Settings2 className="size-6" />
             </button>
           ) : null}
           {tab === "match" ? (
@@ -257,54 +282,33 @@ export function RivalsApp() {
               </p>
             ) : null}
             {mode === "rivals" ? (
-              <SwipeDeck entries={deck} onDecide={decide} onProfile={setProfile} onReset={() => setPos(0)} />
+              <SwipeDeck
+                entries={deck}
+                keyOf={(entry) => entry.player.id}
+                nameOf={(entry) => entry.player.name}
+                render={(entry, top) => <RivalCard player={entry.player} sponsoredBy={entry.sponsoredBy} onProfile={top ? () => setProfile(entry.player) : undefined} />}
+                onDecide={(entry, decision) => decide(entry.player, decision === "yes" ? "match" : "pass")}
+                yesLabel="MATCH"
+                noLabel="PASS"
+                more={{ label: "See Full Profile", open: (entry) => setProfile(entry.player) }}
+                empty={{ title: "NO MORE RIVALS", text: "Nobody fits your filters right now.", onReset: () => setPos(0) }}
+              />
             ) : (
-              <div className="rv-servers">
-                {serverList.flatMap((server, index) => {
-                  const card = <ServerCard key={server.id} server={server} now={now} activeTag={tag} onTag={(v) => setTag((c) => (c === v ? "" : v))} onJoin={setJoining} />;
-                  const ad = index === 1 ? serverAds[0] : undefined;
-                  return ad ? [card, <ServerCard key={ad.id} server={ad} now={now} sponsoredBy={ad.sponsored.by} onJoin={setJoining} />] : [card];
-                })}
-                {serverList.length === 0 ? (
-                  <div className="rv-empty">
-                    <p className="font-pixel text-[15px] text-white">NO SERVERS</p>
-                    <p className="mt-1 text-[13px] text-white/55">Try another platform, search or tag.</p>
-                  </div>
-                ) : null}
-              </div>
+              <SwipeDeck
+                entries={serverDeck}
+                keyOf={(server) => server.id}
+                nameOf={(server) => server.name}
+                render={(server, top) => <ServerCard server={server} now={now} sponsoredBy={"sponsored" in server ? (server as Sponsored<Server>).sponsored.by : undefined} onJoin={top ? setJoining : () => undefined} />}
+                onDecide={(server, decision) => {
+                  setServerPos((p) => p + 1);
+                  if (decision === "yes") setJoining(server);
+                }}
+                yesLabel="JOIN"
+                noLabel="SKIP"
+                empty={{ title: "NO SERVERS", text: "Try another platform, search or tag.", onReset: () => setServerPos(0) }}
+              />
             )}
           </>
-        ) : null}
-
-        {tab === "news" ? (
-          <div className="rv-page">
-            <p className="flex items-center gap-2">
-              <img className="rv-logo-word" src="/assets/koba-wordmark.png" alt="KOBA" width={80} height={40} />
-              <span className="rv-kicker">RIVALS</span>
-            </p>
-            <p className="rv-h1 mt-2">MATCH. CHAT.<br /><span className="text-rv-red">PLAY.</span></p>
-            <p className="mt-3 text-[14px] leading-relaxed text-white/65">Find teammates and servers for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
-            <ul className="mt-6 grid gap-3">
-              {NEWS.map((item) => (
-                <li key={item.id}>
-                  <Hud className="rv-news" inner="p-4">
-                    <p className="flex items-center justify-between text-[10.5px]">
-                      <span className="rv-kicker !text-[10px]">{item.kicker}</span>
-                      <span className="text-white/40">{ago(item.at, now)}</span>
-                    </p>
-                    <h2 className="mt-2 text-[16px] font-semibold text-white">{item.title}</h2>
-                    <p className="mt-1 text-[13.5px] leading-relaxed text-white/65">{item.text}</p>
-                  </Hud>
-                </li>
-              ))}
-            </ul>
-            <a href="/business" className="rv-fbtn rv-fbtn--white mt-6">
-              <span className="rv-fbtn__in justify-between">
-                <span>Own a server? List it on KOBA Rivals</span>
-                <ChevronRight className="size-4" aria-hidden />
-              </span>
-            </a>
-          </div>
         ) : null}
 
         {tab === "friends" ? (
@@ -339,24 +343,19 @@ export function RivalsApp() {
 
         {tab === "profile" ? (
           <div className="rv-page">
-            <RivalCard player={ME} />
-            <p className="mt-4 text-[14px] leading-relaxed text-white/70">{ME.bio}</p>
-            <div className="mt-6 grid gap-3">
-              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => say("Profile editing arrives with KOBA Rivals accounts.")}>
-                <span className="rv-fbtn__in">Edit Profile</span>
+            <RivalCard player={self} />
+            {self.bio ? <p className="mt-4 text-[14px] leading-relaxed text-white/70">{self.bio}</p> : null}
+            {me ? (
+              <p className="mt-3 text-[12.5px] text-[#8e8e93]">Your stats fill in once your game account is linked to a KOBA server.</p>
+            ) : null}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => (me ? setScreen("edit") : say("Create an account on your phone to edit your card."))}>
+                <span className="rv-fbtn__in">Edit profile</span>
               </button>
-              <a href="/business" className="rv-fbtn rv-fbtn--white">
-                <span className="rv-fbtn__in justify-between">
-                  <span>KOBA Rivals for server owners</span>
-                  <ChevronRight className="size-4" aria-hidden />
-                </span>
-              </a>
+              <button type="button" className="rv-fbtn rv-fbtn--white" onClick={() => (me ? setScreen("settings") : say("Create an account on your phone to change settings."))}>
+                <span className="rv-fbtn__in">Settings</span>
+              </button>
             </div>
-            <p className="mt-6 flex justify-center gap-4 text-[12px] text-white/45">
-              <a href="/terms" className="hover:text-white">Terms</a>
-              <a href="/privacy" className="hover:text-white">Privacy</a>
-              <a href="/coc" className="hover:text-white">Code of Conduct</a>
-            </p>
           </div>
         ) : null}
       </main>
@@ -453,6 +452,10 @@ export function RivalsApp() {
         />
       ) : null}
       {joining ? <JoinSheet server={joining} onClose={() => setJoining(null)} /> : null}
+      {me && screen === "edit" ? <ProfileForm me={me} onBack={() => setScreen("")} onSaved={(next) => { onMe?.(next); setScreen(""); say("Profile saved."); }} /> : null}
+      {me && screen === "settings" ? (
+        <Settings me={me} onBack={() => setScreen("")} onChanged={(next) => onMe?.(next)} onSignedOut={() => onSignedOut?.()} onEdit={() => setScreen("edit")} />
+      ) : null}
       <div className={`rv-toast${toast ? " is-on" : ""}`} role="status" aria-live="polite">
         {toast}
       </div>
@@ -466,7 +469,7 @@ function PlayerRow({ player, note, onOpen, onChat }: { player: Player; note: str
       <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={onOpen}>
         <span className="rv-ring shrink-0 !p-[2px]">
           <span className="rv-ring__in">
-            <PixelAvatar name={player.name} size={40} />
+            <Avatar name={player.name} src={player.avatar} size={40} />
           </span>
           <span className={`rv-online !h-2.5 !w-2.5 !right-0 !bottom-0.5${player.online ? " is-on" : ""}`} />
         </span>

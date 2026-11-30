@@ -23,3 +23,6 @@ verification/
 
 # Scraped reference data (Helios skin store snapshot: ~360 MB of images)
 helios-skin-store/
+
+# KOBA Rivals sample data is source code, not the server database.
+!rivals/src/data/

@@ -20,7 +20,6 @@ export function Landing() {
       <header className="rv-land__nav">
         <Link href="/" className="rv-land__brand" aria-label="KOBA Rivals home">
           <img className="rv-logo-word" src="/assets/koba-wordmark.png" alt="KOBA" width={96} height={48} />
-          <span className="text-rv-red">RIVALS</span>
         </Link>
         <nav className="rv-land__links" aria-label="Main">
           <a href="/business">For server owners</a>
@@ -43,7 +42,7 @@ export function Landing() {
         <div className="rv-phone" aria-label="KOBA Rivals running on a phone">
           <span className="rv-phone__notch" aria-hidden />
           <div className="rv-phone__screen">
-            {showPhone ? <iframe src="/" title="KOBA Rivals app preview" /> : <div className="rv-phone__fallback">KOBA RIVALS</div>}
+            {showPhone ? <iframe src="/?preview=1" title="KOBA Rivals app preview" /> : <div className="rv-phone__fallback">KOBA RIVALS</div>}
           </div>
         </div>
 

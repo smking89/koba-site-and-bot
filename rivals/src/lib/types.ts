@@ -37,6 +37,8 @@ export type Player = {
   region: string;
   tags: string[];
   socials: Socials;
+  /** Photo URL; without one the card shows a plain silhouette. */
+  avatar?: string;
   /** Demo only: whether this player already wants to match with you. */
   likesYou?: boolean;
 };

@@ -198,6 +198,60 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-toast { position: fixed; z-index: 70; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translate(-50%, 16px); max-width: min(92vw, 420px); padding: 10px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 500; color: #fff; background: var(--rv-surface-2); border: 1px solid var(--rv-border); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.25s; }
 .rv-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
 
+/* ── Avatars ── */
+.rv-avatar-img { display: block; border-radius: 999px; object-fit: cover; background: var(--rv-surface-2); }
+.rv-avatar-none { display: grid; place-items: center; border-radius: 999px; color: #5b5b63; background: #232327; }
+
+/* ── Account screens ── */
+.rv-splash { display: grid; place-items: center; height: 100dvh; }
+.rv-screen { position: fixed; inset: 0; z-index: 66; display: flex; flex-direction: column; width: min(100%, 480px); margin-inline: auto; background: var(--rv-bg); animation: rv-fade 0.2s ease-out; }
+.rv-screen__body { flex: 1; min-height: 0; overflow-y: auto; }
+.rv-form { display: grid; gap: 16px; padding: 8px 18px calc(28px + env(safe-area-inset-bottom)); }
+.rv-field { display: grid; gap: 7px; }
+.rv-field__label { font-size: 13px; font-weight: 600; color: #d4d4d8; }
+.rv-field__hint { font-size: 12px; color: var(--rv-label); }
+.rv-input--area { height: auto; padding: 10px 12px; }
+.rv-input textarea, .rv-input select { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 16px; color: #fff; resize: none; }
+.rv-input select option { background: #18181b; }
+.rv-error { font-size: 13.5px; color: #ff6b63; }
+.rv-or { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--rv-label); }
+.rv-or::before, .rv-or::after { content: ""; flex: 1; height: 1px; background: var(--rv-border); }
+.rv-switchline { text-align: center; font-size: 14px; color: var(--rv-label); }
+.rv-switchline button, .rv-linkbtn { font-weight: 600; color: #fff; }
+.rv-linkbtn { font-size: 13px; color: var(--rv-label); text-align: left; }
+.rv-fineprint { margin-top: -4px; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--rv-label); }
+.rv-fineprint a, .rv-check a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+.rv-check { display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; line-height: 1.45; color: #d4d4d8; }
+.rv-check input { width: 20px; height: 20px; margin-top: 1px; accent-color: var(--rv-red); flex: none; }
+.rv-fbtn:disabled { opacity: 0.55; }
+.rv-photo { display: flex; align-items: center; gap: 18px; }
+.rv-note { padding: 12px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.5; color: #d4d4d8; background: var(--rv-surface); border: 1px solid var(--rv-border); }
+.rv-note--danger { color: #fff; border-color: rgba(248, 8, 1, 0.45); }
+.rv-group { overflow: hidden; border-radius: 14px; background: var(--rv-surface); border: 1px solid var(--rv-border); }
+.rv-row-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 14px; font-size: 15px; color: #fff; text-align: left; }
+.rv-row-item + .rv-row-item { border-top: 1px solid var(--rv-border); }
+.rv-toggle { position: relative; flex: none; width: 46px; height: 28px; }
+.rv-toggle input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.rv-toggle span { position: absolute; inset: 0; border-radius: 999px; background: #3a3a3f; transition: background-color 0.2s; pointer-events: none; }
+.rv-toggle span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 999px; background: #fff; transition: transform 0.2s; }
+.rv-toggle input:checked + span { background: var(--rv-green); }
+.rv-toggle input:checked + span::after { transform: translateX(18px); }
+.rv-toggle input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ── Phone welcome (signed out) ── */
+.rv-welcome { display: flex; flex-direction: column; width: min(100%, 480px); min-height: 100dvh; margin-inline: auto; padding: calc(14px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom)); }
+.rv-welcome__top { display: flex; align-items: center; justify-content: space-between; }
+.rv-welcome__login { padding: 8px 4px; font-size: 15px; font-weight: 600; color: #fff; }
+.rv-welcome__hero { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 28px 0; }
+.rv-welcome__big { font-family: var(--font-pixel); font-weight: 700; font-size: clamp(56px, 18vw, 84px); line-height: 0.95; color: #fff; }
+.rv-welcome__lead { margin-top: 18px; font-size: 16px; line-height: 1.55; color: #a1a1aa; }
+.rv-welcome__list { display: grid; gap: 8px; margin-top: 18px; font-size: 14.5px; color: #d4d4d8; }
+.rv-welcome__list li { display: flex; gap: 10px; }
+.rv-welcome__list li::before { content: ""; flex: none; width: 10px; height: 5px; margin-top: 7px; border-left: 2px solid #d4d4d8; border-bottom: 2px solid #d4d4d8; transform: rotate(-45deg); }
+.rv-welcome__actions { display: grid; gap: 12px; }
+.rv-welcome__fine { margin-top: 4px; text-align: center; font-size: 13px; color: var(--rv-label); }
+.rv-welcome__fine a { font-weight: 600; color: #fff; }
+
 /* ── Desktop landing ── */
 .rv-land { position: relative; display: flex; flex-direction: column; min-height: 100vh; overflow: hidden; }
 .rv-land__nav { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; width: min(100% - 64px, 1280px); margin: 0 auto; padding: 22px 0; }

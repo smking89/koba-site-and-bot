@@ -1,11 +1,11 @@
-import { RivalsApp } from "@/components/RivalsApp";
+import { Root } from "@/components/Root";
 import { Landing } from "@/components/Landing";
 
 export default function Home() {
   return (
     <>
       <div className="rv-only-phone">
-        <RivalsApp />
+        <Root />
       </div>
       <div className="rv-only-desktop">
         <Landing />

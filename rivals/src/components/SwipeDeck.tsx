@@ -1,17 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronRight, RotateCcw, X } from "lucide-react";
-import type { Player } from "@/lib/types";
-import { RivalCard } from "./card/RivalCard";
 
-type Entry = { player: Player; sponsoredBy?: string };
-type Decision = "match" | "pass";
+type Decision = "yes" | "no";
 
 const THRESHOLD = 100;
 
-/** One card at a time: drag right (or tap ✓) to match, drag left (or tap ✕) to pass. */
-export function SwipeDeck({ entries, onDecide, onProfile, onReset }: { entries: Entry[]; onDecide: (player: Player, decision: Decision) => void; onProfile: (player: Player) => void; onReset: () => void }) {
+export type SwipeDeckProps<T> = {
+  entries: T[];
+  keyOf: (entry: T) => string;
+  nameOf: (entry: T) => string;
+  /** The card for an entry. `top` is false for the cards stacked behind. */
+  render: (entry: T, top: boolean) => ReactNode;
+  onDecide: (entry: T, decision: Decision) => void;
+  /** Words for the stamps and button labels, e.g. MATCH / PASS or JOIN / SKIP. */
+  yesLabel: string;
+  noLabel: string;
+  /** A link under the card ("See Full Profile"). */
+  more?: { label: string; open: (entry: T) => void };
+  empty: { title: string; text: string; onReset: () => void };
+};
+
+/** One card at a time: drag right (or tap ✓) for yes, drag left (or tap ✕) for no. */
+export function SwipeDeck<T>({ entries, keyOf, nameOf, render, onDecide, yesLabel, noLabel, more, empty }: SwipeDeckProps<T>) {
   const [drag, setDrag] = useState({ x: 0, y: 0, active: false });
   const [out, setOut] = useState<Decision | null>(null);
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -19,10 +31,10 @@ export function SwipeDeck({ entries, onDecide, onProfile, onReset }: { entries: 
   const top = entries[0];
 
   const decide = (decision: Decision) => {
-    if (!top || out) return;
+    if (top === undefined || out) return;
     setOut(decision);
     window.setTimeout(() => {
-      onDecide(top.player, decision);
+      onDecide(top, decision);
       setOut(null);
       setDrag({ x: 0, y: 0, active: false });
     }, 300);
@@ -33,20 +45,20 @@ export function SwipeDeck({ entries, onDecide, onProfile, onReset }: { entries: 
     const node = deck.current;
     if (!node) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "ArrowRight") decide("match");
-      if (event.key === "ArrowLeft") decide("pass");
+      if (event.key === "ArrowRight") decide("yes");
+      if (event.key === "ArrowLeft") decide("no");
     };
     node.addEventListener("keydown", onKey);
     return () => node.removeEventListener("keydown", onKey);
   });
 
-  if (!top) {
+  if (top === undefined) {
     return (
       <div className="rv-page">
         <div className="rv-empty">
-          <p className="font-pixel text-[15px] text-white">NO MORE RIVALS</p>
-          <p className="mt-1 text-[13px] text-white/55">You have seen everyone that fits your filters.</p>
-          <button type="button" className="rv-fbtn rv-fbtn--white rv-fbtn--sm rv-fbtn--inline mt-5" onClick={onReset}>
+          <p className="font-pixel text-[15px] text-white">{empty.title}</p>
+          <p className="mt-1 text-[13px] text-white/55">{empty.text}</p>
+          <button type="button" className="rv-fbtn rv-fbtn--white rv-fbtn--sm rv-fbtn--inline mt-5" onClick={empty.onReset}>
             <span className="rv-fbtn__in">
               <RotateCcw className="size-4" aria-hidden />
               Start over
@@ -57,21 +69,22 @@ export function SwipeDeck({ entries, onDecide, onProfile, onReset }: { entries: 
     );
   }
 
-  const x = out === "match" ? 520 : out === "pass" ? -520 : drag.x;
+  const x = out === "yes" ? 520 : out === "no" ? -520 : drag.x;
   const y = out ? drag.y + 40 : drag.y;
   const rotate = x / 18;
   const lean = Math.max(-1, Math.min(1, drag.x / THRESHOLD));
+  const name = nameOf(top);
 
   return (
     <div ref={deck} tabIndex={-1} className="outline-none">
       <div className="rv-deck">
         {entries.slice(1, 3).map((entry, index) => (
-          <div key={entry.player.id} className={`rv-deck__ghost rv-deck__ghost--${index + 1}`} aria-hidden>
-            <RivalCard player={entry.player} />
+          <div key={keyOf(entry)} className={`rv-deck__ghost rv-deck__ghost--${index + 1}`} aria-hidden>
+            {render(entry, false)}
           </div>
         ))}
         <div
-          key={top.player.id}
+          key={keyOf(top)}
           className={`rv-deck__card${out ? " is-out" : drag.active ? "" : " is-settling"}`}
           style={{ transform: `translate(${x}px, ${y}px) rotate(${rotate}deg)` }}
           onPointerDown={(event) => {
@@ -86,8 +99,8 @@ export function SwipeDeck({ entries, onDecide, onProfile, onReset }: { entries: 
           }}
           onPointerUp={() => {
             start.current = null;
-            if (drag.x > THRESHOLD) decide("match");
-            else if (drag.x < -THRESHOLD) decide("pass");
+            if (drag.x > THRESHOLD) decide("yes");
+            else if (drag.x < -THRESHOLD) decide("no");
             else setDrag({ x: 0, y: 0, active: false });
           }}
           onPointerCancel={() => {
@@ -95,21 +108,23 @@ export function SwipeDeck({ entries, onDecide, onProfile, onReset }: { entries: 
             setDrag({ x: 0, y: 0, active: false });
           }}
         >
-          <span className="rv-stamp rv-stamp--match" style={{ opacity: out === "match" ? 1 : Math.max(0, lean) }} aria-hidden>MATCH</span>
-          <span className="rv-stamp rv-stamp--pass" style={{ opacity: out === "pass" ? 1 : Math.max(0, -lean) }} aria-hidden>PASS</span>
-          <RivalCard player={top.player} sponsoredBy={top.sponsoredBy} onProfile={() => onProfile(top.player)} />
+          <span className="rv-stamp rv-stamp--match" style={{ opacity: out === "yes" ? 1 : Math.max(0, lean) }} aria-hidden>{yesLabel}</span>
+          <span className="rv-stamp rv-stamp--pass" style={{ opacity: out === "no" ? 1 : Math.max(0, -lean) }} aria-hidden>{noLabel}</span>
+          {render(top, true)}
         </div>
       </div>
-      <div className="flex px-[18px]">
-        <button type="button" className="rv-fullstats" onClick={() => onProfile(top.player)}>
-          See Full Profile <ChevronRight className="size-4" aria-hidden />
-        </button>
-      </div>
+      {more ? (
+        <div className="flex px-[18px]">
+          <button type="button" className="rv-fullstats" onClick={() => more.open(top)}>
+            {more.label} <ChevronRight className="size-4" aria-hidden />
+          </button>
+        </div>
+      ) : null}
       <div className="rv-actions">
-        <button type="button" className="rv-round rv-round--pass" onClick={() => decide("pass")} disabled={Boolean(out)} aria-label={`Pass on ${top.player.name}`}>
+        <button type="button" className="rv-round rv-round--pass" onClick={() => decide("no")} disabled={Boolean(out)} aria-label={`${noLabel.charAt(0)}${noLabel.slice(1).toLowerCase()} ${name}`}>
           <X className="size-7" strokeWidth={2.6} aria-hidden />
         </button>
-        <button type="button" className="rv-round rv-round--match" onClick={() => decide("match")} disabled={Boolean(out)} aria-label={`Match with ${top.player.name}`}>
+        <button type="button" className="rv-round rv-round--match" onClick={() => decide("yes")} disabled={Boolean(out)} aria-label={`${yesLabel.charAt(0)}${yesLabel.slice(1).toLowerCase()} ${name}`}>
           <Check className="size-7" strokeWidth={2.6} aria-hidden />
         </button>
       </div>

@@ -30,6 +30,7 @@ import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
+import { normalizeRivalsProfile, rivalsMe } from "./rivals.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -4672,7 +4673,8 @@ async function handleRequest(req: any, res: any) {
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
       const token = startSession(sessionFor(account));
-      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: "/business/app/" });
+      // Players go back to KOBA Rivals; Business accounts to their dashboard.
+      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: account.role === "player" ? "/" : "/business/app/" });
       return res.end();
     } catch (err) {
       return fail(err instanceof Error ? err.message : "Sign-in failed.");
@@ -4682,6 +4684,71 @@ async function handleRequest(req: any, res: any) {
   if (path === "/api/auth/logout" && req.method === "POST") {
     const token = parseCookies(req.headers.cookie || "").koba_session;
     if (token) sessions.delete(token);
+    res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
+    return json(res, 200, { ok: true });
+  }
+
+  // ── KOBA Rivals: the signed-in player's swipe-card profile (rivals.ts) ──
+  if (path === "/api/rivals/me" && (req.method === "GET" || req.method === "POST")) {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (req.method === "POST") {
+      const body = await readBody(req);
+      const result = normalizeRivalsProfile(body ?? {}, account.rivals);
+      if (!result.ok) return json(res, 400, { ok: false, error: result.error });
+      account.rivals = result.profile;
+      // The gamertag is also the account's display name, so the dashboard and Rivals agree.
+      account.name = result.profile.gamertag;
+      session.name = result.profile.gamertag;
+      account.region = result.profile.region;
+      session.region = result.profile.region;
+      save();
+    }
+    return json(res, 200, rivalsMe(account, profileFor(session).avatar));
+  }
+
+  if (path === "/api/auth/password" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const body = await readBody(req);
+    const next = String(body.next ?? "");
+    if (next.length < 8) return json(res, 400, { ok: false, error: "Use a new password with at least 8 characters." });
+    if (account.passwordHash) {
+      const key = account.email || account.id;
+      const throttle = loginThrottle(req, key);
+      if (throttle) return json(res, 429, { ok: false, error: throttle });
+      if (!verifyPassword(String(body.current ?? ""), account.passwordHash)) {
+        noteLoginFailure(req, key);
+        return json(res, 401, { ok: false, error: "Your current password is incorrect." });
+      }
+      clearLoginFailures(req, key);
+    }
+    account.passwordHash = hashPassword(next);
+    // Every other device signs out; this one stays signed in.
+    const current = parseCookies(req.headers.cookie || "").koba_session;
+    for (const [token, other] of sessions) if (other.accountId === account.id && token !== current) sessions.delete(token);
+    save();
+    return json(res, 200, { ok: true });
+  }
+
+  if (path === "/api/auth/delete" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (account.role !== "player") return json(res, 403, { ok: false, error: "Business accounts are closed by KOBA support: email support@koba.games." });
+    const body = await readBody(req);
+    if (String(body.confirm ?? "") !== "DELETE") return json(res, 400, { ok: false, error: "Type DELETE to confirm." });
+    if (account.passwordHash && !verifyPassword(String(body.password ?? ""), account.passwordHash)) {
+      return json(res, 401, { ok: false, error: "Your password is incorrect." });
+    }
+    db.accounts = db.accounts.filter((a) => a.id !== account.id);
+    if (db.profileImages) delete db.profileImages[`account:${account.id}`];
+    for (const [token, other] of sessions) if (other.accountId === account.id) sessions.delete(token);
+    audit(account.email || account.name, "Account deleted", "Deleted by the player from KOBA Rivals settings");
+    save();
+    pruneUploads(0);
     res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
     return json(res, 200, { ok: true });
   }

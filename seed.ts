@@ -587,6 +587,8 @@ export type Account = {
   interests?: string[];
   timezone?: string;
   clockFormat?: "12h" | "24h";
+  /** The KOBA Rivals swipe-card profile (rivals.ts). */
+  rivals?: import("./rivals.ts").RivalsProfile;
   role: "owner" | "player";
   createdAt: number;
 };

@@ -42,6 +42,9 @@ p { margin: 0; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--pixel); font-weight: 700; font-size: 20px; letter-spacing: 0.04em; white-space: nowrap; }
 .brand b { font-weight: 700; color: var(--red); }
 .wordmark { display: block; height: 40px; width: auto; }
+.mark { display: none; width: 34px; height: 34px; }
+/* Phones get the flame mark; the wordmark is for the full website. */
+@media (max-width: 760px) { .wordmark { display: none; } .mark { display: block; } }
 .k { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; font-family: var(--pixel); font-weight: 700; font-size: 17px; color: #fff; background: var(--red); }
 .nav { display: flex; gap: 22px; margin-left: auto; font-size: 14px; color: var(--muted); }
 .nav a:hover { color: #fff; }

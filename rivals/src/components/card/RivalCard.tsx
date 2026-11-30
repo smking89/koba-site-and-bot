@@ -4,7 +4,7 @@ import { Play } from "lucide-react";
 import type { Player } from "@/lib/types";
 import { PLATFORM_LABEL } from "@/lib/brackets";
 import { PlatformIcon } from "../brand-icons";
-import { PixelAvatar } from "../PixelAvatar";
+import { Avatar } from "../Avatar";
 import { flagOf, Hud, StatGrid, StatTile } from "./Card";
 
 /** 1,842 */
@@ -27,7 +27,7 @@ export function RivalHead({ player, sponsoredBy, onProfile }: { player: Player; 
       ) : null}
       <div className="rv-ring">
         <span className="rv-ring__in">
-          <PixelAvatar name={player.name} size={64} />
+          <Avatar name={player.name} src={player.avatar} size={72} />
         </span>
         <span className={`rv-online${player.online ? " is-on" : ""}`} title={player.online ? "Online" : "Offline"} />
       </div>
