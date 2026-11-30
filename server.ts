@@ -30,6 +30,7 @@ import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
+import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
@@ -1074,6 +1075,7 @@ const PUBLIC_PAGE_SOCIAL_BASE: Record<string, string> = {
   discord: "https://discord.gg/",
   website: "",
 };
+const INACTIVE_ALLOWED = new Set(["/api/auth/session", "/api/auth/reactivate", "/api/auth/logout", "/api/auth/export", "/api/health"]);
 const REMOVED_PAGES = new Set(["/kit-builder", "/skins", "/parser-generator", "/rce-rgb-text", "/rce-random-seed-generator", "/rce-terrain-editor", "/colour-picker", "/kit-management", "/server-reference", "/store", "/marketplace", "/tools"]);
 const RESERVED_PAGE_SLUGS = new Set([
   "api",
@@ -4315,6 +4317,15 @@ async function handleRequest(req: any, res: any) {
   if (isAdminHost(req)) return admin.handle(req, res, url);
   if (path.startsWith("/api/admin/")) return json(res, 404, { ok: false, error: "Not found." });
 
+  // A deactivated or deleted account can only see its status, reactivate, download its data or sign out.
+  if (path.startsWith("/api/") && !INACTIVE_ALLOWED.has(path)) {
+    const gate = sessionOf(req);
+    const gateAccount = gate ? accountForSession(gate) : undefined;
+    if (gateAccount && !isActive(gateAccount as any)) {
+      return json(res, 423, { ok: false, code: "inactive", error: "Reactivate your account to keep using KOBA.", ...lifecycleView(gateAccount as any) });
+    }
+  }
+
   // Reject cross-site browser writes. Requests without an Origin header (the
   // bot heartbeat, curl, server-to-server) are unaffected.
   if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "") && path.startsWith("/api/") && req.headers.origin) {
@@ -4478,7 +4489,7 @@ async function handleRequest(req: any, res: any) {
   const publicPageApi = /^\/api\/public-pages\/([a-z0-9-]{2,32})\/?$/.exec(path);
   if (publicPageApi && req.method === "GET") {
     const slug = publicPageApi[1].toLowerCase();
-    const record = (db.publicPages ?? []).find((page) => page.published?.slug === slug);
+    const record = (db.publicPages ?? []).find((page) => page.published?.slug === slug && isActive(db.accounts.find((a) => a.id === page.ownerId) as any));
     if (!record) return json(res, 404, { ok: false, error: "That public page is not published." });
     return json(res, 200, publicPagePayload(record));
   }
@@ -4507,7 +4518,7 @@ async function handleRequest(req: any, res: any) {
       session: current
         ? (() => {
             const account = accountForSession(current);
-            return { ...current, revoked: planRevoked(account), founder: Boolean(account?.founder && !planRevoked(account)), profile: profileFor(current), badges: badgesFor(account) };
+            return { ...current, revoked: planRevoked(account), founder: Boolean(account?.founder && !planRevoked(account)), profile: profileFor(current), badges: badgesFor(account), hasPassword: Boolean(account?.passwordHash), lifecycle: account ? lifecycleView(account as any) : { status: "active" } };
           })()
         : null,
       providers: { discord: providerReady("discord"), xbox: providerReady("xbox") },
@@ -4721,7 +4732,8 @@ async function handleRequest(req: any, res: any) {
 
   // The server list is public: published Business listings marked "List on KOBA Rivals".
   if (path === "/api/rivals/servers" && req.method === "GET") {
-    return json(res, 200, { ok: true, servers: rivalsServers(db.publicPages ?? [], Date.now()) });
+    const liveOwners = new Set(db.accounts.filter((a) => isActive(a as any)).map((a) => a.id));
+    return json(res, 200, { ok: true, servers: rivalsServers((db.publicPages ?? []).filter((page) => liveOwners.has(page.ownerId)), Date.now()) });
   }
 
   // Matchmaking, matches and chat. Everything here needs a player with a card.
@@ -4807,25 +4819,53 @@ async function handleRequest(req: any, res: any) {
     return json(res, 200, { ok: true });
   }
 
-  if (path === "/api/auth/delete" && req.method === "POST") {
+  // ── Account lifecycle (account-lifecycle.ts): deactivate, delete with a 30-day hold, reactivate, download ──
+  if ((path === "/api/auth/delete" || path === "/api/auth/deactivate") && req.method === "POST") {
     const session = sessionOf(req);
     const account = accountForSession(session);
     if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
-    if (account.role !== "player") return json(res, 403, { ok: false, error: "Business accounts are closed by KOBA support: email support@koba.games." });
+    const deleting = path === "/api/auth/delete";
     const body = await readBody(req);
-    if (String(body.confirm ?? "") !== "DELETE") return json(res, 400, { ok: false, error: "Type DELETE to confirm." });
+    const word = deleting ? "DELETE" : "DEACTIVATE";
+    if (String(body.confirm ?? "").trim().toUpperCase() !== word) return json(res, 400, { ok: false, error: `Type ${word} to confirm.` });
     if (account.passwordHash && !verifyPassword(String(body.password ?? ""), account.passwordHash)) {
       return json(res, 401, { ok: false, error: "Your password is incorrect." });
     }
-    db.accounts = db.accounts.filter((a) => a.id !== account.id);
-    rivalsForget(db as any, account.id);
-    if (db.profileImages) delete db.profileImages[`account:${account.id}`];
+    if (deleting) {
+      const blocked = blocksDeletion(account);
+      if (blocked) return json(res, 409, { ok: false, error: blocked });
+    }
+    closeAccount(account as any, deleting ? "deleted" : "deactivated", Date.now());
     for (const [token, other] of sessions) if (other.accountId === account.id) sessions.delete(token);
-    audit(account.email || account.name, "Account deleted", "Deleted by the player from KOBA Rivals settings");
+    audit(account.email || account.name, deleting ? "Account deleted" : "Account deactivated", deleting ? "Scheduled for removal in 30 days; signing in before then restores it" : "Hidden until the owner signs in and reactivates");
     save();
-    pruneUploads(0);
     res.setHeader("Set-Cookie", sessionCookie(req, "", 0));
-    return json(res, 200, { ok: true });
+    return json(res, 200, { ok: true, ...lifecycleView(account as any) });
+  }
+
+  if (path === "/api/auth/reactivate" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (!isActive(account as any)) {
+      reopenAccount(account as any);
+      audit(account.email || account.name, "Account reactivated", "Restored by the owner after signing in");
+      save();
+    }
+    return json(res, 200, { ok: true, status: "active" });
+  }
+
+  if (path === "/api/auth/export" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const body = JSON.stringify(accountExport(db as any, account as any, Date.now()), null, 2);
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Disposition": `attachment; filename="koba-account-data-${new Date().toISOString().slice(0, 10)}.json"`,
+      "Cache-Control": "no-store",
+    });
+    return res.end(body);
   }
 
   if (path === "/api/auth/preferences" && req.method === "POST") {
@@ -6128,7 +6168,7 @@ async function handleRequest(req: any, res: any) {
   const publicPageRoute = /^\/s\/([a-z0-9-]{2,32})\/?$/.exec(path);
   if (publicPageRoute && (req.method === "GET" || req.method === "HEAD")) {
     const slug = publicPageRoute[1];
-    const record = (db.publicPages ?? []).find((page) => page.published?.slug === slug);
+    const record = (db.publicPages ?? []).find((page) => page.published?.slug === slug && isActive(db.accounts.find((a) => a.id === page.ownerId) as any));
     return servePublicPage(req, res, record);
   }
   // Public pages live at the root, matching their share URL. Keep /s/<slug>
@@ -6136,7 +6176,7 @@ async function handleRequest(req: any, res: any) {
   const rootPageRoute = /^\/([a-z0-9-]{2,32})\/?$/.exec(path);
   if (rootPageRoute && (req.method === "GET" || req.method === "HEAD")) {
     const slug = rootPageRoute[1];
-    const record = (db.publicPages ?? []).find((page) => page.draft.slug === slug || page.published?.slug === slug);
+    const record = (db.publicPages ?? []).find((page) => (page.draft.slug === slug || page.published?.slug === slug) && isActive(db.accounts.find((a) => a.id === page.ownerId) as any));
     return servePublicPage(req, res, record?.published?.slug === slug ? record : null);
   }
 
@@ -6196,6 +6236,24 @@ const admin = createAdmin(adminConfigFromEnv(process.env, join(ROOT, "admin-ui")
   }),
 });
 setInterval(() => pruneExpiredBlocks(), 60 * 60_000).unref?.();
+
+/** Removes accounts whose 30-day deletion hold has ended: the account, its photo, its pages and its Rivals data. */
+function purgeDeletedAccounts() {
+  const due = dueForPurge(db.accounts as any, Date.now());
+  if (!due.length) return;
+  for (const account of due) {
+    db.accounts = db.accounts.filter((a) => a.id !== account.id);
+    rivalsForget(db as any, account.id);
+    if (db.profileImages) delete db.profileImages[`account:${account.id}`];
+    db.publicPages = (db.publicPages ?? []).filter((page) => page.ownerId !== account.id);
+    for (const [token, other] of sessions) if (other.accountId === account.id) sessions.delete(token);
+    audit("system", "Account removed", `Deleted account ${account.kobaId ?? account.id} removed after its 30-day hold`);
+  }
+  save();
+  pruneUploads(0);
+}
+purgeDeletedAccounts();
+setInterval(purgeDeletedAccounts, 60 * 60_000).unref?.();
 
 const server = createServer((req, res) => {
   handleRequest(req, res).catch((err) => {

@@ -140,6 +140,8 @@ type AccountLike = {
   createdAt: number;
   rivals?: RivalsProfile;
   rivalsSeenAt?: number;
+  /** Set while the account is deactivated or deleted (account-lifecycle.ts). */
+  status?: string;
 };
 type Store = {
   accounts: AccountLike[];
@@ -197,7 +199,7 @@ export function rivalsDeck(store: Store, me: AccountLike, opts: { family?: strin
   const matched = new Set(db.rivalsMatches.filter((m) => !m.closedAt && (m.a === me.id || m.b === me.id)).map((m) => (m.a === me.id ? m.b : m.a)));
   const mine = me.rivals;
   return db.accounts
-    .filter((a) => a.id !== me.id && a.rivals?.discoverable && !swiped.has(a.id) && !matched.has(a.id) && !blocked(db, me.id, a.id))
+    .filter((a) => a.id !== me.id && !a.status && a.rivals?.discoverable && !swiped.has(a.id) && !matched.has(a.id) && !blocked(db, me.id, a.id))
     .filter((a) => !opts.family || opts.family === "all" || familyOf(a.rivals!.platform) === opts.family)
     .sort((x, y) => {
       const rx = Number(x.rivals!.region === mine?.region), ry = Number(y.rivals!.region === mine?.region);
@@ -233,7 +235,7 @@ export function rivalsMatches(store: Store, me: AccountLike, avatarOf: (id: stri
     .filter((m) => !m.closedAt && (m.a === me.id || m.b === me.id))
     .map((m) => {
       const other = byId.get(m.a === me.id ? m.b : m.a);
-      if (!other?.rivals) return null;
+      if (!other?.rivals || other.status) return null;
       const msgs = db.rivalsMessages.filter((x) => x.matchId === m.id);
       const last = msgs[msgs.length - 1];
       const readAt = m.readAt?.[me.id] ?? 0;
@@ -253,7 +255,7 @@ export function rivalsMatches(store: Store, me: AccountLike, avatarOf: (id: stri
     .sort((a, b) => b.at - a.at)
     .slice(0, 30)
     .map((s) => byId.get(s.to))
-    .filter((a): a is AccountLike => Boolean(a?.rivals) && !blocked(db, me.id, a!.id))
+    .filter((a): a is AccountLike => Boolean(a?.rivals) && !a!.status && !blocked(db, me.id, a!.id))
     .map((a) => publicCard(a, avatarOf(a.id), now));
   return { matches, sent, unread: matches.reduce((n, m) => n + m.unread, 0) };
 }

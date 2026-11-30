@@ -13,7 +13,9 @@ export function Welcome({ onLogIn, onRegister, onTour }: { onLogIn: () => void; 
   return (
     <section className="rv-welcome">
       <header className="rv-welcome__top">
-        <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
+        <a href="/" aria-label="KOBA Rivals home">
+          <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
+        </a>
         <button type="button" className="rv-welcome__login" onClick={onLogIn}>
           Log in
         </button>

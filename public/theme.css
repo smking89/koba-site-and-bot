@@ -1383,3 +1383,4 @@ body select:not([multiple]) {
 .badge-card__text small { color: #d4d4d8; font-size: 11.5px; }
 .badge-card__family { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa; }
 @media (prefers-reduced-motion: reduce) { .badge-chip, .badge-tip { transition: none; } }
+[data-close-form][hidden], [data-close-error][hidden] { display: none; }

@@ -1,5 +1,6 @@
 // Dashboard shell: session roles, routing, polling, mobile drawer/tab bar and shared actions.
 
+import { renderReactivate } from "./lifecycle.js";
 import { getState, sendAction, getSession, login, register, logout, savePreferences, bridgeGet, bridgeSend, botStatus, openBusinessAccount } from "./api.js";
 import { esc, icon, toast, countdown, initials, setTimePreferences, kobaIdLabel } from "./ui.js";
 import { authMarkup, mountAuth } from "./auth-view.js";
@@ -460,7 +461,9 @@ function renderLogin(message = "") {
   const root = document.getElementById("view");
   const params = new URLSearchParams(location.search);
   const urlError = params.get("auth_error") || "";
-  const note = message || urlError;
+  const closed = params.get("closed");
+  const closedNote = closed === "deleted" ? "Your account is deleted. It's kept for 30 days: sign in before then to restore it." : closed === "deactivated" ? "Your account is deactivated. Sign in any time to reactivate it." : "";
+  const note = message || urlError || closedNote;
   const startRegister = params.get("register") === "1";
   const requestedPlan = params.get("plan") === "pro" || params.get("plan") === "max" ? params.get("plan") : "";
   // Nothing is preselected: a new account picks Player or Business itself (or the link asked for one).
@@ -610,6 +613,22 @@ async function boot() {
 
   if (!session) {
     renderLogin();
+    return;
+  }
+
+  // A deactivated or deleted (inside the 30-day hold) account must reactivate before anything else.
+  if (session.lifecycle && session.lifecycle.status !== "active") {
+    document.getElementById("app").classList.add("auth-mode");
+    renderNav();
+    renderTabbar();
+    document.getElementById("page-title").textContent = "Reactivate";
+    document.getElementById("page-sub").textContent = "";
+    renderReactivate(document.getElementById("view"), session.lifecycle, {
+      onSignOut: async () => {
+        await logout();
+        location.replace("/business/app/");
+      },
+    });
     return;
   }
 

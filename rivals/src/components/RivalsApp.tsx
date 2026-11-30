@@ -319,6 +319,19 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
   const tags = mode === "rivals" ? [...new Set((live ? livePlayers ?? [] : PLAYERS).flatMap((p) => p.tags))] : [...new Set(serverList.flatMap((s) => s.hashtags))];
   const filterCount = Number(onlineOnly && mode === "rivals") + Number(family !== "all") + Number(Boolean(q)) + Number(Boolean(tag));
   const current = TABS.find((t) => t.id === tab)!;
+  /** The logo: back to the home tab, with every sheet and screen closed. */
+  const goHome = () => {
+    setScreen("");
+    setMatch(null);
+    setProfile(null);
+    setJoining(null);
+    setChat(null);
+    setReporting(null);
+    setFilters(false);
+    setNotices(false);
+    setTab("match");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   return (
     <div className="rv-app">
@@ -332,7 +345,7 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
         </div>
       ) : null}
       <header className="rv-top">
-        <button type="button" className="flex items-center gap-2" onClick={() => setTab("match")} aria-label="KOBA Rivals home">
+        <button type="button" className="flex items-center gap-2" onClick={goHome} aria-label="KOBA Rivals home">
           <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="" width={34} height={34} />
         </button>
         <h1 className="rv-top__title">{current.title}</h1>

@@ -59,7 +59,7 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
 }
 
 export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = "" }: { me: Me; onBack: () => void; onChanged: (me: Me) => void; onSignedOut: () => void; onEdit: () => void; notice?: string }) {
-  const [view, setView] = useState<"main" | "password" | "delete">("main");
+  const [view, setView] = useState<"main" | "password" | "delete" | "deactivate">("main");
   const [msg, setMsg] = useState(notice);
   const saveToggle = async (key: "discoverable" | "showOnline", value: boolean) => {
     const res = await api<Me>("/api/rivals/me", { [key]: value });
@@ -72,7 +72,7 @@ export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = 
   };
 
   if (view === "password") return <PasswordForm hasPassword={me.account.hasPassword} onBack={() => setView("main")} onDone={() => { setView("main"); setMsg("Password saved. Other devices were signed out."); }} />;
-  if (view === "delete") return <DeleteForm hasPassword={me.account.hasPassword} onBack={() => setView("main")} onDone={onSignedOut} />;
+  if (view === "delete" || view === "deactivate") return <CloseForm kind={view} hasPassword={me.account.hasPassword} onBack={() => setView("main")} onDone={onSignedOut} />;
 
   return (
     <Screen title="Settings" onBack={onBack}>
@@ -106,7 +106,12 @@ export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = 
         </div>
         <div className="rv-group mt-6">
           <Row label="Log out" onClick={signOut} />
-          {me.account.role === "player" ? <Row label="Delete account" onClick={() => setView("delete")} danger /> : null}
+        </div>
+        <p className="rv-label">Your data</p>
+        <div className="rv-group">
+          <Row label="Download my data" href="/api/auth/export" />
+          <Row label="Deactivate account" onClick={() => setView("deactivate")} />
+          <Row label="Delete account" onClick={() => setView("delete")} danger />
         </div>
       </div>
     </Screen>
@@ -146,7 +151,26 @@ function PasswordForm({ hasPassword, onBack, onDone }: { hasPassword: boolean; o
   );
 }
 
-function DeleteForm({ hasPassword, onBack, onDone }: { hasPassword: boolean; onBack: () => void; onDone: () => void }) {
+const CLOSE_COPY = {
+  deactivate: {
+    title: "Deactivate account",
+    word: "DEACTIVATE",
+    button: "Deactivate my account",
+    busy: "Deactivating…",
+    note: "Your card, chats and server pages are hidden until you come back. Sign in any time to reactivate; nothing is deleted.",
+  },
+  delete: {
+    title: "Delete account",
+    word: "DELETE",
+    button: "Delete my account",
+    busy: "Deleting…",
+    note: "Your account is hidden now and deleted for good after 30 days, with your card, photo, chats and server pages. Sign in before then to restore it. Download your data first if you want a copy.",
+  },
+} as const;
+
+/** Deactivate (hidden until you sign in again) or delete (hidden, removed for good after 30 days). */
+function CloseForm({ kind, hasPassword, onBack, onDone }: { kind: "deactivate" | "delete"; hasPassword: boolean; onBack: () => void; onDone: () => void }) {
+  const copy = CLOSE_COPY[kind];
   const [confirm, setConfirm] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -154,26 +178,26 @@ function DeleteForm({ hasPassword, onBack, onDone }: { hasPassword: boolean; onB
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    const res = await api("/api/auth/delete", { confirm, password });
+    const res = await api(`/api/auth/${kind}`, { confirm, password });
     setBusy(false);
     if (!res.ok) return setError(res.error);
     onDone();
   };
   return (
-    <Screen title="Delete account" onBack={onBack}>
+    <Screen title={copy.title} onBack={onBack}>
       <form className="rv-form" onSubmit={submit}>
-        <p className="rv-note rv-note--danger">This permanently deletes your KOBA account, your card and your photo. It can&apos;t be undone.</p>
+        <p className={`rv-note${kind === "delete" ? " rv-note--danger" : ""}`}>{copy.note}</p>
         {hasPassword ? (
           <Field label="Password">
             <span className="rv-input"><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></span>
           </Field>
         ) : null}
-        <Field label="Type DELETE to confirm">
+        <Field label={`Type ${copy.word} to confirm`}>
           <span className="rv-input"><input value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters" required /></span>
         </Field>
         <ErrorText text={error} />
-        <button type="submit" className="rv-fbtn rv-fbtn--red" disabled={busy || confirm !== "DELETE"}>
-          <span className="rv-fbtn__in">{busy ? "Deleting…" : "Delete my account"}</span>
+        <button type="submit" className="rv-fbtn rv-fbtn--red" disabled={busy || confirm !== copy.word}>
+          <span className="rv-fbtn__in">{busy ? copy.busy : copy.button}</span>
         </button>
       </form>
     </Screen>

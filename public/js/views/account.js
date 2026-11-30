@@ -1,5 +1,6 @@
 import { esc, icon, kobaIdLabel, setTimePreferences, timezoneLabel, toast } from "../ui.js";
 import { openBusinessAccount, savePreferences } from "../api.js";
+import { lifecycleCard, mountLifecycleCard } from "../lifecycle.js";
 
 export const title = "Settings";
 export const subtitle = "Account, timezone and clock preferences";
@@ -89,6 +90,8 @@ export function render(state, ctx) {
     </section>
   </div>
 
+  ${lifecycleCard(session)}
+
   <section class="card account-contact">
     <div><h3>Need a hand?</h3><p class="hint">Account and billing help goes to support, commercial enquiries go to business, and privacy or formal legal requests go to legal.</p></div>
     <div class="account-contact__links">
@@ -100,6 +103,7 @@ export function render(state, ctx) {
 }
 
 export function mount(root, ctx) {
+  mountLifecycleCard(root);
   const form = root.querySelector("[data-preferences-form]");
   root.querySelector("[data-copy-kobaid]")?.addEventListener("click", async () => {
     try {

@@ -206,6 +206,7 @@ a.rv-social:hover { transform: translateY(-1px); }
 
 /* ── Account screens ── */
 .rv-splash { display: grid; place-items: center; height: 100dvh; }
+.rv-splash .rv-logo-mark { width: 120px; height: 120px; }
 .rv-screen { position: fixed; inset: 0; z-index: 66; display: flex; flex-direction: column; width: min(100%, 480px); margin-inline: auto; background: var(--rv-bg); animation: rv-fade 0.2s ease-out; }
 .rv-screen__body { flex: 1; min-height: 0; overflow-y: auto; }
 .rv-form { display: grid; gap: 16px; padding: 8px 18px calc(28px + env(safe-area-inset-bottom)); }
