@@ -595,7 +595,8 @@ export type Account = {
   playfabId?: string;
   /** The player's PlayFab entity (title_player_account), used to read their Statistics. */
   playfabEntityId?: string;
-  games?: Record<string, { score: number; level: number; exp: number; kills: number; deaths: number; wipes: number; raids: number; hours: number; updatedAt: number }>;
+  games?: Record<string, Record<string, number>>;
+  gamesUpdatedAt?: number;
   /** The KOBA username, lower case: the public page is koba.games/@username. */
   username?: string;
   /** Set while the account is deactivated or deleted; a deleted account is removed 30 days after closedAt. */

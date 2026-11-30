@@ -2,17 +2,20 @@
  * KOBA <-> PlayFab. Every KOBA account (email, Discord or Xbox sign-in) is one PlayFab player, signed in by the KOBA
  * server with the KOBA account id as its server custom id. The PlayFab secret key never leaves the server.
  *
- * Scores come from PlayFab Statistics (the newer, entity-based kind; new titles don't have the older player
- * statistics), named <game>_<stat>: rust_score, rust_level, rust_exp, rust_kills, rust_deaths, rust_wipes,
- * rust_raids, rust_hours. KOBA reads them with a title entity token it gets with the secret key. A new game adds its own prefix and an entry in GAMES. KOBA keeps
- * the last values it read on the account (account.games) so cards and public pages don't wait on PlayFab.
+ * Games: KOBA supports whatever games are in the PlayFab title; it keeps no list of its own. Scores are PlayFab
+ * Statistics (the newer, entity-based kind) named <game>.<stat>, e.g. rust.score, rust-console.kills, fortnite.wins.
+ * The part before the first dot is the game id (PC and console versions are simply different game ids), the rest is
+ * the stat. KOBA reads all of a player's statistics and groups them by game, so a new game appears on cards and
+ * public pages as soon as its statistics exist. Common stat names KOBA shows: score (KOBA Score), level, exp, wins,
+ * matches, kills, deaths, hours; any other stat is shown too.
  *
+ * KOBA keeps the last values it read on the account (account.games) so cards and pages don't wait on PlayFab.
  * Environment: PLAYFAB_TITLE_ID, PLAYFAB_SECRET_KEY (and PLAYFAB_API_BASE only for tests).
  */
 
-export const GAMES = [{ id: "rust", name: "Rust" }] as const;
-export const STATS = ["score", "level", "exp", "kills", "deaths", "wipes", "raids", "hours"] as const;
-export type GameStats = Record<(typeof STATS)[number], number> & { updatedAt: number };
+/** A game's stats as PlayFab last reported them, e.g. { score: 1512, kills: 1842 }. */
+export type GameStats = Record<string, number>;
+export type PlayerGames = Record<string, GameStats>;
 
 /** Re-read scores from PlayFab at most this often per player. */
 export const STATS_TTL_MS = 10 * 60_000;
@@ -53,8 +56,8 @@ async function titleEntityToken() {
   return titleToken.token;
 }
 
-/** Reads one game's scores for a player (their title_player_account entity). Missing statistics count as 0. */
-export async function playfabStats(entityId: string, game: string): Promise<GameStats> {
+/** Reads every statistic a player (their title_player_account entity) has, grouped by game. */
+export async function playfabGames(entityId: string): Promise<PlayerGames> {
   const token = await titleEntityToken();
   const data = await call<{ Statistics?: Record<string, { Name?: string; Scores?: string[] }> | { Name: string; Scores?: string[] }[] }>(
     "/Statistic/GetStatistics",
@@ -62,12 +65,19 @@ export async function playfabStats(entityId: string, game: string): Promise<Game
     { "X-EntityToken": token },
   );
   const list = Array.isArray(data?.Statistics) ? data.Statistics : Object.entries(data?.Statistics ?? {}).map(([name, value]) => ({ ...value, Name: value?.Name ?? name }));
-  const values = Object.fromEntries(list.map((stat) => [stat.Name, Number(stat.Scores?.[0]) || 0]));
-  const stats = Object.fromEntries(STATS.map((stat) => [stat, values[`${game}_${stat}`] ?? 0])) as Record<(typeof STATS)[number], number>;
-  return { ...stats, updatedAt: Date.now() };
+  const games: PlayerGames = {};
+  for (const stat of list) {
+    const dot = String(stat.Name ?? "").indexOf(".");
+    if (dot <= 0) continue;
+    const game = stat.Name.slice(0, dot).toLowerCase();
+    const name = stat.Name.slice(dot + 1).toLowerCase();
+    if (!name) continue;
+    (games[game] ??= {})[name] = Number(stat.Scores?.[0]) || 0;
+  }
+  return games;
 }
 
-type AccountLike = { id: string; playfabId?: string; playfabEntityId?: string; games?: Record<string, GameStats> };
+type AccountLike = { id: string; playfabId?: string; playfabEntityId?: string; games?: PlayerGames; gamesUpdatedAt?: number };
 
 /**
  * Makes sure the account has a PlayFab player and fresh-enough scores. Never throws: if PlayFab is down or not set
@@ -84,20 +94,28 @@ export async function syncPlayfab(account: AccountLike, now = Date.now()): Promi
       changed = true;
       if (!account.playfabEntityId) return changed;
     }
-    for (const game of GAMES) {
-      const current = account.games?.[game.id];
-      if (current && now - current.updatedAt < STATS_TTL_MS) continue;
-      account.games = { ...(account.games ?? {}), [game.id]: await playfabStats(account.playfabEntityId, game.id) };
-      changed = true;
-    }
+    if (account.gamesUpdatedAt && now - account.gamesUpdatedAt < STATS_TTL_MS) return changed;
+    account.games = await playfabGames(account.playfabEntityId);
+    account.gamesUpdatedAt = now;
+    changed = true;
   } catch (err) {
     console.error(`PlayFab sync failed for ${account.id}:`, err instanceof Error ? err.message : err);
   }
   return changed;
 }
 
-/** The scores KOBA shows for a game: what PlayFab last said, or zeros before the first game is played. */
-export function gameStats(account: AccountLike, game = "rust"): Omit<GameStats, "updatedAt"> {
-  const s = account.games?.[game];
-  return { score: s?.score ?? 0, level: Math.max(1, s?.level ?? 1), exp: s?.exp ?? 0, kills: s?.kills ?? 0, deaths: s?.deaths ?? 0, wipes: s?.wipes ?? 0, raids: s?.raids ?? 0, hours: s?.hours ?? 0 };
+/** "rust-console" -> "Rust Console". */
+export const gameName = (id: string) => id.split(/[-_]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+
+/** The core numbers for one game (zeros before the player has played it). */
+export function gameStats(account: AccountLike, game: string) {
+  const s = account.games?.[game] ?? {};
+  return { score: s.score ?? 0, level: Math.max(1, s.level ?? 1), exp: s.exp ?? 0, kills: s.kills ?? 0, deaths: s.deaths ?? 0, wipes: s.wipes ?? 0, raids: s.raids ?? 0, hours: s.hours ?? 0 };
+}
+
+/** Every game the player has scores in, best KOBA Score first; `first` (the game on their card) leads when present. */
+export function playerGames(account: AccountLike, first?: string) {
+  const ids = Object.keys(account.games ?? {});
+  ids.sort((a, b) => Number(b === first) - Number(a === first) || (account.games![b].score ?? 0) - (account.games![a].score ?? 0));
+  return ids.map((id) => ({ id, name: gameName(id), stats: account.games![id] }));
 }

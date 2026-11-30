@@ -8,6 +8,9 @@
 
 import { gameStats } from "./playfab.ts";
 
+/** The PlayFab game id for a KOBA Rivals card: Rust on PC (Steam) or Rust Console Edition. */
+export const rivalsGame = (platform?: string) => (platform === "steam" ? "rust" : "rust-console");
+
 export const RIVALS_PLATFORMS = ["playstation", "xbox", "steam"] as const;
 export const RIVALS_REGIONS = ["na", "eu", "oce", "asia-sa"] as const;
 export const RIVALS_GROUPS = ["Solo", "Duo", "Trio", "Quad", "Zerg"] as const;
@@ -122,7 +125,7 @@ export function rivalsMe(account: { id: string; name: string; email?: string; ko
       createdAt: account.createdAt,
     },
     // Scores come from PlayFab (playfab.ts); a new player starts at zero.
-    stats: gameStats(account as any),
+    stats: gameStats(account as any, rivalsGame(account.rivals?.platform)),
     options: { platforms: RIVALS_PLATFORMS, regions: RIVALS_REGIONS, groups: RIVALS_GROUPS, tags: RIVALS_TAGS },
   };
 }
@@ -180,7 +183,7 @@ export function publicCard(account: AccountLike, avatar: string | undefined, now
     platform: p.platform,
     online: p.showOnline && now - (account.rivalsSeenAt ?? 0) < ONLINE_MS,
     bio: p.bio,
-    ...gameStats(account as any),
+    ...gameStats(account as any, rivalsGame(p.platform)),
     country: p.country,
     groupSize: p.groupSize,
     region: REGION_LABEL[p.region] ?? p.region,
