@@ -3,8 +3,8 @@
  * (koba.games/@username). Stored lower case on account.username.
  */
 
-import { publicCard, rivalsGame } from "./rivals.ts";
-import { gameName, playerGames } from "./playfab.ts";
+import { publicCard } from "./rivals.ts";
+import { kobaStats } from "./playfab.ts";
 
 export const USERNAME_RULE = "3 to 20 letters, numbers or underscores.";
 const PATTERN = /^[a-z0-9_]{3,20}$/;
@@ -30,18 +30,16 @@ export const findByUsername = <T extends AccountLike>(accounts: T[], username: s
   accounts.find((a) => a.username === username.toLowerCase());
 
 /**
- * What anyone can see at koba.games/@username: the player card without private details, and their scores in every
- * game they play (from PlayFab; the card's game first). Before any scores exist, the card's game shows zeros.
+ * What anyone can see at koba.games/@username: the player card without private details, and their KOBA Score with
+ * their other stats (one set across every game and platform, from PlayFab).
  */
 export function publicPlayer(account: AccountLike, avatar: string | undefined, now: number) {
   if (account.status || !account.username || !account.rivals) return null;
   const card = publicCard(account as any, avatar, now);
-  const main = rivalsGame(account.rivals.platform);
   const { id: _id, ...shown } = card;
-  const games = playerGames(account as any, main);
   return {
     username: account.username,
     ...shown,
-    games: games.length ? games : [{ id: main, name: gameName(main), stats: {} }],
+    stats: { ...(account as any).kobaStats, ...kobaStats(account as any) },
   };
 }

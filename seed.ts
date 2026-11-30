@@ -591,12 +591,12 @@ export type Account = {
   rivals?: import("./rivals.ts").RivalsProfile;
   /** Last time this player used KOBA Rivals (for the online dot). */
   rivalsSeenAt?: number;
-  /** This account's PlayFab player (playfab.ts), and the scores PlayFab last reported, per game. */
+  /** This account's PlayFab player (playfab.ts), and the stats PlayFab last reported: one KOBA Score across all games. */
   playfabId?: string;
   /** The player's PlayFab entity (title_player_account), used to read their Statistics. */
   playfabEntityId?: string;
-  games?: Record<string, Record<string, number>>;
-  gamesUpdatedAt?: number;
+  kobaStats?: Record<string, number>;
+  statsUpdatedAt?: number;
   /** The KOBA username, lower case: the public page is koba.games/@username. */
   username?: string;
   /** Set while the account is deactivated or deleted; a deleted account is removed 30 days after closedAt. */

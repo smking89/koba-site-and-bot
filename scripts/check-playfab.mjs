@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * PlayFab link check, against a stand-in PlayFab. A new player gets a PlayFab player, their scores in every game
- * show on their card and public page, the app can get a PlayFab session, the secret key never leaves the server, and KOBA keeps
+ * PlayFab link check, against a stand-in PlayFab. A new player gets a PlayFab player, their one KOBA Score (across
+ * every game) shows on their card and public page, the app can get a PlayFab session, the secret key never leaves the server, and KOBA keeps
  * working when PlayFab is down.
  *
  *   npm run playfab:check
@@ -35,9 +35,9 @@ const fake = createServer(async (req, res) => {
     // The newer Statistics: read with the title entity token, values in Scores, keyed by name.
     if (req.headers["x-entitytoken"] !== "title-token") { res.writeHead(401); return res.end("{}"); }
     if (body.Entity?.Type !== "title_player_account" || !/^ENT/.test(body.Entity?.Id ?? "")) { res.writeHead(400); return res.end("{}"); }
-    // Two games (Rust Console Edition and a non-Rust game) and one stat with no game, which KOBA ignores.
+    // One set of player-wide stats (every game reports into these), plus an old dotted name KOBA ignores.
     const stat = (Name, value) => [Name, { Name, Scores: [String(value)], Version: 0 }];
-    return send({ Entity: body.Entity, Statistics: Object.fromEntries([stat("rust-console.score", 1512), stat("rust-console.kills", 1842), stat("rust-console.deaths", 949), stat("rust-console.level", 37), stat("fortnite.score", 2200), stat("fortnite.wins", 41), stat("legacy_total", 5)]) });
+    return send({ Entity: body.Entity, Statistics: Object.fromEntries([stat("score", 1512), stat("kills", 1842), stat("deaths", 949), stat("level", 37), stat("wins", 41), stat("rust.score", 99)]) });
   }
   if (req.headers["x-secretkey"] !== SECRET) { res.writeHead(401, { "content-type": "application/json" }); return res.end(JSON.stringify({ code: 401, status: "Unauthorized", error: "NotAuthorized", errorCode: 1074, errorMessage: "bad key" })); }
   if (req.url === "/Server/LoginWithServerCustomId") {
@@ -84,10 +84,9 @@ try {
   check("a new player gets a PlayFab player", players.size === 1);
   check("their card shows PlayFab scores", me.data.stats?.score === 1512 && me.data.stats?.kills === 1842 && me.data.stats?.level === 37, JSON.stringify(me.data.stats));
   const page = await call("/api/players/scorer_pf");
-  const games = page.data.player?.games ?? [];
-  check("their public page leads with the card's game score", games[0]?.id === "rust-console" && games[0]?.stats?.score === 1512, JSON.stringify(games[0]));
-  check("…and shows every other game they play, with no list to set up in KOBA", games.some((g) => g.id === "fortnite" && g.name === "Fortnite" && g.stats.wins === 41), JSON.stringify(games));
-  check("…and ignores statistics that don't name a game", !games.some((g) => g.id.startsWith("legacy")), JSON.stringify(games.map((g) => g.id)));
+  const stats = page.data.player?.stats ?? {};
+  check("their public page shows one KOBA Score across all games", stats.score === 1512 && stats.wins === 41 && stats.level === 37, JSON.stringify(stats));
+  check("…with no per-game scores", !("games" in (page.data.player ?? {})) && !Object.keys(stats).some((k) => k.includes(".")), JSON.stringify(Object.keys(stats)));
   const session = await call("/api/playfab/session", { key });
   check("the app can get a PlayFab session", session.data.sessionTicket === "ticket-abc" && session.data.playfabId === "PF1" && session.data.titleId === "TEST1");
   check("the secret key is never sent to the app", ![me.text, page.text, session.text].some((t) => t.includes(SECRET)));

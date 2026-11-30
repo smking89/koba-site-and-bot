@@ -3,14 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, PLATFORM_NAME } from "@/lib/api";
 import type { Platform, SocialKey, Socials } from "@/lib/types";
 import { PlatformIcon, SocialIcon } from "./brand-icons";
 import { Avatar } from "./Avatar";
 import { flagOf } from "./card/Card";
 
-/** One game the player has scores in, from PlayFab: stats like score, level, kills, wins (whatever that game tracks). */
-type GameScore = { id: string; name: string; stats: Record<string, number> };
 type PublicPlayer = {
   username: string;
   name: string;
@@ -23,7 +21,8 @@ type PublicPlayer = {
   tags: string[];
   socials: Socials;
   avatar?: string;
-  games: GameScore[];
+  /** One set across every game and platform, from PlayFab: score (the KOBA Score), level, kills, wins, hours… */
+  stats: Record<string, number>;
 };
 
 const LINKS: { key: SocialKey; label: string }[] = [
@@ -68,7 +67,6 @@ export function PublicProfile() {
   }
 
   const { player } = state;
-  const [game, ...otherGames] = player.games;
   const links = LINKS.filter((link) => player.socials[link.key]);
   return (
     <main className="rv-pub">
@@ -87,16 +85,11 @@ export function PublicProfile() {
           <p className="rv-pub__handle">@{player.username}</p>
           <p className="rv-pub__line">
             <PlatformIcon platform={player.platform} className="size-4 text-white" />
-            {game?.name ?? "Rust"} · {player.region} {flagOf(player.country)}
+            {PLATFORM_NAME[player.platform]} · {player.region} {flagOf(player.country)}
           </p>
           {player.bio ? <p className="rv-pub__bio">{player.bio}</p> : null}
 
-          {game ? <GameScores game={game} main /> : null}
-          {otherGames.length ? (
-            <div className="rv-pub__more">
-              {otherGames.map((g) => <GameScores key={g.id} game={g} />)}
-            </div>
-          ) : null}
+          <KobaScore stats={player.stats} />
         </section>
 
         <nav className="rv-pub__links" aria-label={`${player.name}'s links`}>
@@ -121,30 +114,26 @@ export function PublicProfile() {
 const LABELS: Record<string, string> = { level: "Level", exp: "EXP", wins: "Wins", matches: "Matches", kills: "Kills", deaths: "Deaths", hours: "Hours", wipes: "Wipes", raids: "Raids" };
 const label = (key: string) => LABELS[key] ?? key.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** A game's KOBA Score and up to four other stats (K/D when the game tracks kills and deaths). */
-function GameScores({ game, main = false }: { game: GameScore; main?: boolean }) {
-  const s = game.stats;
-  const extra: [string, string][] = [];
-  if (s.level !== undefined) extra.push(["Level", n(s.level)]);
-  if (s.kills !== undefined && s.deaths !== undefined) extra.push(["K/D", (s.deaths ? s.kills / s.deaths : s.kills).toFixed(2)]);
-  for (const [key, value] of Object.entries(s)) {
+/** The KOBA Score (one across every game) and up to four other stats: K/D when kills and deaths are reported. */
+function KobaScore({ stats }: { stats: Record<string, number> }) {
+  const extra: [string, string][] = [["Level", n(Math.max(1, stats.level ?? 1))]];
+  if (stats.kills !== undefined && stats.deaths !== undefined) extra.push(["K/D", (stats.deaths ? stats.kills / stats.deaths : stats.kills).toFixed(2)]);
+  for (const [key, value] of Object.entries(stats)) {
     if (extra.length >= 4) break;
-    if (["score", "level", "kills", "deaths", "exp"].includes(key)) continue;
+    if (["score", "level", "kills", "deaths", "exp"].includes(key) || !value) continue;
     extra.push([label(key), n(value)]);
   }
   return (
-    <div className={main ? "rv-pub__score" : "rv-pub__game"} aria-label={`${game.name} scores`}>
+    <div className="rv-pub__score" aria-label="KOBA Score">
       <div>
-        <span className="rv-pub__label">{main ? "KOBA Score" : game.name}</span>
-        <span className={main ? "rv-pub__big" : "rv-pub__mid"}>{n(s.score ?? 0)}</span>
+        <span className="rv-pub__label">KOBA Score</span>
+        <span className="rv-pub__big">{n(stats.score ?? 0)}</span>
       </div>
-      {extra.length || main ? (
-        <dl className="rv-pub__stats">
-          {(extra.length ? extra : [["Level", "1"]]).map(([k, v]) => (
-            <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
-          ))}
-        </dl>
-      ) : null}
+      <dl className="rv-pub__stats">
+        {extra.map(([k, v]) => (
+          <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+        ))}
+      </dl>
     </div>
   );
 }
