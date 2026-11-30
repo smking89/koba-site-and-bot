@@ -35,6 +35,7 @@ export default function RootLayout() {
           <Stack.Screen name="settings" />
           <Stack.Screen name="username" />
           <Stack.Screen name="auth" />
+          <Stack.Screen name="close-account" />
         </Stack>
       </AuthProvider>
     </GestureHandlerRootView>

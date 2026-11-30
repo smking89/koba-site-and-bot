@@ -373,3 +373,10 @@ a.rv-social:hover { transform: translateY(-1px); }
   .rv-pub__line { justify-content: flex-end; }
   .rv-pub__score { justify-items: end; }
 }
+
+/* ── Phone landing: get the app ───────────────────────────────────────── */
+.rv-store__label { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #a1a1aa; text-align: center; }
+.rv-store { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rv-store__btn { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 14px; border-radius: 14px; background: #fff; color: #000; }
+.rv-store__btn span { display: grid; font-size: 16px; font-weight: 700; line-height: 1.1; }
+.rv-store__btn small { font-size: 10.5px; font-weight: 500; color: #3f3f46; }

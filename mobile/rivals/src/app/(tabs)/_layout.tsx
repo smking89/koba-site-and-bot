@@ -1,16 +1,16 @@
 import { Redirect, Tabs } from "expo-router";
-import { Gamepad2, Send, User, Users } from "lucide-react-native";
+import { NavIcon, type NavIconName } from "@/components/NavIcon";
 import { useAuth } from "@/lib/auth";
 import { color, font } from "@/theme";
+
+const tabIcon = (name: NavIconName) =>
+  function TabIcon({ focused }: { focused: boolean }) {
+    return <NavIcon name={name} active={focused} />;
+  };
 
 export default function TabLayout() {
   const { state } = useAuth();
   if (state.status !== "signedIn") return <Redirect href="/" />;
-  // Active tab: solid KOBA red. Inactive: grey outline.
-  const icon = (Icon: typeof Users) => function TabIcon({ focused }: { focused: boolean }) {
-    const tint = focused ? color.red : color.faint;
-    return <Icon size={26} color={tint} fill={focused ? tint : "transparent"} strokeWidth={focused ? 1.6 : 2} />;
-  };
   return (
     <Tabs
       screenOptions={{
@@ -22,10 +22,10 @@ export default function TabLayout() {
         sceneStyle: { backgroundColor: color.bg },
       }}
     >
-      <Tabs.Screen name="friends" options={{ title: "Friends", tabBarIcon: icon(Users) }} />
-      <Tabs.Screen name="index" options={{ title: "Matchmaking", tabBarIcon: icon(Gamepad2) }} />
-      <Tabs.Screen name="chats" options={{ title: "Chats", tabBarIcon: icon(Send) }} />
-      <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: icon(User) }} />
+      <Tabs.Screen name="friends" options={{ title: "Friends", tabBarIcon: tabIcon("friends") }} />
+      <Tabs.Screen name="index" options={{ title: "Matchmaking", tabBarIcon: tabIcon("match") }} />
+      <Tabs.Screen name="chats" options={{ title: "Chats", tabBarIcon: tabIcon("chats") }} />
+      <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon("profile") }} />
     </Tabs>
   );
 }

@@ -338,7 +338,7 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
       {previewBanner ? (
         <div className="rv-preview">
           <span>Preview · sample players and servers</span>
-          <button type="button" onClick={previewBanner.onCreate}>Create account</button>
+          <button type="button" onClick={previewBanner.onCreate}>Get the app</button>
           <button type="button" className="rv-preview__x" onClick={previewBanner.onExit} aria-label="Close preview">
             <X className="size-4" />
           </button>

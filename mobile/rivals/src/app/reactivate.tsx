@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { router } from "expo-router";
-import { Linking } from "react-native";
 import { Screen } from "@/components/Screen";
 import { Body, Button, ErrorText, Title } from "@/components/ui";
-import { api, siteUrl } from "@/lib/api";
+import { downloadMyData } from "@/lib/account";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
@@ -32,7 +32,7 @@ export default function Reactivate() {
         await refresh();
         router.replace("/");
       }} />
-      <Button label="Download my data on koba.games" kind="ghost" onPress={() => Linking.openURL(siteUrl("/#settings"))} />
+      <Button label="Download my data" kind="ghost" onPress={async () => setError((await downloadMyData()) ?? "")} />
       <Button label="Not now, log out" kind="ghost" onPress={async () => { await signOut(); router.replace("/welcome"); }} />
     </Screen>
   );

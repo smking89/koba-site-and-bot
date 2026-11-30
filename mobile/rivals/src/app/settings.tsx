@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Linking, Pressable, Switch, Text, View } from "react-native";
 import { router } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { Screen } from "@/components/Screen";
+import { downloadMyData } from "@/lib/account";
 import { api, siteUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { Me } from "@/lib/types";
@@ -29,13 +30,13 @@ function Row({ label, value, onPress, danger, right }: { label: string; value?: 
 
 export default function Settings() {
   const { state, setMe, signOut } = useAuth();
+  const [dataNote, setDataNote] = useState("");
   if (state.status !== "signedIn") return null;
   const { me } = state;
   const toggle = async (key: "discoverable" | "showOnline", value: boolean) => {
     const res = await api<Me>("/api/rivals/me", { [key]: value });
     if (res.ok) setMe(res);
   };
-  // Account closing and data download live on koba.games for now, where the same account signs in.
   const onWeb = (path: string) => () => Linking.openURL(siteUrl(path));
   return (
     <Screen title="Settings">
@@ -52,8 +53,9 @@ export default function Settings() {
         </Group>
       ) : null}
       <Group label="Your data">
-        <Row label="Download my data" value="koba.games" onPress={onWeb("/#settings")} />
-        <Row label="Deactivate or delete account" value="koba.games" onPress={onWeb("/#settings")} />
+        <Row label="Download my data" value={dataNote} onPress={async () => { setDataNote("Preparing…"); setDataNote((await downloadMyData()) ?? ""); }} />
+        <Row label="Deactivate account" onPress={() => router.push({ pathname: "/close-account", params: { kind: "deactivate" } })} />
+        <Row label="Delete account" danger onPress={() => router.push({ pathname: "/close-account", params: { kind: "delete" } })} />
       </Group>
       <Group label="Help and legal">
         <Row label="Terms" onPress={onWeb("/terms")} />
