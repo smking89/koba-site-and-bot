@@ -111,6 +111,7 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
   const live = Boolean(me);
   const self = playerFromMe(me);
   const [screen, setScreen] = useState<"" | "edit" | "settings">("");
+  const [settingsNotice, setSettingsNotice] = useState("");
   const [tab, setTab] = useState<Tab>("match");
   const [mode, setMode] = useState<Mode>("rivals");
   const [family, setFamily] = useState<FamilyFilter>("all");
@@ -151,10 +152,15 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
   useEffect(() => {
     if (!live) return;
     const hash = window.location.hash;
+    const params = new URLSearchParams(window.location.search);
+    const linked = params.get("linked");
+    const linkError = params.get("link_error");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time deep link on arrival
     if (hash === "#settings" || hash === "#profile") setTab("profile");
     if (hash === "#settings") setScreen("settings");
-    if (hash) history.replaceState(null, "", window.location.pathname);
+    if (linked === "discord" || linked === "xbox") setSettingsNotice(`${linked === "discord" ? "Discord" : "Xbox"} is connected.`);
+    else if (linkError) setSettingsNotice(linkError);
+    if (hash || window.location.search) history.replaceState(null, "", window.location.pathname);
   }, [live]);
 
   // Remember the platform and mode between visits.
@@ -607,7 +613,7 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
       {chat ? <ChatScreen matchId={chat.matchId} player={chat.player} onBack={() => { setChat(null); loadMatches(); }} onProfile={() => setProfile(chat.player)} onClosed={closeChat} /> : null}
       {me && screen === "edit" ? <ProfileForm me={me} onBack={() => setScreen("")} onSaved={(next) => { onMe?.(next); setScreen(""); say("Profile saved."); }} /> : null}
       {me && screen === "settings" ? (
-        <Settings me={me} onBack={() => setScreen("")} onChanged={(next) => onMe?.(next)} onSignedOut={() => onSignedOut?.()} onEdit={() => setScreen("edit")} />
+        <Settings me={me} notice={settingsNotice} onBack={() => { setScreen(""); setSettingsNotice(""); }} onChanged={(next) => onMe?.(next)} onSignedOut={() => onSignedOut?.()} onEdit={() => setScreen("edit")} />
       ) : null}
       <div className={`rv-toast${toast ? " is-on" : ""}`} role="status" aria-live="polite">
         {toast}

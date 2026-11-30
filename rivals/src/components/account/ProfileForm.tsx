@@ -4,16 +4,21 @@ import { useRef, useState, type FormEvent } from "react";
 import { Camera } from "lucide-react";
 import { api, COUNTRIES, PLATFORM_NAME, REGION_LABEL, squareImage, type Group, type Me, type Platform, type Region, type RivalsProfile } from "@/lib/api";
 import { Avatar } from "../Avatar";
+import { SocialIcon } from "../brand-icons";
+import { flagOf } from "../card/Card";
+import { Picker } from "../Picker";
 import { ErrorText, Field, Screen } from "./Screen";
 
 const PLATFORMS: Platform[] = ["playstation", "xbox", "steam"];
 const REGIONS: Region[] = ["na", "eu", "oce", "asia-sa"];
 const GROUPS: Group[] = ["Solo", "Duo", "Trio", "Quad", "Zerg"];
+// Same order and logos as the five slots on a card.
 const SOCIALS = [
   ["discord", "Discord", "discord.gg/yourserver"],
-  ["twitch", "Twitch", "twitch.tv/you"],
   ["kick", "Kick", "kick.com/you"],
+  ["twitch", "Twitch", "twitch.tv/you"],
   ["youtube", "YouTube", "youtube.com/@you"],
+  ["website", "Website", "yoursite.com"],
 ] as const;
 
 /** Card setup after sign-up, and Edit profile later: the same form. */
@@ -125,24 +130,19 @@ export function ProfileForm({ me, onSaved, onBack, first = false }: { me: Me; on
             <textarea value={form.bio} onChange={(e) => set("bio", e.target.value.slice(0, 200))} rows={3} placeholder="How you play, when you're on, what you're looking for." />
           </span>
         </Field>
-        <Field label="Country" hint="Shows as a flag on your card.">
-          <span className="rv-input">
-            <select value={form.country} onChange={(e) => set("country", e.target.value)}>
-              {COUNTRIES.map(([code, name]) => (
-                <option key={code || "none"} value={code}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </span>
-        </Field>
+        {/* Not a <label>: a label would re-click the picker when an option in its sheet is chosen. */}
+        <div className="rv-field">
+          <span className="rv-field__label">Country</span>
+          <Picker label="Country" value={form.country} onChange={(v) => set("country", v)} searchable options={COUNTRIES.map(([code, name]) => ({ value: code, label: name, icon: code ? flagOf(code) : undefined }))} />
+          <span className="rv-field__hint">Shows as a flag on your card.</span>
+        </div>
         {!first ? (
           <Field label="Links">
             <span className="grid gap-2">
               {SOCIALS.map(([key, label, placeholder]) => (
                 <span key={key} className="rv-input">
-                  <span className="w-16 shrink-0 text-[13px] text-[#8e8e93]">{label}</span>
-                  <input value={form.socials[key] ?? ""} onChange={(e) => set("socials", { ...form.socials, [key]: e.target.value })} placeholder={placeholder} autoComplete="off" spellCheck={false} />
+                  <SocialIcon name={key} className={`size-5 shrink-0 ${form.socials[key] ? "text-white" : "text-[#5b5b63]"}`} />
+                  <input value={form.socials[key] ?? ""} onChange={(e) => set("socials", { ...form.socials, [key]: e.target.value })} placeholder={placeholder} aria-label={`${label} link`} autoComplete="off" spellCheck={false} />
                 </span>
               ))}
             </span>

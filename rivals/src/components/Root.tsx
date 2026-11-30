@@ -18,6 +18,7 @@ export function Root() {
   const [me, setMe] = useState<Me | null>(null);
   const [providers, setProviders] = useState({ discord: false, xbox: false });
   const [preview, setPreview] = useState(false);
+  const [authError, setAuthError] = useState("");
 
   const load = useCallback(async () => {
     const auth = await api<Session>("/api/auth/session");
@@ -25,7 +26,9 @@ export function Root() {
     if (!auth.ok || !auth.session) {
       setMe(null);
       const params = new URLSearchParams(window.location.search);
-      return setView(params.get("register") === "1" ? "register" : params.get("login") === "1" || window.location.hash === "#settings" ? "login" : "welcome");
+      setAuthError(params.get("auth_error") ?? "");
+      if (params.get("auth_error")) history.replaceState(null, "", window.location.pathname + window.location.hash);
+      return setView(params.get("register") === "1" ? "register" : params.get("login") === "1" || params.get("auth_error") || window.location.hash === "#settings" ? "login" : "welcome");
     }
     const mine = await api<Me>("/api/rivals/me");
     if (!mine.ok) return setView("welcome");
@@ -45,7 +48,7 @@ export function Root() {
   if (view === "tour") return <RivalsApp me={null} previewBanner={{ onCreate: () => setView("register"), onExit: () => setView("welcome") }} />;
   if (view === "loading") return <div className="rv-splash"><img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={56} height={56} /></div>;
   if (view === "welcome") return <Welcome onLogIn={() => setView("login")} onRegister={() => setView("register")} onTour={() => setView("tour")} />;
-  if (view === "login") return <LogIn providers={providers} onBack={() => setView("welcome")} onDone={load} onRegister={() => setView("register")} />;
+  if (view === "login") return <LogIn providers={providers} initialError={authError} onBack={() => setView("welcome")} onDone={load} onRegister={() => setView("register")} />;
   if (view === "register") return <Register providers={providers} onBack={() => setView("welcome")} onDone={load} onLogIn={() => setView("login")} />;
   if (view === "setup" && me) return <ProfileForm me={me} first onSaved={(next) => { setMe(next); setView("app"); }} />;
   return <RivalsApp me={me} onMe={setMe} onSignedOut={() => { setMe(null); setView("welcome"); }} />;

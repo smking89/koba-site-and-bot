@@ -1,6 +1,6 @@
 // Dashboard shell: session roles, routing, polling, mobile drawer/tab bar and shared actions.
 
-import { getState, sendAction, getSession, login, register, logout, savePreferences, bridgeGet, bridgeSend, botStatus } from "./api.js";
+import { getState, sendAction, getSession, login, register, logout, savePreferences, bridgeGet, bridgeSend, botStatus, openBusinessAccount } from "./api.js";
 import { esc, icon, toast, countdown, initials, setTimePreferences, kobaIdLabel } from "./ui.js";
 import { authMarkup, mountAuth } from "./auth-view.js";
 
@@ -469,6 +469,51 @@ function renderLogin(message = "") {
   mountAuth(root, { providers, redirects: oauthRedirects, initialRegister: startRegister, initialType: startType, initialPlan: requestedPlan });
 }
 
+/** Shown when a player account signs in to the Business dashboard, instead of silently leaving. */
+function renderPlayerAccount() {
+  document.getElementById("app").classList.add("auth-mode");
+  renderNav();
+  renderTabbar();
+  document.getElementById("page-title").textContent = "Business sign in";
+  document.getElementById("page-sub").textContent = "";
+  const root = document.getElementById("view");
+  root.innerHTML = `
+  <div class="auth-shell auth-shell--single">
+    <section class="auth-form-panel">
+      <div class="auth-form-wrap">
+        <a class="auth-mobile-brand" href="/business" aria-label="KOBA Rivals for server owners" style="display:block;margin-bottom:22px"><img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" /></a>
+        <p class="auth-kicker">Signed in as ${esc(session.name || "a player")}</p>
+        <h2>This is a player account.</h2>
+        <p class="auth-sub">You signed in with a KOBA Rivals player account. The Business dashboard is for server owners who list servers on KOBA Rivals.</p>
+        <div class="stack" style="gap:10px;margin-top:22px">
+          <button class="btn btn--primary" type="button" data-make-business style="width:100%;justify-content:center">Turn this into a Business account</button>
+          <a class="btn btn--ghost" href="/" style="width:100%;justify-content:center">Open KOBA Rivals</a>
+          <button class="btn btn--ghost" type="button" data-sign-out style="width:100%;justify-content:center">Sign out and use another account</button>
+        </div>
+        <p class="hint" style="margin-top:14px">A Business account can still use KOBA Rivals with the same sign-in.</p>
+        <p class="auth-error" data-error hidden style="margin-top:10px"></p>
+      </div>
+    </section>
+  </div>`;
+  root.querySelector("[data-make-business]").addEventListener("click", async (event) => {
+    event.currentTarget.disabled = true;
+    const res = await openBusinessAccount();
+    if (!res.ok) {
+      event.currentTarget.disabled = false;
+      const err = root.querySelector("[data-error]");
+      err.textContent = res.error || "Could not switch this account. Try again.";
+      err.hidden = false;
+      return;
+    }
+    location.replace("/business/app/#/setup");
+    location.reload();
+  });
+  root.querySelector("[data-sign-out]").addEventListener("click", async () => {
+    await logout();
+    location.replace("/business/app/");
+  });
+}
+
 function render() {
   const view = VIEWS[current];
   document.getElementById("page-title").textContent = view.title;
@@ -569,8 +614,9 @@ async function boot() {
   }
 
   // Players use KOBA Rivals at the site root; the dashboard is for Business accounts only.
+  // A KOBA Rivals player account signed in here: say so, and offer to make it a Business account.
   if (session.role === "player" && session.roleChosen !== false) {
-    location.replace("/");
+    renderPlayerAccount();
     return;
   }
   document.getElementById("app").classList.remove("auth-mode");

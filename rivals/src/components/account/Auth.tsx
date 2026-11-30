@@ -57,7 +57,7 @@ function OAuthButtons({ providers, verb }: { providers: Providers; verb: string 
     <>
       <div className="grid gap-2.5">
         {providers.discord ? (
-          <a className="rv-fbtn rv-fbtn--white" href="/api/auth/oauth/discord/start?role=player">
+          <a className="rv-fbtn rv-fbtn--white" href="/api/auth/oauth/discord/start?role=player&from=rivals">
             <span className="rv-fbtn__in">
               <SocialIcon name="discord" className="size-5 text-[#5865F2]" />
               {verb} with Discord
@@ -65,7 +65,7 @@ function OAuthButtons({ providers, verb }: { providers: Providers; verb: string 
           </a>
         ) : null}
         {providers.xbox ? (
-          <a className="rv-fbtn rv-fbtn--white" href="/api/auth/oauth/xbox/start?role=player">
+          <a className="rv-fbtn rv-fbtn--white" href="/api/auth/oauth/xbox/start?role=player&from=rivals">
             <span className="rv-fbtn__in">
               <svg viewBox="0 0 24 24" className="size-5 text-[#22c55e]" fill="currentColor" aria-hidden>
                 <path d="M4.1 21C6.2 22.9 9 24 12 24s5.8-1.1 7.9-3c1.9-1.9-4.3-8.7-7.9-11.4C8.4 12.3 2.2 19.1 4.1 21Zm11.2-14.4c2.5 3 7.5 10.3 6 12.9C23 17.5 24 14.9 24 12c0-3.3-1.4-6.4-3.6-8.5l-.4-.1c-.6 0-2 .4-4.7 3.2ZM3.7 3.4C1.4 5.6 0 8.7 0 12c0 2.9 1 5.5 2.7 7.5-1.4-2.6 3.6-10 6-12.9C6 3.9 4.6 3.4 4 3.4l-.3.1ZM12 3.6S9.1 1.8 6.8 1.7c-.9 0-1.5.3-1.5.3C7.4.6 9.7 0 12 0s4.6.6 6.8 2.1c0 0-.6-.4-1.5-.3-2.3.1-5.3 1.8-5.3 1.8Z" />
@@ -92,10 +92,10 @@ function PasswordInput({ value, onChange, autoComplete, id }: { value: string; o
   );
 }
 
-export function LogIn({ providers, onBack, onDone, onRegister }: { providers: Providers; onBack: () => void; onDone: () => void; onRegister: () => void }) {
+export function LogIn({ providers, onBack, onDone, onRegister, initialError = "" }: { providers: Providers; onBack: () => void; onDone: () => void; onRegister: () => void; initialError?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
 import type { SocialKey, Socials } from "@/lib/types";
-import { SOCIAL_COLOR, SOCIAL_LABEL, SocialIcon } from "../brand-icons";
+import { SOCIAL_LABEL, SocialIcon } from "../brand-icons";
 
 // The HUD pieces every KOBA Rivals screen is built from: the chamfered frame, stat tiles, tags and the five social slots.
 
@@ -65,7 +65,7 @@ export function TagRow({ tags, hash = false, active, onTag }: { tags: string[]; 
 
 const SLOTS: SocialKey[] = ["discord", "kick", "twitch", "youtube", "website"];
 
-/** Always the same five slots. Set links are coloured and clickable; missing ones stay grey and disabled. */
+/** Always the same five slots. Set links are white and clickable; missing ones stay grey and disabled. */
 export function SocialSlots({ socials, owner }: { socials: Socials; owner: string }) {
   return (
     <ul className="flex items-center gap-1.5" aria-label={`${owner} links`}>
@@ -74,7 +74,7 @@ export function SocialSlots({ socials, owner }: { socials: Socials; owner: strin
         return (
           <li key={key}>
             {href ? (
-              <a className="rv-social" href={href} target="_blank" rel="noopener noreferrer" style={{ color: SOCIAL_COLOR[key] }} aria-label={`${owner} on ${SOCIAL_LABEL[key]}`} title={SOCIAL_LABEL[key]}>
+              <a className="rv-social" href={href} target="_blank" rel="noopener noreferrer" aria-label={`${owner} on ${SOCIAL_LABEL[key]}`} title={SOCIAL_LABEL[key]}>
                 <SocialIcon name={key} className="size-4" />
               </a>
             ) : (

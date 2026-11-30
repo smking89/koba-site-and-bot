@@ -959,7 +959,8 @@ const OAUTH = {
 
 type Provider = keyof typeof OAUTH;
 type OAuthMode = "login" | "link";
-const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max" }>();
+/** `from: "rivals"` sends the browser back to KOBA Rivals (Settings or log in) instead of the Business dashboard. */
+const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max"; from?: "rivals" }>();
 const providerReady = (provider: Provider) => Boolean(OAUTH[provider].clientId && OAUTH[provider].clientSecret);
 
 /** The callback URL this deployment sends. It must be registered verbatim at the provider. */
@@ -4599,24 +4600,25 @@ async function handleRequest(req: any, res: any) {
     // Only an explicit choice on the sign-up screen counts; otherwise a new account picks in setup.
     const roleParam = url.searchParams.get("role");
     const accountType = roleParam === "business" || requestedPlan ? "business" : roleParam === "player" ? "player" : undefined;
+    const fromRivals = url.searchParams.get("from") === "rivals";
     const active = linkMode ? sessionOf(req) : null;
     const account = active ? accountForSession(active) : undefined;
     if (linkMode && !account) {
-      res.writeHead(302, { Location: "/business/app/?auth_error=Sign%20in%20before%20linking%20an%20account.#/link" });
+      res.writeHead(302, { Location: fromRivals ? "/?login=1" : "/business/app/?auth_error=Sign%20in%20before%20linking%20an%20account.#/link" });
       return res.end();
     }
     if (!providerReady(provider)) {
       const names = provider === "discord" ? "DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET" : "XBOX_CLIENT_ID and XBOX_CLIENT_SECRET";
       const error = `${provider === "discord" ? "Discord" : "Xbox"} sign-in is not configured. Set ${names}, add ${oauthRedirect(provider, req)} as a redirect URI, then restart the dashboard.`;
       if (linkMode) {
-        res.writeHead(302, { Location: `/business/app/?link_error=${encodeURIComponent(error)}#/link` });
+        res.writeHead(302, { Location: fromRivals ? `/?link_error=${encodeURIComponent(`${provider === "discord" ? "Discord" : "Xbox"} isn't available right now.`)}#settings` : `/business/app/?link_error=${encodeURIComponent(error)}#/link` });
         return res.end();
       }
       return json(res, 503, { ok: false, error });
     }
     for (const [key, entry] of oauthStates) if (Date.now() - entry.at > 10 * 60_000) oauthStates.delete(key);
     const state = randomUUID();
-    oauthStates.set(state, { provider, at: Date.now(), mode: linkMode ? "link" : "login", accountId: account?.id, accountType, requestedPlan });
+    oauthStates.set(state, { provider, at: Date.now(), mode: linkMode ? "link" : "login", accountId: account?.id, accountType, requestedPlan, ...(fromRivals ? { from: "rivals" as const } : {}) });
     const redirect = oauthRedirect(provider, req);
     const target = new URL(OAUTH[provider].authorize);
     target.searchParams.set("client_id", OAUTH[provider].clientId);
@@ -4636,7 +4638,10 @@ async function handleRequest(req: any, res: any) {
     const pending = oauthStates.get(state);
     const fail = (message: string) => {
       const linkMode = Boolean(pending?.mode === "link" || sessionOf(req));
-      const location = linkMode ? `/business/app/?link_error=${encodeURIComponent(message)}#/link` : `/business/app/?auth_error=${encodeURIComponent(message)}`;
+      const rivals = pending?.from === "rivals";
+      const location = linkMode
+        ? rivals ? `/?link_error=${encodeURIComponent(message)}#settings` : `/business/app/?link_error=${encodeURIComponent(message)}#/link`
+        : rivals ? `/?auth_error=${encodeURIComponent(message)}` : `/business/app/?auth_error=${encodeURIComponent(message)}`;
       res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: location });
       return res.end();
     };
@@ -4674,7 +4679,7 @@ async function handleRequest(req: any, res: any) {
         if (!active || !account || account.id !== pending.accountId) throw new Error("Your KOBA session changed. Sign in again and retry the link.");
         linkOAuthAccount(account, provider, profile);
         Object.assign(active, sessionFor(account));
-        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: `/business/app/?linked=${provider}#/link` });
+        res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: pending.from === "rivals" ? `/?linked=${provider}#settings` : `/business/app/?linked=${provider}#/link` });
         return res.end();
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);

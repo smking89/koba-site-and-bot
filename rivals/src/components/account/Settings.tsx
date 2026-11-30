@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
+import { PlatformIcon, SocialIcon } from "../brand-icons";
 import { api, type Me } from "@/lib/api";
 import { ErrorText, Field, Screen } from "./Screen";
 
@@ -20,6 +21,28 @@ function Row({ label, value, href, onClick, danger }: { label: string; value?: R
   return <div className="rv-row-item">{inner}</div>;
 }
 
+/** A connected sign-in: Discord or Xbox. Connecting opens the provider, then comes back here. */
+function Connect({ provider, linked }: { provider: "discord" | "xbox"; linked: boolean }) {
+  const name = provider === "discord" ? "Discord" : "Xbox";
+  return (
+    <div className="rv-row-item">
+      <span className="flex items-center gap-3">
+        {provider === "discord" ? <SocialIcon name="discord" className="size-5 text-white" /> : <PlatformIcon platform="xbox" className="size-5 text-white" />}
+        {name}
+      </span>
+      {linked ? (
+        <span className="flex items-center gap-1.5 text-[14px] text-[#2fd16b]">
+          <Check className="size-4" /> Connected
+        </span>
+      ) : (
+        <a className="rv-connect" href={`/api/auth/oauth/${provider}/start?link=1&from=rivals`}>
+          Connect
+        </a>
+      )}
+    </div>
+  );
+}
+
 function Toggle({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="rv-row-item">
@@ -35,9 +58,9 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
   );
 }
 
-export function Settings({ me, onBack, onChanged, onSignedOut, onEdit }: { me: Me; onBack: () => void; onChanged: (me: Me) => void; onSignedOut: () => void; onEdit: () => void }) {
+export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = "" }: { me: Me; onBack: () => void; onChanged: (me: Me) => void; onSignedOut: () => void; onEdit: () => void; notice?: string }) {
   const [view, setView] = useState<"main" | "password" | "delete">("main");
-  const [msg, setMsg] = useState("");
+  const [msg, setMsg] = useState(notice);
   const saveToggle = async (key: "discoverable" | "showOnline", value: boolean) => {
     const res = await api<Me>("/api/rivals/me", { [key]: value });
     if (res.ok) onChanged(res);
@@ -61,8 +84,8 @@ export function Settings({ me, onBack, onChanged, onSignedOut, onEdit }: { me: M
           <Row label="Email" value={me.account.email || "Not set"} />
           <Row label="KOBA ID" value={me.account.kobaId} />
           <Row label={me.account.hasPassword ? "Change password" : "Set a password"} onClick={() => setView("password")} />
-          <Row label="Discord" value={me.account.linked.discord ? "Linked" : "Not linked"} />
-          <Row label="Xbox" value={me.account.linked.xbox ? "Linked" : "Not linked"} />
+          <Connect provider="discord" linked={me.account.linked.discord} />
+          <Connect provider="xbox" linked={me.account.linked.xbox} />
         </div>
         {me.profile ? (
           <>

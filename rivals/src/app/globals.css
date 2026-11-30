@@ -148,7 +148,7 @@ button.rv-mini:hover { color: #fff; }
 .rv-wipe[data-soon] .rv-bar span { background: var(--rv-red); }
 .rv-tag { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: #d4d4d8; background: var(--rv-surface-2); transition: color 0.15s, background-color 0.15s; }
 .rv-tag.is-active { color: #09090b; background: #fff; }
-.rv-social { display: grid; place-items: center; width: 30px; height: 30px; transition: transform 0.15s; }
+.rv-social { display: grid; place-items: center; width: 30px; height: 30px; color: #fff; transition: transform 0.15s, opacity 0.15s; }
 a.rv-social:hover { transform: translateY(-1px); }
 .rv-social.is-empty { color: #3f3f46; }
 .rv-live { display: inline-block; transition: color 0.3s; }
@@ -180,7 +180,9 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-seg button { height: 40px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: #d4d4d8; background: var(--rv-surface-2); }
 .rv-seg button.is-active { color: #09090b; background: #fff; }
 .rv-input { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 10px; background: var(--rv-surface-2); border: 1px solid var(--rv-border); }
-.rv-input:focus-within { border-color: #52525b; }
+.rv-input:focus-within { border-color: #8e8e93; }
+/* The field border shows focus, so the input inside needs no outline of its own. */
+.rv-input input:focus-visible, .rv-input textarea:focus-visible { outline: none; }
 .rv-input input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 16px; color: #fff; }
 .rv-input input::placeholder { color: #71717a; }
 .rv-icon-btn { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #d4d4d8; }
@@ -230,6 +232,9 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-group { overflow: hidden; border-radius: 14px; background: var(--rv-surface); border: 1px solid var(--rv-border); }
 .rv-row-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 10px 14px; font-size: 15px; color: #fff; text-align: left; }
 .rv-row-item + .rv-row-item { border-top: 1px solid var(--rv-border); }
+.rv-picker { width: 100%; cursor: pointer; }
+.rv-connect { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 10px; font-size: 14px; font-weight: 600; color: #fff; background: var(--rv-red); }
+.rv-connect:hover { background: #dd0701; }
 .rv-toggle { position: relative; flex: none; width: 46px; height: 28px; }
 .rv-toggle input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .rv-toggle span { position: absolute; inset: 0; border-radius: 999px; background: #3a3a3f; transition: background-color 0.2s; pointer-events: none; }
