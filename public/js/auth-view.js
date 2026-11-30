@@ -34,7 +34,7 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
         <ul class="auth-value-list">
           <li><span class="auth-value-icon">${icon("server")}</span><div><strong>Live server card</strong><span>Players, queue, FPS and a wipe countdown, kept current.</span></div></li>
           <li><span class="auth-value-icon">${icon("gamepad")}</span><div><strong>PC and Console Edition</strong><span>Steam, PlayStation and Xbox servers.</span></div></li>
-          <li><span class="auth-value-icon">${icon("gift")}</span><div><strong>Rivals Rewards Network</strong><span>Optional: reward players on your server with Rivals Points.</span></div></li>
+          <li><span class="auth-value-icon">${icon("settings")}</span><div><strong>You stay in control</strong><span>Edit your listing any time and disconnect your server whenever you like.</span></div></li>
         </ul>
       </div>
       <div class="auth-brand-foot">
