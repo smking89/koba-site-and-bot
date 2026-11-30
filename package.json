@@ -41,6 +41,7 @@
     "identity:check": "node scripts/check-multi-console.mjs",
     "sessions:check": "node scripts/check-sessions.mjs",
     "playfab:check": "node scripts/check-playfab.mjs",
+    "achievements:check": "node scripts/check-achievements.mjs",
     "apache:check": "node scripts/check-apache-rules.mjs",
     "ops:smoke": "scripts/reboot-smoke-test.sh",
     "ops:backup": "scripts/backup-koba.sh",

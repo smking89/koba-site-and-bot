@@ -597,6 +597,10 @@ export type Account = {
   playfabEntityId?: string;
   kobaStats?: Record<string, number>;
   statsUpdatedAt?: number;
+  /** Linked Xbox / Steam achievements and the recent-unlocks feed (achievements.ts). */
+  achievements?: unknown;
+  /** The Microsoft refresh token for Xbox achievements, encrypted (secret-box.ts). Never shown or exported. */
+  xblRefresh?: string;
   /** The KOBA username, lower case: the public page is koba.games/@username. */
   username?: string;
   /** Set while the account is deactivated or deleted; a deleted account is removed 30 days after closedAt. */

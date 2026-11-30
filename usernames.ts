@@ -5,6 +5,7 @@
 
 import { publicCard } from "./rivals.ts";
 import { kobaStats } from "./playfab.ts";
+import { achievementsView } from "./achievements.ts";
 
 export const USERNAME_RULE = "3 to 20 letters, numbers or underscores.";
 const PATTERN = /^[a-z0-9_]{3,20}$/;
@@ -41,5 +42,6 @@ export function publicPlayer(account: AccountLike, avatar: string | undefined, n
     username: account.username,
     ...shown,
     stats: { ...(account as any).kobaStats, ...kobaStats(account as any) },
+    achievements: achievementsView((account as any).achievements, [], 8),
   };
 }

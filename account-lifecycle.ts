@@ -52,7 +52,7 @@ export function blocksDeletion(account: { plan?: string; planStatus?: string; pl
   return paying && !account.planLifetime ? "Cancel your plan in Plan & billing first, then delete the account." : null;
 }
 
-const SECRET_KEYS = new Set(["passwordHash", "stripeCustomerId", "stripeSubscriptionId", "lifetimePaymentIntent", "chargebackDisputes"]);
+const SECRET_KEYS = new Set(["passwordHash", "stripeCustomerId", "stripeSubscriptionId", "lifetimePaymentIntent", "chargebackDisputes", "xblRefresh"]);
 
 /**
  * A copy of everything KOBA holds about this account, as plain JSON. Secrets (password hash, payment provider ids) are

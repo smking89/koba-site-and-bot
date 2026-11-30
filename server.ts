@@ -32,7 +32,11 @@ import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
 import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
 import { cleanUsername, findByUsername, publicPlayer } from "./usernames.ts";
 import { createSessionStore } from "./session-store.ts";
-import { playfabLogin, playfabReady, syncPlayfab } from "./playfab.ts";
+import { playfabLogin, playfabReady, playfabSetStats, syncPlayfab } from "./playfab.ts";
+import { achievementsView, applySync, emptyAchievements, kobaScore, unlinkPlatform, type Achievements } from "./achievements.ts";
+import { steamLoginUrl, steamReady, steamSync, steamVerify } from "./steam.ts";
+import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblReady, xblSync } from "./xboxlive.ts";
+import { open as openSecret, seal } from "./secret-box.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
@@ -819,6 +823,79 @@ function botCatalog() {
 }
 
 /** Starts a sign-in and returns its key. `req` tells a phone app (180-day sign-in) from a browser (7 days). */
+// ── Achievements and the KOBA Score (achievements.ts, steam.ts, xboxlive.ts) ──
+const SECRET_KEY_FILE = join(DB_DIR, "secret.key");
+/** One-time tickets that let the phone app open a "connect Steam/Xbox" page in the browser for its account. */
+const linkTickets = new Map<string, { accountId: string; at: number }>();
+/** Steam and Xbox connect flows in progress, by state. */
+const linkStates = new Map<string, { accountId: string; platform: "steam" | "xbox"; at: number }>();
+const achievementsBusy = new Set<string>();
+
+function achievementsOf(account: Account): Achievements {
+  return ((account as any).achievements ??= emptyAchievements());
+}
+
+/** Tiers of the KOBA badges the account has earned (part of the KOBA Score). */
+const badgeTiersOf = (account: Account) => badgesFor(account).badges.map((badge: any) => Number(badge.tier) || 0);
+
+/** Works out the KOBA Score, keeps it on the account, and writes it to PlayFab as the "score" statistic. */
+async function publishScore(account: Account) {
+  // Read PlayFab first (links the player, refreshes other stats), then put the new score on top.
+  if (playfabReady()) await syncPlayfab(account as any).catch(() => false);
+  const total = kobaScore((account as any).achievements, badgeTiersOf(account));
+  (account as any).kobaStats = { ...((account as any).kobaStats ?? {}), score: total.score, achievements: total.unlocked };
+  if (!playfabReady()) return;
+  const entity = (account as any).playfabEntityId;
+  if (entity) await playfabSetStats(entity, { score: total.score, achievements: total.unlocked }).catch((err) => console.error(`PlayFab score write failed for ${account.id}:`, err instanceof Error ? err.message : err));
+}
+
+/** Pulls new achievements for every platform the account has linked, then updates the KOBA Score. */
+async function syncAchievements(account: Account, opts: { full?: boolean } = {}) {
+  if (achievementsBusy.has(account.id)) return;
+  achievementsBusy.add(account.id);
+  const store = achievementsOf(account);
+  const now = Date.now();
+  try {
+    const steam = store.links.steam;
+    if (steam && steamReady()) {
+      try {
+        const result = await steamSync(steam.id, { onlyRecent: !opts.full && Boolean(steam.syncedAt) });
+        if (result.name) steam.name = result.name;
+        if (result.problem) steam.problem = result.problem;
+        else applySync(store, "steam", result.games, result.unlocks, now);
+      } catch (err) {
+        steam.problem = "Steam isn't answering right now. KOBA will try again soon.";
+        console.error(`Steam sync failed for ${account.id}:`, err instanceof Error ? err.message : err);
+      }
+    }
+    const xbox = store.links.xbox;
+    const sealed = (account as any).xblRefresh as string | undefined;
+    if (xbox && sealed && xblReady()) {
+      try {
+        const refresh = openSecret(sealed, SECRET_KEY_FILE);
+        if (!refresh) throw new Error("Connect Xbox again to keep your achievements up to date.");
+        const tokens = await xblFromRefresh(refresh);
+        if (tokens.refreshToken) (account as any).xblRefresh = seal(tokens.refreshToken, SECRET_KEY_FILE);
+        const identity = await xblIdentity(tokens.accessToken);
+        if (identity.gamertag) xbox.name = identity.gamertag;
+        const result = await xblSync(identity);
+        applySync(store, "xbox", result.games, result.unlocks, now);
+      } catch (err) {
+        xbox.problem = err instanceof Error && /Connect Xbox again|child|profile/.test(err.message) ? err.message : "Xbox isn't answering right now. KOBA will try again soon.";
+        console.error(`Xbox sync failed for ${account.id}:`, err instanceof Error ? err.message : err);
+      }
+    }
+    await publishScore(account);
+    save();
+  } finally {
+    achievementsBusy.delete(account.id);
+  }
+}
+
+/** A connect page for the browser: "Steam connected", or what went wrong. */
+const linkPage = (res: any, ok: boolean, platform: string, message: string) =>
+  appSignedInPage(res, ok, message, ok ? `${platform} connected` : `${platform} didn't connect`);
+
 /** Links the account to PlayFab and refreshes its scores in the background; saves if anything changed. */
 const playfabBusy = new Set<string>();
 function refreshPlayfab(account: Account) {
@@ -997,8 +1074,8 @@ const APP_RETURN = /^(kobarivals|kobaplay):\/\/auth$|^exp:\/\/[A-Za-z0-9.:-]+\/-
 const appClaims = new Map<string, { at: number; accountId?: string; error?: string }>();
 const APP_CLAIM_MS = 5 * 60_000;
 
-function appSignedInPage(res: any, ok: boolean, message: string) {
-  const title = ok ? "You're signed in" : "Sign-in didn't work";
+function appSignedInPage(res: any, ok: boolean, message: string, heading?: string) {
+  const title = heading ?? (ok ? "You're signed in" : "Sign-in didn't work");
   const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(ok ? 200 : 400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · KOBA</title>
@@ -4701,6 +4778,28 @@ async function handleRequest(req: any, res: any) {
   if (oauthCallback && req.method === "GET") {
     const provider = oauthCallback[1] as Provider;
     const state = url.searchParams.get("state") ?? "";
+    // "Connect Xbox achievements" comes back through the same Microsoft return address.
+    if (provider === "xbox" && state.startsWith("xbl.")) {
+      const pending = linkStates.get(state.slice(4));
+      linkStates.delete(state.slice(4));
+      const account = pending ? db.accounts.find((a) => a.id === pending.accountId) : undefined;
+      const code = url.searchParams.get("code");
+      if (!account || !code) return linkPage(res, false, "Xbox", url.searchParams.get("error") ? "Xbox access wasn't allowed." : "This link expired. Go back to KOBA Rivals and try again.");
+      try {
+        const tokens = await xblFromCode(code, oauthRedirect("xbox", req));
+        const identity = await xblIdentity(tokens.accessToken);
+        const taken = db.accounts.find((a) => a.id !== account.id && (a as any).achievements?.links?.xbox?.id === identity.xuid);
+        if (taken) return linkPage(res, false, "Xbox", "That Xbox profile is already connected to another KOBA account.");
+        const store = achievementsOf(account);
+        store.links.xbox = { id: identity.xuid, name: identity.gamertag, linkedAt: Date.now(), games: {} };
+        if (tokens.refreshToken) (account as any).xblRefresh = seal(tokens.refreshToken, SECRET_KEY_FILE);
+        save();
+        syncAchievements(account, { full: true }).catch(() => undefined);
+        return linkPage(res, true, "Xbox", "KOBA is loading your achievements. Close this page to go back to KOBA Rivals.");
+      } catch (err) {
+        return linkPage(res, false, "Xbox", err instanceof Error ? err.message : "Xbox didn't connect. Please try again.");
+      }
+    }
     const pending = oauthStates.get(state);
     const fail = (message: string) => {
       if (pending?.from === "app" && pending.appChallenge) {
@@ -4768,6 +4867,78 @@ async function handleRequest(req: any, res: any) {
     } catch (err) {
       return fail(err instanceof Error ? err.message : "Sign-in failed.");
     }
+  }
+
+  // ── Achievements: connect Steam / Xbox, see your achievements and KOBA Score, refresh, disconnect ──
+  if (path === "/api/link/ticket" && req.method === "POST") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    for (const [key, entry] of linkTickets) if (Date.now() - entry.at > 10 * 60_000) linkTickets.delete(key);
+    const ticket = randomUUID();
+    linkTickets.set(ticket, { accountId: account.id, at: Date.now() });
+    return json(res, 200, { ok: true, ticket, steam: `${requestOrigin(req)}/api/link/steam/start?ticket=${ticket}`, xbox: `${requestOrigin(req)}/api/link/xbox/start?ticket=${ticket}` });
+  }
+
+  const linkStart = /^\/api\/link\/(steam|xbox)\/start$/.exec(path);
+  if (linkStart && req.method === "GET") {
+    const platform = linkStart[1] as "steam" | "xbox";
+    const label = platform === "steam" ? "Steam" : "Xbox";
+    // From the app: a one-time ticket. From the website: the signed-in browser.
+    const ticket = linkTickets.get(url.searchParams.get("ticket") ?? "");
+    if (ticket) linkTickets.delete(url.searchParams.get("ticket")!);
+    const accountId = ticket && Date.now() - ticket.at < 10 * 60_000 ? ticket.accountId : accountForSession(sessionOf(req))?.id;
+    if (!accountId) return linkPage(res, false, label, "This link expired. Go back to KOBA Rivals and try again.");
+    if (platform === "steam" && !steamReady()) return linkPage(res, false, label, "Steam achievements aren't available yet. Try again later.");
+    if (platform === "xbox" && !xblReady()) return linkPage(res, false, label, "Xbox achievements aren't available yet. Try again later.");
+    for (const [key, entry] of linkStates) if (Date.now() - entry.at > 15 * 60_000) linkStates.delete(key);
+    const state = randomUUID();
+    linkStates.set(state, { accountId, platform, at: Date.now() });
+    const location = platform === "steam"
+      ? steamLoginUrl(`${requestOrigin(req)}/api/link/steam/callback?state=${state}`, requestOrigin(req))
+      : xblAuthorizeUrl(oauthRedirect("xbox", req), `xbl.${state}`);
+    res.writeHead(302, { Location: location });
+    return res.end();
+  }
+
+  if (path === "/api/link/steam/callback" && req.method === "GET") {
+    const state = url.searchParams.get("state") ?? "";
+    const pending = linkStates.get(state);
+    linkStates.delete(state);
+    if (!pending || pending.platform !== "steam") return linkPage(res, false, "Steam", "This link expired. Go back to KOBA Rivals and try again.");
+    const account = db.accounts.find((a) => a.id === pending.accountId);
+    const steamId = account ? await steamVerify(url.searchParams, `${requestOrigin(req)}/api/link/steam/callback`).catch(() => null) : null;
+    if (!account || !steamId) return linkPage(res, false, "Steam", "Steam didn't confirm your account. Please try again.");
+    const taken = db.accounts.find((a) => a.id !== account.id && (a as any).achievements?.links?.steam?.id === steamId);
+    if (taken) return linkPage(res, false, "Steam", "That Steam account is already connected to another KOBA account.");
+    const store = achievementsOf(account);
+    store.links.steam = { id: steamId, linkedAt: Date.now(), games: {} };
+    save();
+    syncAchievements(account, { full: true }).catch(() => undefined);
+    return linkPage(res, true, "Steam", "KOBA is loading your achievements. Close this page to go back to KOBA Rivals.");
+  }
+
+  if (path === "/api/achievements/me" && req.method === "GET") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    return json(res, 200, { ok: true, ...achievementsView((account as any).achievements, badgeTiersOf(account), 40), available: { steam: steamReady(), xbox: xblReady() } });
+  }
+
+  if (path === "/api/achievements/refresh" && req.method === "POST") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    syncAchievements(account, { full: true }).catch(() => undefined);
+    return json(res, 200, { ok: true });
+  }
+
+  const unlink = /^\/api\/link\/(steam|xbox)\/remove$/.exec(path);
+  if (unlink && req.method === "POST") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    unlinkPlatform(achievementsOf(account), unlink[1] as "steam" | "xbox");
+    if (unlink[1] === "xbox") delete (account as any).xblRefresh;
+    await publishScore(account);
+    save();
+    return json(res, 200, { ok: true, ...achievementsView((account as any).achievements, badgeTiersOf(account), 40) });
   }
 
   // A PlayFab session for the signed-in player, for the phone apps' PlayFab features (multiplayer, leaderboards).
@@ -6401,6 +6572,14 @@ setInterval(async () => {
   for (const account of db.accounts) if (account.rivals && !account.status) changed = (await syncPlayfab(account)) || changed;
   if (changed) save();
 }, 10 * 60_000).unref?.();
+
+// Achievements: check every connected player for new unlocks every 6 hours (one at a time).
+setInterval(async () => {
+  for (const account of db.accounts) {
+    const links = (account as any).achievements?.links;
+    if (!account.status && links && (links.steam || links.xbox)) await syncAchievements(account).catch(() => undefined);
+  }
+}, 6 * 60 * 60_000).unref?.();
 
 // Saved sign-ins: load them, write changes every 30 seconds, and once more when the server stops.
 console.log(`Restored ${sessions.load()} saved sign-in(s).`);

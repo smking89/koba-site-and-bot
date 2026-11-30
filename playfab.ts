@@ -71,6 +71,25 @@ export async function playfabStats(entityId: string): Promise<PlayerStats> {
   return stats;
 }
 
+/**
+ * Writes player-wide statistics (the KOBA Score is "score"). The first time, PlayFab doesn't know the statistic
+ * yet, so KOBA creates it (latest value wins) and tries again.
+ */
+export async function playfabSetStats(entityId: string, values: Record<string, number>) {
+  const token = await titleEntityToken();
+  const auth = { "X-EntityToken": token };
+  const body = { Entity: { Id: entityId, Type: "title_player_account" }, Statistics: Object.entries(values).map(([Name, value]) => ({ Name, Scores: [String(Math.round(value))] })) };
+  try {
+    await call("/Statistic/UpdateStatistics", body, auth);
+  } catch (err) {
+    if (!/not ?found|StatisticNotFound/i.test(err instanceof Error ? err.message : "")) throw err;
+    for (const Name of Object.keys(values)) {
+      await call("/Statistic/CreateStatisticDefinition", { Name, EntityType: "title_player_account", Columns: [{ Name: "Value", AggregationMethod: "Last" }], VersionConfiguration: { MaxQueryableVersions: 1, ResetInterval: "Manual" } }, auth).catch(() => undefined);
+    }
+    await call("/Statistic/UpdateStatistics", body, auth);
+  }
+}
+
 type AccountLike = { id: string; playfabId?: string; playfabEntityId?: string; kobaStats?: PlayerStats; statsUpdatedAt?: number };
 
 /**

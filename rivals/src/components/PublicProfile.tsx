@@ -23,6 +23,10 @@ type PublicPlayer = {
   avatar?: string;
   /** One set across every game and platform, from PlayFab: score (the KOBA Score), level, kills, wins, hours… */
   stats: Record<string, number>;
+  achievements?: {
+    platforms: { platform: "xbox" | "steam" | "playstation"; name: string; games: number; unlocked: number; points: number }[];
+    recent: { platform: "xbox" | "steam" | "playstation"; game: string; name: string; icon?: string; at: number; rarity?: number; points: number }[];
+  };
 };
 
 const LINKS: { key: SocialKey; label: string }[] = [
@@ -90,6 +94,7 @@ export function PublicProfile() {
           {player.bio ? <p className="rv-pub__bio">{player.bio}</p> : null}
 
           <KobaScore stats={player.stats} />
+          {player.achievements?.recent.length ? <RecentAchievements list={player.achievements.recent} platforms={player.achievements.platforms} /> : null}
         </section>
 
         <nav className="rv-pub__links" aria-label={`${player.name}'s links`}>
@@ -135,5 +140,31 @@ function KobaScore({ stats }: { stats: Record<string, number> }) {
         ))}
       </dl>
     </div>
+  );
+}
+
+const PLATFORM_WORD = { xbox: "Xbox", steam: "Steam", playstation: "PlayStation" } as const;
+
+/** The newest achievements from every connected platform, rarest marked. */
+function RecentAchievements({ list, platforms }: { list: NonNullable<PublicPlayer["achievements"]>["recent"]; platforms: NonNullable<PublicPlayer["achievements"]>["platforms"] }) {
+  return (
+    <section className="rv-pub__ach" aria-label="Recent achievements">
+      <p className="rv-pub__label">Recent achievements</p>
+      <p className="rv-pub__achsum">
+        {platforms.map((p) => `${PLATFORM_WORD[p.platform]} · ${n(p.unlocked)} unlocked`).join("   ")}
+      </p>
+      <ul>
+        {list.slice(0, 6).map((a) => (
+          <li key={`${a.platform}-${a.game}-${a.name}`}>
+            {a.icon ? <img src={a.icon} alt="" width={40} height={40} loading="lazy" /> : <span className="rv-pub__achicon" aria-hidden>{PLATFORM_WORD[a.platform][0]}</span>}
+            <div>
+              <strong>{a.name}</strong>
+              <span>{a.game} · {PLATFORM_WORD[a.platform]}{a.rarity !== undefined && a.rarity < 10 ? ` · ${a.rarity < 1 ? "<1" : a.rarity.toFixed(1)}% of players` : ""}</span>
+            </div>
+            <em>+{n(a.points)}</em>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

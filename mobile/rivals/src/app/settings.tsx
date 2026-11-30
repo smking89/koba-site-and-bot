@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
-import { Linking, Pressable, Switch, Text, View } from "react-native";
-import { router } from "expo-router";
+import { useCallback, useState, type ReactNode } from "react";
+import { Alert, Linking, Pressable, Switch, Text, View } from "react-native";
+import { router, useFocusEffect } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { Screen } from "@/components/Screen";
 import { downloadMyData } from "@/lib/account";
+import { connectPlatform, disconnectPlatform, loadAchievements, refreshAchievements, type Achievements } from "@/lib/achievements";
 import { api, siteUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { Me } from "@/lib/types";
@@ -31,6 +32,27 @@ function Row({ label, value, onPress, danger, right }: { label: string; value?: 
 export default function Settings() {
   const { state, setMe, signOut } = useAuth();
   const [dataNote, setDataNote] = useState("");
+  const [ach, setAch] = useState<Achievements | null>(null);
+  const [connecting, setConnecting] = useState<"steam" | "xbox" | null>(null);
+  useFocusEffect(useCallback(() => { loadAchievements().then((res) => res.ok && setAch(res)); }, []));
+  const platformRow = (platform: "steam" | "xbox") => {
+    const linked = ach?.platforms.find((p) => p.platform === platform);
+    const label = platform === "steam" ? "Steam" : "Xbox";
+    const value = connecting === platform ? "Opening…" : linked ? (linked.problem ? "Needs attention" : `${linked.unlocked.toLocaleString("en-US")} unlocked`) : "Connect";
+    const connect = async () => {
+      setConnecting(platform);
+      const res = await connectPlatform(platform);
+      setConnecting(null);
+      if (res.ok) setAch(res);
+    };
+    const manage = () =>
+      Alert.alert(`${label}${linked?.name ? ` · ${linked.name}` : ""}`, linked?.problem ?? `${linked?.games ?? 0} games, ${linked?.unlocked ?? 0} achievements, ${linked?.points ?? 0} points in your KOBA Score.`, [
+        { text: "Check for new achievements", onPress: async () => { await refreshAchievements(); setTimeout(() => loadAchievements().then((r) => r.ok && setAch(r)), 2500); } },
+        { text: `Disconnect ${label}`, style: "destructive", onPress: async () => { const r = await disconnectPlatform(platform); if (r.ok) setAch(r); } },
+        { text: "Cancel", style: "cancel" },
+      ]);
+    return <Row key={platform} label={label} value={value} onPress={linked ? manage : connect} />;
+  };
   if (state.status !== "signedIn") return null;
   const { me } = state;
   const toggle = async (key: "discoverable" | "showOnline", value: boolean) => {
@@ -46,6 +68,14 @@ export default function Settings() {
         <Row label="Email" value={me.account.email || "Not set"} />
         <Row label="KOBA ID" value={me.account.kobaId} />
       </Group>
+      <Group label={`KOBA Score${ach ? ` · ${ach.score.toLocaleString("en-US")}` : ""}`}>
+        {platformRow("xbox")}
+        {platformRow("steam")}
+        <Row label="PlayStation" value="Coming soon" />
+      </Group>
+      <Text style={{ fontFamily: font.body, fontSize: 12.5, color: color.faint, marginTop: -8 }}>
+        {"Connect your accounts and every achievement you've unlocked adds to your KOBA Score. Rare ones count for more."}
+      </Text>
       {me.profile ? (
         <Group label="Privacy">
           <Row label="Show me in matchmaking" right={<Switch value={me.profile.discoverable} onValueChange={(v) => toggle("discoverable", v)} trackColor={{ true: color.green }} />} />
