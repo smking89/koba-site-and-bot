@@ -1,6 +1,7 @@
 // Who is signed in, shared by every screen.
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, loadSession, saveSession } from "./api";
+import { resumeSignIn } from "./social";
 import type { Lifecycle, Me } from "./types";
 
 type State =
@@ -33,7 +34,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    loadSession().then(refresh);
+    (async () => {
+      const token = await loadSession();
+      // A Discord/Xbox sign-in that finished while Android had closed the app.
+      if (!token) {
+        const resumed = await resumeSignIn();
+        if (resumed) await saveSession(resumed);
+      }
+      await refresh();
+    })();
   }, [refresh]);
 
   const signIn = useCallback(async (token: string) => {
