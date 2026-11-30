@@ -646,6 +646,10 @@ export type PublicPageContent = {
   about: string;
   avatar?: string;
   banner?: string;
+  /** The server's map picture for its KOBA Rivals card, uploaded by the owner. */
+  mapImage?: string;
+  /** A link to the server's map on RCE Maps (console) or Just Wiped (PC). */
+  mapUrl?: string;
   socials: Record<string, string>;
   show: { shop: boolean; marketplace: boolean; clans: boolean };
 };

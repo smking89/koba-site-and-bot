@@ -135,7 +135,7 @@ export function mount(root, ctx) {
   const linkError = params.get("link_error");
   if (linked === "discord" || linked === "xbox" || linked === "playstation") toast(`${linked === "discord" ? "Discord" : linked === "playstation" ? "PlayStation" : "Xbox"} linked to your KOBA profile.`, "ok");
   if (linkError) toast(linkError, "error");
-  if (linked === "discord" || linked === "xbox" || linked === "playstation" || linkError) history.replaceState(null, "", "/app/#/link");
+  if (linked === "discord" || linked === "xbox" || linked === "playstation" || linkError) history.replaceState(null, "", "/business/app/#/link");
 
   root.querySelector("[data-link-discord]")?.addEventListener("click", () => {
     location.href = "/api/auth/oauth/discord/start?link=1";

@@ -189,7 +189,7 @@ const run = async () => {
   });
   await new Promise((resolve) => api.listen(apiPort, "127.0.0.1", resolve));
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts"]) {
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts"]) {
     cpSync(join(ROOT, file), join(temp, file));
   }
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");

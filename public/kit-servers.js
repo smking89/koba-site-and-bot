@@ -246,7 +246,7 @@
         .join("");
       main = state.guilds.length
         ? `<label class="kit-server__field">Game server<select data-target><option value="">Choose a server…</option>${options}</select></label>${priceBlock()}`
-        : `<p class="kit-server__hint">Connect a Discord server on your <a href="/app/">Business dashboard</a> to use its game servers here.</p>`;
+        : `<p class="kit-server__hint">Connect a Discord server on your <a href="/business/app/">Business dashboard</a> to use its game servers here.</p>`;
     } else if (state.guest) {
       main = `<p class="kit-server__hint">Connected to <strong>${esc(state.guest.hostname || state.guest.label)}</strong>. The password is not stored; leaving this page ends the connection.</p>
         <button class="btn btn--ghost btn--sm" type="button" data-disconnect>Disconnect</button>`;

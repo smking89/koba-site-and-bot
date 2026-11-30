@@ -181,7 +181,7 @@ const bridge = createServer((req, res) => {
 
 try {
   mkdirSync(join(temp, "data"), { recursive: true });
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts"]) cpSync(join(ROOT, file), join(temp, file));
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 
   await new Promise((resolve) => bridge.listen(0, "127.0.0.1", resolve));

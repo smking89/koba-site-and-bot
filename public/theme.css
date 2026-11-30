@@ -638,7 +638,7 @@ body .pp-empty { color: #6b7280; }
 body .pp-not-found { background: #ffffff; border-color: var(--line); }
 body .pp-picture__row { background: #f8f9fb; border-color: var(--line); }
 body .pp-slug-field span { background: #f8f9fb; border-color: var(--line-strong); color: #6b7280; }
-body .pp-upload-thumb { background: #f3f4f6; border-color: var(--line-strong); }
+body .pp-upload-thumb { background-color: #f3f4f6; border-color: var(--line-strong); }
 body .pp-social-badge { background: #f8f9fb; border-color: var(--line); color: var(--accent-text); }
 body .pp-savebar { background: rgba(255, 255, 255, 0.96); border-color: var(--line); box-shadow: 0 16px 38px -28px rgba(16, 24, 40, 0.35); }
 body .pp-preview { background: #f7f8fa; border-color: var(--line); }
@@ -1350,3 +1350,32 @@ body select:not([multiple]) {
 @media (prefers-reduced-motion: reduce) { .dropzone__area { transition: none; } .dropzone.is-drag .dropzone__area { transform: none; } }
 /* On the profile banner, the compact upload box sits on a white card so it reads over any picture */
 .profile-banner .dropzone--compact .dropzone__area { background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(6px); }
+
+/* Badges: the row beside a name, its tooltips, and the badges panel */
+.badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
+.badge-row--empty { margin-top: 6px; }
+.badge-chip { position: relative; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; transition: transform 0.15s ease, background-color 0.15s ease; }
+.badge-chip:hover, .badge-chip:focus-visible { background: #f3f5f7; transform: translateY(-1px); }
+.badge-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.badge-chip img { width: 28px; height: 28px; display: block; }
+.badge-tip {
+  position: absolute; z-index: 30; left: 50%; bottom: calc(100% + 8px); transform: translate(-50%, 4px);
+  display: grid; gap: 2px; width: max-content; max-width: 220px; padding: 9px 11px; border-radius: 10px;
+  background: #17191d; color: #f4f5f7; text-align: left; font-size: 12px; line-height: 1.35;
+  box-shadow: 0 12px 30px -12px rgba(16, 24, 40, 0.55); opacity: 0; pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.badge-tip strong { font-size: 13px; }
+.badge-tip small { color: #a6adb9; font-size: 11px; }
+.badge-tip::after { content: ""; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #17191d; }
+.badge-chip:hover .badge-tip, .badge-chip:focus-visible .badge-tip { opacity: 1; transform: translate(-50%, 0); }
+.badge-more { height: 30px; min-width: 34px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: #ffffff; color: #3f4652; font-size: 12px; font-weight: 700; }
+.badge-more:hover { border-color: var(--line-strong); color: #101114; }
+.badge-cards { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.badge-card { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff; }
+.badge-card.is-pinned { border-color: rgba(248, 8, 1, 0.45); background: #fff7f6; }
+.badge-card img { width: 56px; height: 56px; flex: 0 0 56px; }
+.badge-card__text { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.badge-card__text small { color: #6b7280; font-size: 11.5px; }
+.badge-card__family { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #8a919c; }
+@media (prefers-reduced-motion: reduce) { .badge-chip, .badge-tip { transition: none; } }

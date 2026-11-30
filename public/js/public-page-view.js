@@ -95,15 +95,15 @@ export function pageMarkup(data = {}, { preview = false } = {}) {
         </div>
       </div>
       ${(show.shop || show.marketplace) ? `<div class="pp-actions">
-        ${show.shop ? pageAction("/app/#/store", "Server store", "store", true, preview) : ""}
-        ${show.marketplace ? pageAction("/app/#/marketplace", "Marketplace", "marketplace", !show.shop, preview) : ""}
+        ${show.shop ? pageAction("/business/app/#/store", "Server store", "store", true, preview) : ""}
+        ${show.marketplace ? pageAction("/business/app/#/marketplace", "Marketplace", "marketplace", !show.shop, preview) : ""}
       </div>` : ""}
     </section>
 
     ${show.marketplace ? `<section class="pp-section">
       <div class="pp-section-head">
         <div><span class="pp-kicker">Marketplace</span><h2>On the marketplace</h2></div>
-        ${preview ? `<span class="pp-section-link">Browse all ${icon("arrow")}</span>` : `<a class="pp-section-link" href="/app/#/marketplace">Browse all ${icon("arrow")}</a>`}
+        ${preview ? `<span class="pp-section-link">Browse all ${icon("arrow")}</span>` : `<a class="pp-section-link" href="/business/app/#/marketplace">Browse all ${icon("arrow")}</a>`}
       </div>
       ${items.length ? `<div class="pp-market-grid">${items.map((item) => `<article class="pp-market-item">
         <div class="pp-market-item__top"><span class="pp-market-icon">${TYPE_ICON[item.type] ?? "📦"}</span><span class="pp-market-type">${esc(item.type)}</span></div>

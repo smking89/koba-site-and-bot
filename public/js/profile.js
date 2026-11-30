@@ -2,6 +2,7 @@
 import { esc, initials, toast } from "./ui.js";
 import { saveProfile } from "./api.js";
 import { cropImage } from "./crop.js";
+import { badgeRow, mountBadges } from "./badges.js";
 
 export function profileHero({ session, displayName, subtitle = "", tags = "", actions = "", compact = false }) {
   const profile = session?.profile ?? {};
@@ -21,6 +22,7 @@ export function profileHero({ session, displayName, subtitle = "", tags = "", ac
           ${tags}
         </div>
         ${subtitle ? `<p class="hint" style="margin-top:4px">${subtitle}</p>` : ""}
+        ${session ? badgeRow(session.badges) : ""}
       </div>
       <div class="profile-actions">
         <input type="file" accept="image/png,image/jpeg,image/webp" data-upload="avatar" data-dz="compact" data-dz-label="Upload avatar" data-dz-max="2 MB">
@@ -37,6 +39,7 @@ const SPECS = {
 };
 
 export function mountProfile(root, ctx) {
+  mountBadges(root, ctx);
   root.querySelectorAll("[data-upload]").forEach((input) =>
     input.addEventListener("change", async () => {
       const file = input.files?.[0];

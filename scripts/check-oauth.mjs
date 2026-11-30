@@ -119,7 +119,7 @@ async function oauth(providerName) {
 
   const callbackRes = await fetch(callback, { redirect: "manual", headers: { cookie: stateCookie } });
   expect(callbackRes.status === 302, `${providerName} callback returned ${callbackRes.status}`);
-  expect(callbackRes.headers.get("location") === "/app/", `${providerName} callback did not go to the dashboard (location=${callbackRes.headers.get("location")})`);
+  expect(callbackRes.headers.get("location") === "/business/app/", `${providerName} callback did not go to the dashboard (location=${callbackRes.headers.get("location")})`);
   const sessionCookie = cookieNamed(callbackRes.headers, "koba_session");
   expect(sessionCookie, `${providerName} callback did not create a session`);
 
@@ -133,7 +133,7 @@ try {
   await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
   providerPort = provider.address().port;
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts"]) cpSync(join(ROOT, file), join(temp, file));
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 
   const env = {

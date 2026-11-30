@@ -1,5 +1,6 @@
 // The achievement list, shared by the Achievements page and the player overview.
-// Badges: Vector Ranks Pack by RhosGFX (CC0), v2 Outline set, in /assets/achievements/ (see SOURCE.txt there).
+// Badges: Vector Ranks Pack by RhosGFX (CC0), v1 outline Shield set, in /assets/achievements/ (see SOURCE.txt there).
+// Common = bronze/silver, rare = gold, epic = ruby/amethyst, legendary = master; the level climbs with difficulty.
 // The badge material and level follow how hard the achievement is.
 
 export const ACHIEVEMENTS = [

@@ -1,2 +1,4 @@
 Vector Ranks Pack by RhosGFX (@RhosGFX), CC0 1.0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/
-Used for the achievement badges. v2 "Outline" set.
+Used for the achievement badges: the v1 "outline" set.
+  v1/<shield|hexagon|diamond>/<material>/<shape>-<material>-<level>.svg  (10 materials x 12 levels)
+  <achievement>.svg  the badge each achievement uses (see public/js/achievements-data.js)

@@ -53,12 +53,13 @@ const VIEWS = { player: playerHome, owner: ownerHome, link: linkConsole, setup: 
 // Tab: [view, label, tool] — the tool is a KOBAbot system switch (see bridge-dashboard.js); an "off" tag shows when it is off.
 const OWNER_AREAS = [
   { id: "home", label: "Home", icon: "overview", tabs: [["start", "Get started"], ["overview", "Overview"]] },
-  { id: "server", label: "Server", icon: "server", tabs: [["live", "Live console"], ["health", "Health"], ["servers", "Settings"], ["server", "Tools"], ["entities", "Entity tools"], ["wipes", "Wipes & events"]] },
-  { id: "players", label: "Players", icon: "players", tabs: [["players", "Players"], ["stats", "Stats", "leaderboards"]] },
-  { id: "systems", label: "Systems", icon: "bolt", tabs: [["homes", "Home teleports", "homes"], ["automation", "Schedules & night"], ["battlepass", "Battle Pass", "battlepass"], ["giveaways", "Giveaways"], ["killfeed", "Kill feed", "killfeed"], ["death-messages", "Death messages"]] },
-  { id: "store", label: "Store", icon: "shop", tabs: [["shop", "Shop & kits", "shop"], ["orders", "Orders"], ["economy", "Economy"], ["store", "Ads"]] },
-  { id: "discord", label: "Discord", icon: "discord", tabs: [["discord", "KOBAbot"], ["teams", "Roles"], ["owner", "Bot setup"]] },
+  { id: "servers", label: "Servers", icon: "server", tabs: [["servers", "Servers"], ["health", "Health"]] },
+  { id: "listing", label: "Listing", icon: "store", tabs: [["public-page", "Rivals listing"]] },
+  { id: "billing", label: "Plan & billing", icon: "shop", tabs: [["owner", "Plan & billing"]] },
+  { id: "account", label: "Account", icon: "players", tabs: [["account", "Settings"], ["audit", "Audit log"]] },
 ];
+// KOBAbot is KOBA's own private bot now, so its tools are not part of the Business dashboard.
+const OWNER_VIEWS = new Set(["setup", ...OWNER_AREAS.flatMap((area) => area.tabs.map(([key]) => key))]);
 // Account pages live in the profile menu, not the main menu.
 const OWNER_ACCOUNT = [["account", "Settings"], ["audit", "Audit log"]];
 const PLAYER_ACCOUNT = [["account", "Settings"]];
@@ -77,9 +78,9 @@ const TABS_BY_ROLE = {
   // Business: four areas; "More" opens the menu with all six.
   owner: [
     ["area:home", "Home", "overview"],
-    ["area:server", "Server", "server"],
-    ["area:players", "Players", "players"],
-    ["area:store", "Store", "shop"],
+    ["area:servers", "Servers", "server"],
+    ["area:listing", "Listing", "store"],
+    ["area:billing", "Billing", "shop"],
   ],
   player: [
     ["player", "Overview", "overview"],
@@ -178,6 +179,7 @@ function route() {
   else if (next === "setup") next = homeFor(session?.role);
   else if (session?.role === "player" && next === "entities" && state?.derived?.entityAccess !== "moderator") next = "player";
   else if (session?.role === "player" && !PLAYER_VIEWS.has(next)) next = "player";
+  else if (session?.role !== "player" && !OWNER_VIEWS.has(next)) next = homeFor(session?.role);
   current = next;
   // Setup is a focused screen: no menu or tab bar that would only bounce back here.
   document.getElementById("app")?.classList.toggle("setup-mode", next === "setup");
@@ -410,7 +412,9 @@ function chrome() {
   const metaWipe = document.getElementById("meta-wipe");
   const botPill = document.getElementById("bot-pill");
   // Game servers belong to Business accounts. A player dashboard shows none of this.
-  for (const el of [chip, mobileChip, metaOnline, metaWipe, botPill]) if (el) el.hidden = !owner;
+  for (const el of [chip, mobileChip, metaOnline, metaWipe]) if (el) el.hidden = !owner;
+  // KOBAbot is private now, so its status pill stays hidden.
+  if (botPill) botPill.hidden = true;
   if (owner) {
     const servers = liveInfo.servers ?? [];
     const main = servers.find((server) => server.connected) ?? servers[0] ?? null;
@@ -564,6 +568,11 @@ async function boot() {
     return;
   }
 
+  // Players use KOBA Rivals at the site root; the dashboard is for Business accounts only.
+  if (session.role === "player" && session.roleChosen !== false) {
+    location.replace("/");
+    return;
+  }
   document.getElementById("app").classList.remove("auth-mode");
   const detectedZone = (() => {
     try {

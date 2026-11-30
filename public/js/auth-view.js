@@ -1,4 +1,4 @@
-// Signed-out KOBA shell: player/business choice, Discord OAuth and email auth.
+// Signed-out KOBA Business shell: Discord OAuth and email auth. Players use KOBA Rivals at the site root.
 import { esc, icon, kobaIdLabel, toast } from "./ui.js";
 import { login, register } from "./api.js";
 
@@ -16,7 +16,7 @@ const registerSub = (plan) => {
   const label = planLabel(plan);
   return label
     ? `${label} selected. Create a Business account, then connect Discord and your server to start the 2-month trial from your dashboard.`
-    : "Start free, then switch to Business whenever you link a server.";
+    : "Create your account, then connect your server and build your KOBA Rivals listing.";
 };
 
 export function authMarkup({ providers = {}, message = "", startRegister = false, startType = "", startPlan = "" } = {}) {
@@ -24,17 +24,17 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
   return `
   <div class="auth-shell">
     <aside class="auth-brand-panel">
-      <a class="auth-brand" href="/" aria-label="KOBA home">
+      <a class="auth-brand" href="/business" aria-label="KOBA Rivals for server owners">
         <img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" />
       </a>
       <div class="auth-brand-copy">
-        <p class="auth-eyebrow">Rust Console Edition · PlayStation &amp; Xbox</p>
-        <h1>One login for your whole server.</h1>
-        <p>Keep your players, rewards and community together without another console app or a second password.</p>
+        <p class="auth-eyebrow">KOBA Rivals · for server owners</p>
+        <h1>List your server where players look.</h1>
+        <p>Connect your Rust PC or Console Edition server and give it a live listing on KOBA Rivals.</p>
         <ul class="auth-value-list">
-          <li><span class="auth-value-icon">${icon("gamepad")}</span><div><strong>PlayStation &amp; Xbox linking</strong><span>One verified identity across console and Discord.</span></div></li>
-          <li><span class="auth-value-icon">${icon("gift")}</span><div><strong>Instant rewards &amp; kits</strong><span>Claim daily rewards, track the pass and send kits to game.</span></div></li>
-          <li><span class="auth-value-icon">${icon("bolt")}</span><div><strong>Live server &amp; Discord sync</strong><span>Stats, roles and wipe timers stay current automatically.</span></div></li>
+          <li><span class="auth-value-icon">${icon("server")}</span><div><strong>Live server card</strong><span>Players, queue, FPS and a wipe countdown, kept current.</span></div></li>
+          <li><span class="auth-value-icon">${icon("gamepad")}</span><div><strong>PC and Console Edition</strong><span>Steam, PlayStation and Xbox servers.</span></div></li>
+          <li><span class="auth-value-icon">${icon("gift")}</span><div><strong>Rivals Rewards Network</strong><span>Optional: reward players on your server with Rivals Points.</span></div></li>
         </ul>
       </div>
       <div class="auth-brand-foot">
@@ -48,23 +48,18 @@ export function authMarkup({ providers = {}, message = "", startRegister = false
 
     <section class="auth-form-panel">
       <div class="auth-form-wrap">
-        <a class="auth-mobile-brand" href="/" aria-label="KOBA home"><img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" /></a>
+        <a class="auth-mobile-brand" href="/business" aria-label="KOBA Rivals for server owners"><img class="brand-wordmark" src="/assets/koba-wordmark.png" alt="KOBA" /></a>
         <p class="auth-kicker" data-auth-kicker>${registerMode === "register" ? "Create your account" : "Welcome back"}</p>
-        <h2 data-auth-title>${registerMode === "register" ? "Choose how you play." : "Sign in to KOBA."}</h2>
-        <p class="auth-sub" data-auth-sub>${registerMode === "register" ? registerSub(startPlan) : "Your player profile and Business dashboard live in one account."}</p>
+        <h2 data-auth-title>${registerMode === "register" ? "Create a Business account." : "Sign in to KOBA Business."}</h2>
+        <p class="auth-sub" data-auth-sub>${registerMode === "register" ? registerSub(startPlan) : "For server owners listing on KOBA Rivals. Players: open koba.games on your phone."}</p>
 
         <div class="auth-type" data-auth-type ${registerMode === "register" ? "" : "hidden"}>
-          <button class="auth-type-card${startType === "player" ? " is-active" : ""}" type="button" data-account-type="player" aria-pressed="${startType === "player"}">
-            <span class="auth-type-top"><strong>Player Account</strong><span class="tag tag--green">Free</span></span>
-            <span class="micro-label">KOBA-PLR-xxxxxxxx</span>
-            <span class="auth-type-desc">Track rewards, stats, battle pass, and orders across every server you play on.</span>
-          </button>
           <button class="auth-type-card${startType === "business" ? " is-active" : ""}" type="button" data-account-type="business" aria-pressed="${startType === "business"}">
             <span class="auth-type-top"><strong>Business Account</strong><span class="tag">Owner</span></span>
             <span class="micro-label">KOBA-BIZ-xxxxxxxx</span>
-            <span class="auth-type-desc">Run your console servers, storefronts, kits, and KOBAbot from one screen.</span>
+            <span class="auth-type-desc">Connect your servers and manage your KOBA Rivals listing.</span>
           </button>
-          <p class="auth-helper" data-type-help>Choose one to continue. Players are free; a Business account runs servers, shops and KOBAbot.</p>
+          <p class="auth-helper" data-type-help>KOBA accounts are for server owners. Players use KOBA Rivals at <a href="/">koba.games</a>.</p>
         </div>
 
         <div class="auth-providers">
@@ -109,7 +104,7 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
   const sub = root.querySelector("[data-auth-sub]");
   const kicker = root.querySelector("[data-auth-kicker]");
   let mode = initialRegister ? "register" : "login";
-  let accountType = initialType === "business" || initialType === "player" ? initialType : "";
+  let accountType = "business";
   const needType = () => {
     showError("Choose a Player or Business account first.");
     root.querySelector("[data-account-type]")?.focus();
@@ -134,8 +129,8 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
     submit.textContent = registering ? "Create account" : "Sign in";
     switchBtn.textContent = registering ? "Already have an account? Sign in" : "New here? Create an account";
     if (typeWrap) typeWrap.hidden = !registering;
-    if (title) title.textContent = registering ? "Choose how you play." : "Sign in to KOBA.";
-    if (sub) sub.textContent = registering ? registerSub(initialPlan) : "Your player profile and Business dashboard live in one account.";
+    if (title) title.textContent = registering ? "Create a Business account." : "Sign in to KOBA Business.";
+    if (sub) sub.textContent = registering ? registerSub(initialPlan) : "For server owners listing on KOBA Rivals. Players: open koba.games on your phone.";
     if (kicker) kicker.textContent = registering ? "Create your account" : "Welcome back";
     passwordInput.setAttribute("autocomplete", registering ? "new-password" : "current-password");
     error.hidden = true;
@@ -144,7 +139,7 @@ export function mountAuth(root, { providers = {}, redirects = {}, initialRegiste
 
   root.querySelectorAll("[data-account-type]").forEach((button) =>
     button.addEventListener("click", () => {
-      accountType = button.dataset.accountType === "business" ? "business" : "player";
+      accountType = "business";
       error.hidden = true;
       paintType();
     }),

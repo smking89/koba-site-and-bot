@@ -9,6 +9,7 @@ export const subtitle = "Build the page players see when they visit your server 
 const SPECS = {
   avatar: { aspect: 1, width: 512, height: 512, title: "Crop avatar" },
   banner: { aspect: 2.5, width: 1600, height: 640, title: "Crop banner" },
+  mapImage: { aspect: 1, width: 1200, height: 1200, title: "Crop map" },
 };
 
 function prettyUrl(url) {
@@ -121,6 +122,11 @@ export function mount(root, ctx) {
     const avatar = shell.querySelector("[data-page-avatar]");
     const banner = shell.querySelector("[data-page-banner]");
     if (avatar) avatar.innerHTML = draft.avatar ? `<img src="${esc(draft.avatar)}" alt="">` : '<img class="logo-placeholder" src="/assets/koba-mark-placeholder.png" alt="">';
+    const map = shell.querySelector("[data-page-map]");
+    if (map) {
+      map.style.backgroundImage = draft.mapImage ? `url('${draft.mapImage.replace(/'/g, "%27")}')` : "";
+      map.classList.toggle("has-image", Boolean(draft.mapImage));
+    }
     if (banner) {
       banner.style.backgroundImage = draft.banner
         ? `url('${draft.banner.replace(/'/g, "%27")}')`
@@ -180,6 +186,18 @@ export function mount(root, ctx) {
         </section>
 
         <section class="card">
+          <div class="card-head"><div><h3>Map</h3><p>Shown on your server's KOBA Rivals card</p></div><span class="tag">Rivals</span></div>
+          <div class="pp-picture">
+            <span class="pp-picture__label">Map picture</span>
+            <div class="pp-picture__row">
+              <div class="pp-upload-thumb pp-upload-thumb--map" data-page-map><span>${icon("image")} Map</span></div>
+              <div class="pp-picture__copy"><input type="file" accept="image/png,image/jpeg,image/webp" data-page-upload="mapImage" data-dz-label="Upload your map" data-dz-max="2 MB"><div class="row row--between" style="gap:6px;margin-top:8px"><p class="hint">A screenshot of your current map. Square works best.</p><button class="btn btn--xs btn--ghost" type="button" data-page-clear="mapImage">Remove</button></div></div>
+            </div>
+          </div>
+          <div class="field" style="margin-top:12px"><label for="pp-map-url">Map link</label><input id="pp-map-url" name="mapUrl" value="${esc(draft.mapUrl ?? "")}" placeholder="https://rcemaps.com/… or https://just-wiped.net/…" autocomplete="off" spellcheck="false"><span class="hint">Console servers: your map on RCE Maps. PC servers: your map on Just Wiped. Players get a "View map" link.</span></div>
+        </section>
+
+        <section class="card">
           <div class="card-head"><div><h3>Social links</h3><p>Visitors see an icon for every link you add</p></div><span class="tag">${SOCIALS.filter((social) => draft.socials[social.key]).length} linked</span></div>
           <p class="hint" style="margin-bottom:10px">Paste a link or your @name. Every link is checked before it is saved.</p>
           <div class="pp-social-fields">${SOCIALS.map((social) => `<label class="pp-social-field">${socialBadge(social)}<input name="social.${esc(social.key)}" value="${esc(draft.socials[social.key] ?? "")}" placeholder="${esc(social.placeholder)}" autocomplete="off" spellcheck="false" aria-label="${esc(social.label)} link"></label>`).join("")}</div>
@@ -229,7 +247,7 @@ export function mount(root, ctx) {
       if (!name) return;
       if (name.startsWith("social.")) draft.socials[name.slice(7)] = input.value;
       else if (name.startsWith("show.")) draft.show[name.slice(5)] = input.checked;
-      else if (name === "slug" || name === "name" || name === "about") draft[name] = input.value;
+      else if (name === "slug" || name === "name" || name === "about" || name === "mapUrl") draft[name] = input.value;
       else return;
       dirty = true;
       if (name === "about") {
@@ -300,6 +318,8 @@ export function mount(root, ctx) {
       about: draft.about,
       avatar: draft.avatar ?? "",
       banner: draft.banner ?? "",
+      mapImage: draft.mapImage ?? "",
+      mapUrl: draft.mapUrl ?? "",
       socials: draft.socials,
       show: draft.show,
     };

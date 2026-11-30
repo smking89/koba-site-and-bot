@@ -47,19 +47,14 @@ function accountTypeStep(session) {
   <div class="setup" data-setup-card data-type-step>
     <div class="setup__intro">
       <span class="tag tag--accent-text">Welcome to KOBA</span>
-      <h2>What kind of account do you need?</h2>
-      <p>Choose once. A Player account can open a Business account later from Settings.</p>
+      <h2>Confirm your Business account</h2>
+      <p>KOBA accounts are for server owners listing on KOBA Rivals. Players use KOBA Rivals at <a href="/">koba.games</a>.</p>
     </div>
     <div class="auth-type setup-type">
-      <button class="auth-type-card" type="button" data-choose-type="player">
-        <span class="auth-type-top"><strong>Player Account</strong><span class="tag tag--green">Free</span></span>
-        <span class="micro-label">KOBA-PLR-xxxxxxxx</span>
-        <span class="auth-type-desc">Track rewards, stats, battle pass, homes and orders across every server you play on.</span>
-      </button>
       <button class="auth-type-card" type="button" data-choose-type="business">
         <span class="auth-type-top"><strong>Business Account</strong><span class="tag">Owner</span></span>
         <span class="micro-label">KOBA-BIZ-xxxxxxxx</span>
-        <span class="auth-type-desc">Run your console servers, shop, kits and KOBAbot from one dashboard.</span>
+        <span class="auth-type-desc">Connect your servers and manage your KOBA Rivals listing.</span>
       </button>
     </div>
   </div>`;
@@ -152,7 +147,7 @@ export function mount(root, ctx) {
         return toast(result.error || "That could not be saved.", "error");
       }
       // The menu and pages differ by account type, so start the dashboard fresh on the next setup step.
-      location.replace("/app/#/setup");
+      location.replace("/business/app/#/setup");
       location.reload();
     });
     return;

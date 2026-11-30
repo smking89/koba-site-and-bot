@@ -29,10 +29,11 @@ import { normalizeEmailAddress, routeEmail, verifyResendSignature } from "./emai
 import { adminConfigFromEnv, createAdmin, isAdminHost } from "./admin.ts";
 import { KitRconError, createKitRcon, isKitCommand } from "./kit-rcon.ts";
 import { STORE_CATEGORIES, publicSkin } from "./skins.ts";
+import { badgeView, catalogView, cleanPins, earnedBadges, rarities } from "./badges.ts";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
+import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
@@ -44,6 +45,8 @@ try {
   if (err?.code !== "ENOENT") console.warn("Could not load .env:", err?.message ?? err);
 }
 const PUBLIC = join(ROOT, "public");
+/** KOBA Rivals, the player app at the site root: the static build of rivals/ (next build → rivals/out). */
+const RIVALS_OUT = join(ROOT, "rivals", "out");
 const DB_DIR = join(ROOT, "data");
 const DB_FILE = join(DB_DIR, "db.json");
 const UPLOAD_DIR = join(DB_DIR, "uploads");
@@ -910,6 +913,19 @@ function accountForSession(session: Session | null) {
   return session?.accountId ? db.accounts.find((a) => a.id === session.accountId) : undefined;
 }
 
+// ── badges (badges.ts) ─────────────────────────────────────────────────────
+// Staff are the superadmins named for the staff site; grant-only badges live in db.badgeGrants.
+const BADGE_STAFF_IDS = new Set(String(process.env.ADMIN_SUPERADMIN_IDS ?? "").split(/[\s,]+/).filter(Boolean));
+let badgeRarity: { at: number; map: Map<string, number> } = { at: 0, map: new Map() };
+function badgeOptions() {
+  const grants = Array.isArray((db as any).badgeGrants) ? (db as any).badgeGrants : [];
+  if (Date.now() - badgeRarity.at > 60_000) badgeRarity = { at: Date.now(), map: rarities(db.accounts as any, { staffDiscordIds: BADGE_STAFF_IDS, grants }) };
+  return { staffDiscordIds: BADGE_STAFF_IDS, grants, rarity: badgeRarity.map };
+}
+function badgesFor(account: Account | undefined) {
+  return account ? badgeView(account as any, badgeOptions()) : { pins: [], maxPins: 6, badges: [] };
+}
+
 // ── OAuth providers (Discord, Xbox via Microsoft identity) ────────────────
 const OAUTH = {
   discord: {
@@ -1151,6 +1167,27 @@ function normalizePublicImage(value: unknown, field: string, fallback?: string) 
   throw new PublicPageError(`The ${field} must be an uploaded image.`);
 }
 
+/** Map links on a Rivals card may only point at these map sites (and their subdomains). */
+const MAP_LINK_HOSTS = ["rcemaps.com", "just-wiped.net"];
+
+function normalizeMapUrl(value: unknown): string {
+  let raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new PublicPageError("Enter a valid map link.");
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:" || !MAP_LINK_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))) {
+    throw new PublicPageError("Map links must be an https link to rcemaps.com (console) or just-wiped.net (PC).");
+  }
+  if (url.href.length > 300) throw new PublicPageError("Map links must be 300 characters or less.");
+  return url.href;
+}
+
 function publicPageContent(body: Record<string, any>, accountId: string, existing?: PublicPageRecord | null): PublicPageContent {
   const slug = normalizePageSlug(body.slug);
   if (slug.length < 2 || !PUBLIC_PAGE_SLUG.test(slug)) {
@@ -1196,6 +1233,8 @@ function publicPageContent(body: Record<string, any>, accountId: string, existin
     about,
     avatar: normalizePublicImage(body.avatar, "avatar", draft?.avatar),
     banner: normalizePublicImage(body.banner, "banner", draft?.banner),
+    mapImage: normalizePublicImage(body.mapImage, "map image", draft?.mapImage),
+    mapUrl: normalizeMapUrl(body.mapUrl),
     socials,
     show,
   };
@@ -3769,8 +3808,9 @@ function serveFile(res: any, filePath: string, cache = "no-cache", head = false,
 }
 
 const HTML_ALIASES: Record<string, string> = {
-  "/landing.html": "/",
-  "/index.html": "/app",
+  "/landing.html": "/business",
+  "/business.html": "/business",
+  "/index.html": "/business/app",
   "/kit-builder.html": "/kit-builder",
   "/coc.html": "/coc",
   "/terms.html": "/terms",
@@ -4435,6 +4475,21 @@ async function handleRequest(req: any, res: any) {
     return json(res, 200, publicPagePayload(record));
   }
 
+  // The badge catalog is public (an "all badges" page, Rivals); your own badges and pins need a session.
+  if (path === "/api/badges/catalog" && req.method === "GET") return json(res, 200, { ok: true, badges: catalogView() });
+  if (path === "/api/badges" && (req.method === "GET" || req.method === "POST")) {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in to see your badges." });
+    if (req.method === "POST") {
+      const body = await readBody(req);
+      const result = cleanPins(body?.pins, earnedBadges(account as any, badgeOptions()));
+      if (!result.ok) return json(res, 400, { ok: false, error: result.error });
+      (account as any).badgePins = result.pins;
+      save();
+    }
+    return json(res, 200, { ok: true, ...badgesFor(account) });
+  }
+
   if (path === "/api/auth/session" && req.method === "GET") {
     const current = sessionOf(req);
     return json(res, 200, {
@@ -4444,7 +4499,7 @@ async function handleRequest(req: any, res: any) {
       session: current
         ? (() => {
             const account = accountForSession(current);
-            return { ...current, revoked: planRevoked(account), founder: Boolean(account?.founder && !planRevoked(account)), profile: profileFor(current) };
+            return { ...current, revoked: planRevoked(account), founder: Boolean(account?.founder && !planRevoked(account)), profile: profileFor(current), badges: badgesFor(account) };
           })()
         : null,
       providers: { discord: providerReady("discord"), xbox: providerReady("xbox") },
@@ -4617,7 +4672,7 @@ async function handleRequest(req: any, res: any) {
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
       const token = startSession(sessionFor(account));
-      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: "/app/" });
+      res.writeHead(302, { "Set-Cookie": [oauthStateCookie(req, "", 0), sessionCookie(req, token)], Location: "/business/app/" });
       return res.end();
     } catch (err) {
       return fail(err instanceof Error ? err.message : "Sign-in failed.");
@@ -5888,18 +5943,30 @@ async function handleRequest(req: any, res: any) {
 
   if (path.startsWith("/api/")) return json(res, 404, { ok: false, error: "Unknown API route." });
 
-  // Public site at the root, authenticated dashboard at /app. Keeping the app
-  // on its own path lets the landing page stay the front door without a
-  // signed-out flash of the dashboard shell.
+  // KOBA Rivals is the front door at the root; server owners have /business (the pitch) and
+  // /business/app (their dashboard). The old /app address redirects, keeping any query string.
   if (path === "/" || path === "") {
-    return serveFile(res, join(PUBLIC, "landing.html"), "no-store", req.method === "HEAD");
+    const rivals = join(RIVALS_OUT, "index.html");
+    return serveFile(res, existsSync(rivals) ? rivals : join(PUBLIC, "business.html"), "no-store", req.method === "HEAD");
   }
-  if (path === "/landing" || path === "/landing/") {
-    res.writeHead(301, { Location: "/" });
-    return res.end();
+  if (path.startsWith("/_next/") && (req.method === "GET" || req.method === "HEAD")) {
+    const asset = normalize(join(RIVALS_OUT, path));
+    if (!asset.startsWith(RIVALS_OUT + "/") || !existsSync(asset) || !statSync(asset).isFile()) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      return res.end("Not found");
+    }
+    // Next's build files carry a content hash in their names, so they can be cached for good.
+    return serveFile(res, asset, "public, max-age=31536000, immutable", req.method === "HEAD");
   }
-  if (path === "/app" || path === "/app/") {
+  if (path === "/business" || path === "/business/") {
+    return serveFile(res, join(PUBLIC, "business.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/business/app" || path === "/business/app/") {
     return serveFile(res, join(PUBLIC, "index.html"), "no-store", req.method === "HEAD");
+  }
+  if (path === "/app" || path === "/app/" || path === "/landing" || path === "/landing/") {
+    res.writeHead(301, { Location: (path.startsWith("/app") ? "/business/app/" : "/business") + (url.search || "") });
+    return res.end();
   }
   if (path === "/kit-builder" || path === "/kit-builder/") {
     return serveFile(res, join(PUBLIC, "kit-builder.html"), "no-store", req.method === "HEAD");

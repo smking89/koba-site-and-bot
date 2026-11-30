@@ -187,3 +187,12 @@ export function bridgeGet(path) {
 export function bridgeSend(path, method, body) {
   return request(`/api/bot/${path}`, { method, body: body ?? {} });
 }
+
+// ── badges ────────────────────────────────────────────────────────────────
+export function getBadges() {
+  return request("/api/badges");
+}
+
+export function saveBadgePins(pins) {
+  return request("/api/badges", { method: "POST", body: { pins } });
+}

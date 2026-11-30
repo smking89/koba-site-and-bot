@@ -5,7 +5,7 @@ import { openGuide, startTour } from "../guide.js";
 // Get started: the setup checklist for Business owners. Every step checks the real state, so it ticks itself off.
 
 export const title = "Get started";
-export const subtitle = "Set up KOBA step by step";
+export const subtitle = "Get your server listed on KOBA Rivals";
 /** Loads its own data from KOBAbot, so the dashboard's 5-second refresh leaves it alone. */
 export const ownData = true;
 
@@ -20,13 +20,13 @@ const reviewed = () => {
 
 /** The checklist. `check` returns { done, note } from what was loaded. */
 const STEPS = [
-  { id: "discord", title: "Connect your Discord server", what: "Tell KOBA which Discord server is yours, so KOBAbot can run it.", go: "#/owner", guide: "owner", action: "Open Bot setup",
+  { id: "discord", title: "Connect your Discord server", what: "Your plan is tied to your Discord server for now. This step goes away when servers connect directly.", go: "#/owner", guide: "owner", action: "Open Plan & billing",
     check: (s) => ({ done: Boolean(s.guild), note: s.guild ? "Discord server connected." : "Not connected yet." }) },
   { id: "bot", title: "Make sure KOBAbot is online", what: "KOBAbot must be in your Discord and online for anything to work.", go: "#/owner", guide: "owner", action: "Check KOBAbot",
     check: (s) => ({ done: Boolean(s.bot?.online), note: s.bot ? (s.bot.online ? "KOBAbot is online." : "KOBAbot is not answering.") : "Connect your Discord first." }) },
-  { id: "plan", title: "Pick a plan or start a trial", what: "Basic is free. Pro and Max add more servers, games and tools, with a 2-month free trial.", go: "#/owner", guide: "owner", action: "See plans", optional: true,
+  { id: "plan", title: "Pick a plan or start a trial", what: "Pick the plan for your listing, or start a free trial.", go: "#/owner", guide: "owner", action: "See plans", optional: true,
     check: (s) => ({ done: Boolean(s.plan && s.plan.id !== "basic"), note: s.plan ? `You are on ${s.plan.label || s.plan.id}${s.plan.trial ? " (trial)" : ""}.` : "" }) },
-  { id: "server", title: "Connect a game server", what: "Add your server's IP, RCON port and password. KOBAbot tests the connection before saving.", go: "#/servers", guide: "servers", action: "Add a game server",
+  { id: "server", title: "Connect a game server", what: "Add your server's IP, RCON port and password, so your listing shows live players, queue and FPS.", go: "#/servers", guide: "servers", action: "Add a game server",
     check: (s) => {
       const list = s.servers ?? [];
       const connected = list.filter((server) => server.connected).length;
@@ -41,15 +41,15 @@ const STEPS = [
     } },
   { id: "players", title: "Turn on player features", what: "Home teleports, skip night and timed messages make your server easier to play.", go: "#/homes", guide: "homes", action: "Set up home teleports", optional: true,
     check: (s) => ({ done: Boolean(s.homesOn || s.nightOn), note: [s.homesOn ? "Home teleports on" : null, s.nightOn ? "Skip night on" : null].filter(Boolean).join(" · ") || "None on yet." }) },
-  { id: "page", title: "Publish your public page", what: "A page players can visit to see your server, socials and shop.", go: "#/public-page", guide: "public-page", action: "Build your page", optional: true,
+  { id: "page", title: "Build your Rivals listing", what: "Map image, hashtags, wipe schedule and links: the card players see on KOBA Rivals.", go: "#/public-page", guide: "public-page", action: "Build your listing",
     check: () => ({ done: false, note: "" }) },
-];
+].filter((step) => !["bot", "systems", "channels", "players"].includes(step.id)); // KOBAbot is private now: its setup steps are gone.
 
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">Get started is for Business accounts.</p></section>`;
   return `<div class="start" data-start>
     <section class="card start__hero">
-      <div><h3>Set up KOBA in a few steps</h3><p class="hint">Work down the list. Each step checks itself, so you can see what is left. Press <strong>Explain</strong> on any step to learn what that part of KOBA does.</p></div>
+      <div><h3>Get listed on KOBA Rivals</h3><p class="hint">Work down the list. Each step checks itself, so you can see what is left. Press <strong>Explain</strong> on any step to learn what that part of KOBA does.</p></div>
       <div class="start__progress"><div class="start__bar"><span data-bar style="width:0%"></span></div><span class="hint" data-progress>Checking…</span></div>
       <div class="row row--wrap" style="gap:8px"><button class="btn btn--ghost btn--sm" type="button" data-tour>Take the tour</button><button class="btn btn--ghost btn--sm" type="button" data-recheck>${icon("refresh")} Check again</button></div>
     </section>

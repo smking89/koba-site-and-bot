@@ -20,3 +20,6 @@ dist/
 
 # Local verification copies and host handoff artifacts
 verification/
+
+# Scraped reference data (Helios skin store snapshot: ~360 MB of images)
+helios-skin-store/

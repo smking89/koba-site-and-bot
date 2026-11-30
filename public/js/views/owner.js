@@ -41,9 +41,9 @@ const serverPagerMarkup = (servers, page) => {
         </div>`;
 };
 
-export const title = "Business dashboard";
+export const title = "Plan & billing";
 export function subtitle() {
-  return "KOBAbot link, game servers, health checks and every bot setting";
+  return "Your plan, trial and billing";
 }
 
 export function render(state, ctx) {
@@ -67,8 +67,7 @@ export function render(state, ctx) {
     </div>
     <div data-plan-body><p class="hint">Loading plan status…</p></div>
   </section>
-  <p class="hint" style="margin:2px 2px 0">KOBA staff tools (quote leads, blocks and undelivered email) are on the staff dashboard at admin.koba.games.</p>
-  <div data-bot-body></div>`;
+  <div data-bot-body hidden></div>`;
 }
 
 const tagFor = (status) => (status === "ok" ? "tag--green" : status === "warn" ? "tag--amber" : "tag--red");

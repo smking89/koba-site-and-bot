@@ -167,6 +167,10 @@ a.pp-section-link { min-height: 44px; }
 .pp-upload-thumb--banner > span { display: inline-flex; align-items: center; gap: 4px; }
 .pp-upload-thumb--banner > span svg { width: 12px; height: 12px; }
 .pp-upload-thumb--banner.has-image > span { display: none; }
+.pp-upload-thumb--map { width: 72px; height: 72px; border-radius: 10px; background-size: cover; background-position: center; }
+.pp-upload-thumb--map > span { display: inline-flex; align-items: center; gap: 4px; }
+.pp-upload-thumb--map > span svg { width: 12px; height: 12px; }
+.pp-upload-thumb--map.has-image > span { display: none; }
 .pp-social-fields { display: flex; flex-direction: column; gap: 6px; }
 .pp-social-field { display: grid; grid-template-columns: 35px minmax(0, 1fr); align-items: center; gap: 8px; }
 .pp-social-field input { min-height: 44px; font-size: 16px; }
