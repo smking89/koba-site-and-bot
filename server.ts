@@ -880,6 +880,8 @@ async function syncAchievements(account: Account, opts: { full?: boolean } = {})
         if (identity.gamertag) xbox.name = identity.gamertag;
         const result = await xblSync(identity);
         applySync(store, "xbox", result.games, result.unlocks, now);
+        // A profile with nothing on it is almost always the wrong Microsoft account.
+        if (!result.games.length) xbox.problem = `${identity.gamertag ?? "This Xbox profile"} has no achievements yet. If that isn't your gamertag, disconnect Xbox and connect again with the Microsoft account you use on your Xbox.`;
       } catch (err) {
         xbox.problem = err instanceof Error && /Connect Xbox again|child|profile/.test(err.message) ? err.message : "Xbox isn't answering right now. KOBA will try again soon.";
         console.error(`Xbox sync failed for ${account.id}:`, err instanceof Error ? err.message : err);

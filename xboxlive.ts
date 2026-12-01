@@ -35,7 +35,8 @@ export function xblAuthorizeUrl(redirectUri: string, state: string) {
   url.searchParams.set("response_mode", "query");
   url.searchParams.set("scope", SCOPE);
   url.searchParams.set("state", state);
-  url.searchParams.set("prompt", "consent");
+  // Always let the player pick the Microsoft account: the browser is often signed in to a different one.
+  url.searchParams.set("prompt", "select_account");
   return url.toString();
 }
 
