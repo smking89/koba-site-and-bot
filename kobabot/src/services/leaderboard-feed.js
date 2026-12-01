@@ -1,6 +1,6 @@
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS } from '../config/constants.js';
-import { buildEmbed } from '../ui/embeds.js';
+import { buildEmbed, footerKey } from '../ui/embeds.js';
 import { createLogger } from '../core/logger.js';
 import {
   LEADERBOARD_METRICS,
@@ -34,7 +34,7 @@ function globalLeaderboardChannel(guild) {
   );
 }
 
-const footerOf = (message) => String(message.embeds?.[0]?.footer?.text ?? '');
+const footerOf = (message) => footerKey(message.embeds?.[0]);
 
 /**
  * Keeps one picture board per metric in a channel. Regional boards use the
@@ -51,14 +51,14 @@ async function publishBoards({ client, channel, guild, scope }) {
     const marker = `${markerBase} · ${metric.id}`;
     const { label, attachment } =
       scope === 'global'
-        ? await globalLeaderboardBoard({ client, metric: metric.id, limit: 15, eyebrow: 'KOBABOT' })
+        ? await globalLeaderboardBoard({ client, metric: metric.id, limit: 15, eyebrow: 'KOBA' })
         : await leaderboardBoard({
             guild,
             guildId: guild.id,
             metric: metric.id,
             limit: 15,
             theme: 'brand',
-            eyebrow: 'KOBABOT',
+            eyebrow: 'KOBA',
           });
 
     const embed = buildEmbed({

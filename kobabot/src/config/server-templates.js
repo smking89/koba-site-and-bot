@@ -813,7 +813,6 @@ const networkPreset = BASE_PRESETS.find((entry) => entry.id === 'preset:kobabot-
 const networkRoles = networkPreset?.payload.roles ?? [];
 
 // Official-only channels: the features guide, the updates feed (read-only, the bot posts) and the recommendations forum.
-const OFFICIAL_FEATURES_CHANNEL = 'koba-features';
 export const OFFICIAL_UPDATES_CHANNEL = 'koba-updates';
 export const OFFICIAL_RECOMMENDATIONS_CHANNEL = 'recommendations';
 export const COMMUNITY_CATEGORY = 'community';
@@ -858,7 +857,6 @@ const officialChannels = [
     ...announcement(OFFICIAL_UPDATES_CHANNEL, C.info, 'Automatic KOBAbot, website and community updates.'),
     overwrites: [{ type: 'role', name: '@everyone', allow: READ_ONLY, deny: bits('SendMessages') }],
   },
-  text(OFFICIAL_FEATURES_CHANNEL, C.info, 'Every KOBAbot feature in one place.'),
   text('koba-links', C.info, 'The KOBA website, shop and dashboard.'),
   text('link-account', C.info, 'Connect your Xbox or PlayStation account.'),
   text('wipe-schedule', C.info, 'Wipe schedules, ORP and raid rules.'),
@@ -923,9 +921,9 @@ const officialChannels = [
   staffText('fraud-flags', 'Suspicious referrals and balance changes.'),
   staffText('staff-notes', 'Internal staff records.'),
 ];
-const officialPanels = [
+export const OFFICIAL_PANELS = Object.freeze([
+
   { type: 'support', channelName: 'create-a-ticket' },
-  { type: 'features', channelName: OFFICIAL_FEATURES_CHANNEL },
   { type: 'hub', channelName: 'kobabot-panel' },
   { type: 'staff-hub', channelName: 'kobabot-staff' },
   { type: 'link', channelName: 'link-account' },
@@ -939,7 +937,8 @@ const officialPanels = [
   { type: 'games', channelName: 'casino' },
   { type: 'bounties', channelName: 'bounties' },
   { type: 'leaderboards', channelName: 'leaderboard' },
-];
+]);
+const officialPanels = [...OFFICIAL_PANELS];
 
 const OFFICIAL_PRESET = addEssentials({
   id: 'preset:koba-official',

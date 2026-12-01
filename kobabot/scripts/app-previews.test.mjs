@@ -61,7 +61,10 @@ test('a new version replaces the older previews post', async () => {
   await syncAppPreviews(client, guild);
   const channel = [...guild.channels.cache.values()].find((c) => c.name === APP_PREVIEWS_CHANNEL);
   const [first] = channel.sent;
-  first.embeds[0].footer.text = first.embeds[0].footer.text.replace(/previews · [^ ]+/, 'previews · 2020-01-01');
+  // The version rides hidden in the footer logo link; make this post look like an older version.
+  const icon = new URL(first.embeds[0].footer.icon_url);
+  icon.searchParams.set('koba', icon.searchParams.get('koba').replace(/previews · [^ ]+/, 'previews · 2020-01-01'));
+  first.embeds[0].footer.icon_url = icon.toString();
   assert.deepEqual(await syncAppPreviews(client, guild), { posted: true, replaced: 1 });
   assert.equal((await channel.messages.fetch()).size, 1, 'only the new post is left');
 });
@@ -72,6 +75,17 @@ test('app previews: every picture file exists and the footer says KOBA, not KOBA
   const footer = payload.embeds[0].data.footer.text;
   assert.match(footer, /© \d{4} KOBA\. All rights reserved\./);
   assert.doesNotMatch(footer, /KOBAbot|BETA/);
+  assert.equal(footer, footer.match(/© \d{4} KOBA\. All rights reserved\./)[0], 'the footer is only the KOBA line');
+  assert.match(new URL(payload.embeds[0].data.footer.icon_url).searchParams.get('koba'), /app previews/, 'the marker is kept out of sight');
+});
+
+test('footers show only the KOBA line; notes are hidden but still found', async () => {
+  const { buildEmbed, footerKey } = await import('../src/ui/embeds.js');
+  const embed = buildEmbed({ title: 'Shop', footer: 'KOBAbot panel · shop · v2' });
+  assert.match(embed.data.footer.text, /^© \d{4} KOBA\. All rights reserved\.$/);
+  assert.match(footerKey(embed), /panel · shop · v2/);
+  // An older post with the marker in the visible text still matches.
+  assert.match(footerKey({ footer: { text: 'KOBAbot panel · shop · © 2026 KOBA' } }), /panel · shop/);
 });
 
 test('other guilds never get the channel', async () => {

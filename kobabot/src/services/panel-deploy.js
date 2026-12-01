@@ -1,6 +1,6 @@
 import { ButtonStyle, ChannelType, PermissionFlagsBits } from 'discord.js';
 import { button, customId, row } from '../ui/components.js';
-import { buildEmbed } from '../ui/embeds.js';
+import { buildEmbed, footerKey, hiddenFooterNote } from '../ui/embeds.js';
 import { COLORS } from '../config/constants.js';
 import { normalizeStructureName } from './template-builder.js';
 import { hubPayload, staffHubPayload } from '../panels/hub.js';
@@ -22,78 +22,6 @@ const open = (panelId, label) =>
 const PANEL_ALIASES = Object.freeze({ tickets: 'support' });
 const canonicalPanelType = (type) => PANEL_ALIASES[String(type ?? '').toLowerCase()] ?? String(type ?? '').toLowerCase();
 
-export function featuresPayload() {
-  return {
-    embeds: [
-      buildEmbed({
-        title: 'KOBAbot Features',
-        color: COLORS.brand,
-        description:
-          'Every KOBAbot system in one place, plus the KOBA tools it works with. Use `/commands` to see what your roles unlock, or open a panel with the button below.',
-        fields: [
-          { name: 'Economy & marketplace', value: 'Wallets, banks, shops, kits, auctions, player trading, marketplace fees and KOBA Pro pricing tiers.', inline: false },
-          { name: 'Giveaways, pages & polls', value: 'Button-entry giveaways with automatic draws, dashboard-managed public pages on custom username subdomains, Linktree-style link pages, per-page themes, drag-and-drop public task editors with Kick, TikTok, Twitch, Discord, X, YouTube and more, server-backed task claims, public + Discord CSV exports, task-claim analytics with CSV export, DNS/TLS/Host check history, acknowledgeable failures, optional Discord webhook alerts with delivery-test history, view/entry/conversion analytics, email + gamertag/PSN/Steam entrants with region tracking included in the draw, and durable polls.', inline: false },
-          { name: 'Poll intelligence', value: 'Basic totals and advanced voter profiles: Xbox Gamertag / PSN ID, KOBA Score, clan tag, team tag and clan rank.', inline: false },
-          { name: 'Games & progression', value: 'Solo casino games, 1v1 duels, jackpots, battle pass, daily streaks, badges, bounties, leaderboards and referrals.', inline: false },
-          { name: 'Teams & rivals', value: 'Clans, team tags, member ranks, team wars, ORP zones and shared clan identity.', inline: false },
-          { name: 'Onboarding & community', value: 'Welcomer, auto roles, borderwall verification, free roles, reaction roles, temp channels, time roles and join/leave analytics.', inline: false },
-          { name: 'Server operations', value: 'WebRCON servers, live status, wipe scripts, killfeed, raid alerts, player queue, staff tickets, moderation and backups.', inline: false },
-          { name: 'Templates & control panels', value: 'Official layouts, a full template builder, one-click panel deployment and a staff hub for every admin tool.', inline: false },
-          { name: 'White-label branding', value: 'Backup-first brand controls from `/white-label` or the dashboard, with a live preview, transparent favicon and wordmark uploads, reusable asset library with ZIP export, reset-to-default and dashboard-wide application.', inline: false },
-          { name: 'KOBA Rivals', value: 'Find teammates and servers for Rust PC and Rust Console Edition at koba.games: swipe, match and chat. Server owners list their servers at koba.games/business.', inline: false },
-          { name: 'KOBA coins & business console', value: 'Buy KOBA coins once and spend them on boosts and plans. The KOBAbot dashboard connects your game servers, Discord, public page, support tickets and billing in one place.', inline: false },
-          { name: 'KOBA Pro portal', value: 'Subscribers get a customizable giveaway portal using the KOBA palette, with branded pages, prizes, tasks and entry tracking.', inline: false },
-        ],
-        footer: 'KOBAbot panel · KOBA features',
-      }),
-    ],
-    components: [row(button({ id: customId('openpanel', 'hub'), label: 'Open player hub', style: ButtonStyle.Success }))],
-  };
-}
-
-const FEATURE_CATALOGUE_REQUIREMENTS = Object.freeze([
-  { label: 'Giveaways and task editor', tokens: [/giveaway/i, /drag-and-drop/i, /Kick/i, /TikTok/i, /Twitch/i, /Discord/i, /YouTube/i] },
-  { label: 'Task analytics', tokens: [/task-claim analytics/i, /CSV export/i] },
-  { label: 'Domain operations', tokens: [/DNS\/TLS\/Host check history/i, /acknowledgeable/i, /webhook/i, /delivery-test history/i] },
-  { label: 'White-label branding', tokens: [/white-label/i, /transparent favicon/i, /asset library/i, /ZIP export/i] },
-  { label: 'Polls', tokens: [/polls/i] },
-  { label: 'Economy', tokens: [/economy/i] },
-  { label: 'Server operations', tokens: [/RCON/i] },
-  { label: 'Templates', tokens: [/template/i] },
-  { label: 'KOBA Pro', tokens: [/KOBA Pro/i] },
-  { label: 'Command discovery', tokens: [/\/commands/] },
-]);
-
-/**
- * Keeps the advertised feature catalogue honest as the product changes. The
- * check runs in `npm run check`, so a renamed feature or dropped capability
- * fails validation instead of silently disappearing from `/features`.
- */
-export function featureCatalogueIssues() {
-  const payload = featuresPayload();
-  const embed = payload.embeds?.[0]?.data ?? payload.embeds?.[0] ?? {};
-  const fields = Array.isArray(embed.fields) ? embed.fields : [];
-  const text = [`${embed.description ?? ''}`, ...fields.map((field) => `${field.name}\n${field.value}`)].join('\n');
-  const issues = [];
-
-  if (fields.length < 8) issues.push(`Feature catalogue has only ${fields.length} fields.`);
-  if (fields.length > 25) issues.push(`Feature catalogue has ${fields.length}/25 fields.`);
-  if (new Set(fields.map((field) => field.name)).size !== fields.length) issues.push('Feature catalogue has duplicate field names.');
-  for (const field of fields) {
-    if (!String(field.name ?? '').trim() || !String(field.value ?? '').trim()) issues.push('Feature catalogue has an empty field.');
-    if (String(field.value ?? '').length > 1024) issues.push(`Feature catalogue field "${field.name}" exceeds 1024 characters.`);
-  }
-
-  const total = fields.reduce((sum, field) => sum + String(field.value ?? '').length, 0);
-  if (total > 6000) issues.push(`Feature catalogue body is ${total}/6000 characters.`);
-
-  for (const requirement of FEATURE_CATALOGUE_REQUIREMENTS) {
-    if (!requirement.tokens.every((token) => token.test(text))) {
-      issues.push(`Feature catalogue is missing the ${requirement.label} capability.`);
-    }
-  }
-  return issues;
-}
 
 export const PANEL_DEFINITIONS = Object.freeze({
   // The hub is the front door: dropdowns for every player and staff panel, so
@@ -275,10 +203,6 @@ export const PANEL_DEFINITIONS = Object.freeze({
       components: [row(open('team', 'Open teams & wars'))],
     }),
   },
-  features: {
-    marker: 'KOBAbot panel · KOBA features',
-    payload: () => featuresPayload(),
-  },
 });
 
 /** Channel-name rules used when a template does not list panels explicitly. */
@@ -295,7 +219,6 @@ const RULES = Object.freeze([
   { type: 'bounties', pattern: /bount(y|ies)/i },
   { type: 'link', pattern: /\blink-account\b|account-link|\blink\b.*\baccount\b/i },
   { type: 'wars', pattern: /\bwars?\b/i },
-  { type: 'features', pattern: /koba.?features|bot-features|features/i },
   { type: 'staff-hub', pattern: /kobabot.staff|staff.panel|admin.panel/i },
   { type: 'hub', pattern: /kobabot.panel|control.panel|bot.panel/i },
 ]);
@@ -364,7 +287,7 @@ export async function inspectPanelMessage(channel, definition) {
   // Cards posted under an older brand name (AstroBot) count as the same panel.
   const botId = channel.client?.user?.id ?? null;
   const matches = [...(recent?.values?.() ?? recent ?? [])]
-    .filter((entry) => panelMarkerMatches(entry.embeds?.[0]?.footer?.text, definition.marker) && (!botId || entry.author?.id === botId))
+    .filter((entry) => panelMarkerMatches(footerKey(entry.embeds?.[0]), definition.marker) && (!botId || entry.author?.id === botId))
     .sort((a, b) => Number(b.createdTimestamp ?? 0) - Number(a.createdTimestamp ?? 0));
   // Prefer the newest card that still has its buttons; any others are duplicates.
   const withButtons = (entry) => Number(entry.components?.size ?? entry.components?.length ?? 0) > 0;
@@ -374,8 +297,9 @@ export async function inspectPanelMessage(channel, definition) {
 
   const components = message.components;
   const count = Number(components?.size ?? components?.length ?? 0);
-  const footer = String(message.embeds?.[0]?.footer?.text ?? '');
-  const stale = Boolean(definition.revision && !footer.includes(`v${definition.revision}`));
+  const footer = footerKey(message.embeds?.[0]);
+  // Panels from before footers showed only the KOBA line (no hidden note) are re-posted once with the clean footer.
+  const stale = !hiddenFooterNote(message.embeds?.[0]) || Boolean(definition.revision && !footer.includes(`v${definition.revision}`));
   return { found: true, hasButtons: count > 0, stale, message, duplicates };
 }
 
@@ -411,7 +335,6 @@ export const PANEL_HOME = Object.freeze({
   bounties: { name: 'bounties', topic: 'Place and collect bounties.' },
   link: { name: 'link-account', topic: 'Connect your console account to KOBAbot.' },
   wars: { name: 'wars', topic: 'Team wars and matchups.' },
-  features: { name: 'koba-features', topic: 'Every KOBAbot feature in one place.' },
   'staff-hub': { name: 'kobabot-staff', topic: 'Staff-only master panel.', staff: true },
 });
 export const PANEL_CATEGORY = 'kobabot';
@@ -468,7 +391,7 @@ export async function ensurePanelChannel(guild, entry, { staffRoleIds = [] } = {
   });
 }
 
-export async function deployTemplatePanels({ guild, template, channelIds = new Map(), actorId = null, ensureAll = false, skip = [], destinations = {}, staffRoleIds = [] } = {}) {
+export async function deployTemplatePanels({ guild, template, channelIds = new Map(), actorId = null, ensureAll = false, skip = [], destinations = {}, staffRoleIds = [], refreshOnly = false } = {}) {
   const plan = ensureAll ? planAllPanels(template, { skip, destinations }) : planTemplatePanels(template);
   const posted = [];
   const errors = [];
@@ -509,6 +432,8 @@ export async function deployTemplatePanels({ guild, template, channelIds = new M
     const state = await inspectPanelMessage(channel, definition);
     removed += await removeDuplicatePanels(state);
     if (state.found && state.hasButtons && !state.stale) continue;
+    // refreshOnly brings posted panels up to date and never posts one that isn't there.
+    if (refreshOnly && !state.found) continue;
 
     try {
       if (state.found && state.message) {

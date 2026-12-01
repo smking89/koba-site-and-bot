@@ -1,7 +1,6 @@
 import { initDatabase, closeDatabase } from '../src/db/index.js';
 import { loadRegistry } from '../src/core/loader.js';
 import { logger } from '../src/core/logger.js';
-import { featureCatalogueIssues } from '../src/services/panel-deploy.js';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -52,7 +51,6 @@ async function main() {
   }
 
   expect(payloads.length <= 100, `Too many top-level commands: ${payloads.length}/100.`);
-  for (const issue of featureCatalogueIssues()) errors.push(issue);
 
   const panelIds = new Set(panels.keys());
   for (const [id, panel] of panels) {

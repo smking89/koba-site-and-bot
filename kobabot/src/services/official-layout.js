@@ -1,7 +1,8 @@
 import { ChannelType } from 'discord.js';
-import { COMMUNITY_CATEGORY } from '../config/server-templates.js';
+import { COMMUNITY_CATEGORY, OFFICIAL_PANELS } from '../config/server-templates.js';
 import { createLogger } from '../core/logger.js';
 import { deployTemplatePanels } from './panel-deploy.js';
+import { messageFooterKey } from '../ui/embeds.js';
 import { normalizeStructureName } from './template-builder.js';
 import { isOfficialGuild } from './official-updates.js';
 
@@ -18,6 +19,20 @@ const MERGE_INTO_COMMUNITY = ['koba-network', 'koba-rivals'].map(keyOf);
  * removes empty duplicate categories. A category that still holds channels is
  * never deleted. Finally the link and wars panels are posted (idempotent).
  */
+/** The KOBA features panel is gone (the bot is private, there are no plans to sell). Take down the old post. */
+async function removeFeaturesPanel(guild, result) {
+  const channel = guild.channels.cache.find((entry) => keyOf(entry.name) === 'koba-features' && entry.isTextBased?.());
+  if (!channel?.messages?.fetch) return;
+  const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+  if (!recent) return;
+  const botId = guild.client?.user?.id;
+  for (const message of recent.values()) {
+    if (message.author?.id === botId && /panel · (koba|brand) features/i.test(messageFooterKey(message))) {
+      await message.delete().then(() => { result.featuresRemoved = (result.featuresRemoved ?? 0) + 1; }).catch((error) => result.errors.push(`features panel: ${error.message}`));
+    }
+  }
+}
+
 export async function syncOfficialLayout(guild) {
   if (!isOfficialGuild(guild)) return null;
   const channels = await guild.channels.fetch();
@@ -65,7 +80,11 @@ export async function syncOfficialLayout(guild) {
     template: { panels: [{ type: 'link', channelName: 'link-account' }, { type: 'wars', channelName: 'wars' }] },
   });
   result.errors.push(...panels.errors);
-  if (result.moved || result.removed || panels.posted) log.info(`Official layout: moved ${result.moved}, removed ${result.removed}, panels posted ${panels.posted}.`);
+  // Every other posted panel is brought up to date (clean footer, current buttons). Missing ones stay missing.
+  const refreshed = await deployTemplatePanels({ guild, template: { panels: OFFICIAL_PANELS }, refreshOnly: true });
+  result.refreshed = refreshed.repaired;
+  await removeFeaturesPanel(guild, result);
+  if (result.moved || result.removed || panels.posted || result.refreshed || result.featuresRemoved) log.info(`Official layout: moved ${result.moved}, removed ${result.removed}, panels posted ${panels.posted}, refreshed ${result.refreshed ?? 0}, features panel removed ${result.featuresRemoved ?? 0}.`);
   if (result.errors.length) log.warn(`Official layout issues: ${result.errors.slice(0, 5).join('; ')}`);
   return result;
 }

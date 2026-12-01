@@ -3,7 +3,7 @@ import Svg, { Circle, ClipPath, Defs, LinearGradient, Path, Rect, Stop } from "r
 
 export type NavIconName = "friends" | "match" | "clans" | "chats" | "profile";
 
-const ICONS: Record<NavIconName, { body: string; lines?: string; dots?: [number, number, number][] }> = {
+const ICONS: Record<NavIconName, { body: string; lines?: string; dots?: [number, number, number][]; soft?: boolean }> = {
   friends: {
     body: "M9 4a3.6 3.6 0 1 1 0 7.2A3.6 3.6 0 0 1 9 4Zm0 9c3.9 0 6.8 2.3 6.8 5.6v1.4H2.2v-1.4C2.2 15.3 5.1 13 9 13Zm7.6-8.3a3 3 0 1 1 0 6 3 3 0 0 1 0-6Zm.6 8.4c2.8.3 4.6 2.2 4.6 5v1.4h-4.2v-1.4c0-1.9-.6-3.6-1.7-4.9.4 0 .9-.1 1.3-.1Z",
   },
@@ -22,6 +22,9 @@ const ICONS: Record<NavIconName, { body: string; lines?: string; dots?: [number,
   chats: {
     body: "M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.02.94l7.93 3.18a2 2 0 0 1 1.11 1.11Z",
     lines: "m21.85 2.15-10.94 10.94",
+    // The fold runs across the whole plane, so it's drawn in the icon's own deep shade, not the dark cut colour
+    // (a long dark line made this one icon look brown next to the others).
+    soft: true,
   },
   profile: {
     body: "M12 3.5a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4Zm0 10.2c4.6 0 8 2.6 8 6v.8H4v-.8c0-3.4 3.4-6 8-6Z",
@@ -82,7 +85,7 @@ export function NavIcon({ name, active, size = 52, edge }: { name: NavIconName; 
       ) : null}
       <Path d={icon.body} fill={`url(#fill-${id})`} stroke="#160a24" strokeWidth={1.6} strokeLinejoin="round" />
       <Rect x="-1" y="-1" width="26" height="10" fill="rgba(255,255,255,0.28)" clipPath={`url(#clip-${id})`} />
-      {icon.lines ? <Path d={icon.lines} fill="none" stroke={look.cut} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {icon.lines ? <Path d={icon.lines} fill="none" stroke={icon.soft ? look.stops[2] : look.cut} strokeWidth={icon.soft ? 1.3 : 2} strokeLinecap="round" strokeLinejoin="round" /> : null}
       {icon.dots?.map(([cx, cy, r]) => <Circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={look.cut} />)}
     </Svg>
   );

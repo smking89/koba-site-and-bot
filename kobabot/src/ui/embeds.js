@@ -1,6 +1,6 @@
 import { EmbedBuilder } from 'discord.js';
 import { COLORS } from '../config/constants.js';
-import { brandFooter, getBrandColor, getBrandLogoUrl } from '../config/branding.js';
+import { brandFooter, footerNote, getBrandColor, getBrandLogoUrl } from '../config/branding.js';
 import { truncate } from '../utils/format.js';
 
 /** Single source of truth for embed styling across panes, feeds and alerts. */
@@ -71,12 +71,14 @@ export function buildEmbed({ title = null, description = null, color = COLORS.br
     );
   }
 
-  // Every footer carries the copyright, and the icon is the configured logo
-  // (or the bot avatar, which is set once the client is ready).
+  // Every footer shows only the copyright line next to the logo. A note (a panel marker, poll id...) rides along
+  // out of sight in the logo link, so the bot can still recognise its own messages (footerKey below).
   const footerText = footer === false ? null : brandFooter(footer);
   const iconURL = getBrandLogoUrl();
   if (footerText) {
-    embed.setFooter(iconURL ? { text: truncate(footerText, 2048), iconURL } : { text: truncate(footerText, 2048) });
+    const note = footer && footer !== false ? footerNote(footer) : '';
+    const markedIcon = iconURL && note && footerText !== note ? withFooterNote(iconURL, note) : iconURL;
+    embed.setFooter(markedIcon ? { text: truncate(footerText, 2048), iconURL: markedIcon } : { text: truncate(footerText, 2048) });
   }
 
   // The footer is the one place the brand logo belongs. Some older panels pass
@@ -92,6 +94,45 @@ export function buildEmbed({ title = null, description = null, color = COLORS.br
   }
   if (timestamp) embed.setTimestamp(new Date());
   return embed;
+}
+
+const NOTE_PARAM = 'koba';
+
+/** The logo link with the footer note added as a query value. Discord shows the same logo; the note is never seen. */
+export function withFooterNote(iconURL, note) {
+  try {
+    const url = new URL(iconURL);
+    url.searchParams.set(NOTE_PARAM, String(note).slice(0, 600));
+    return url.toString();
+  } catch {
+    return iconURL;
+  }
+}
+
+/** The note kept in a footer's logo link, or '' (older messages had none). */
+export function hiddenFooterNote(embed) {
+  const footer = embed?.footer ?? embed?.data?.footer ?? null;
+  const icon = footer?.iconURL ?? footer?.icon_url ?? '';
+  if (!icon) return '';
+  try {
+    return new URL(icon).searchParams.get(NOTE_PARAM) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What the bot matches its own messages by: the visible footer text plus the hidden note. Older messages kept the
+ * marker in the visible text, so both still match.
+ */
+export function footerKey(embed) {
+  const footer = embed?.footer ?? embed?.data?.footer ?? null;
+  return `${String(footer?.text ?? '')} ${hiddenFooterNote(embed)}`.trim();
+}
+
+/** footerKey for every embed on a message. */
+export function messageFooterKey(message) {
+  return (message?.embeds ?? []).map(footerKey).join(' ');
 }
 
 export function successEmbed(description, options = {}) {

@@ -6,7 +6,7 @@ import { OFFICIAL_UPDATES } from '../config/updates.js';
 import { createLogger } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
 import { getDb } from '../db/index.js';
-import { buildEmbed } from '../ui/embeds.js';
+import { buildEmbed, messageFooterKey } from '../ui/embeds.js';
 import { normalizeStructureName } from './template-builder.js';
 
 const log = createLogger('official-updates');
@@ -20,7 +20,7 @@ export const APP_PREVIEWS_CHANNEL = 'app-previews';
  * The KOBA Rivals app store pictures, posted once in #app-previews. Change APP_PREVIEWS_VERSION when the pictures change: the
  * bot posts the new set and removes its older previews post.
  */
-export const APP_PREVIEWS_VERSION = '2026-12-01d';
+export const APP_PREVIEWS_VERSION = '2026-12-01e';
 const APP_PREVIEWS_PREFIX = 'KOBA Rivals app previews · ';
 const APP_PREVIEWS_MARKER = `${APP_PREVIEWS_PREFIX}${APP_PREVIEWS_VERSION}`;
 const APP_PREVIEW_FILES = ['1-deck.png', '2-match.png', '3-squads.png', '4-reward.png', '5-profile.png'];
@@ -156,7 +156,7 @@ export async function syncAppPreviews(client, guild) {
   const recent = await channel.messages?.fetch?.({ limit: 50 }).catch(() => null);
   if (!recent) return { posted: false };
   const botId = client.user?.id;
-  const footerOf = (message) => (message.embeds ?? []).map((embed) => String(embed.footer?.text ?? embed.data?.footer?.text ?? '')).join(' ');
+  const footerOf = (message) => messageFooterKey(message);
   const ours = [...recent.values()].filter((message) => message.author?.id === botId && footerOf(message).includes(APP_PREVIEWS_PREFIX));
   if (ours.some((message) => footerOf(message).includes(APP_PREVIEWS_MARKER))) return { posted: false };
   await channel.send(appPreviewsPayload());

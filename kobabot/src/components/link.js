@@ -39,7 +39,7 @@ export function openLinkPanel(notice = null, profile = null) {
                 '',
                 '**Or verify in game:**',
                 '**1.** Copy your **KOBAid** from **Profile → Settings** on the KOBA site.',
-                '**2.** Choose your console below, join the server and send the quick chat the bot gives you.',
+                '**2.** Press **Xbox** below, join the server and send the quick chat the bot gives you.',
                 '**3.** KOBAbot DMs you. Reply with your KOBAid to finish.',
               ].join('\n'),
         ]
@@ -49,7 +49,6 @@ export function openLinkPanel(notice = null, profile = null) {
           ? []
           : [
               { name: 'Xbox', value: 'Enter your gamertag and server, then send the quick chat in game (10 minutes).', inline: true },
-              { name: 'PlayStation', value: 'Enter your PSN, region, console and server, then send the quick chat in game (10 minutes).', inline: true },
             ],
       }),
     ],
@@ -59,7 +58,6 @@ export function openLinkPanel(notice = null, profile = null) {
         : []),
       row(
         button({ id: customId('link', 'xbox'), label: quick ? 'Other Xbox account' : 'Xbox', style: quick ? ButtonStyle.Secondary : ButtonStyle.Success }),
-        button({ id: customId('link', 'psn'), label: 'PlayStation', style: quick ? ButtonStyle.Secondary : ButtonStyle.Primary }),
         linkButton({ label: quick ? 'My KOBA profile' : 'Sign in on KOBA', url: `${env.site.url.replace(/\/+$/, '')}/#settings` }),
       ),
     ],

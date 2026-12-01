@@ -13,7 +13,7 @@ export function Previews({ id = "previews" }: { id?: string }) {
   return (
     <section id={id} className="rv-prev" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="rv-prev__title"><Big tone="white">SEE THE</Big>{" "}<Big>APP</Big></h2>
-      <div className="rv-prev__strip" tabIndex={0} aria-label="KOBA Rivals app pictures, scroll sideways for more">
+      <div className="rv-prev__strip" tabIndex={0} aria-label="KOBA Rivals app pictures">
         {SHOTS.map((shot) => (
           <img key={shot.file} src={`/assets/app/previews/${shot.file}.webp`} alt={shot.alt} width={645} height={1398} loading="lazy" decoding="async" />
         ))}

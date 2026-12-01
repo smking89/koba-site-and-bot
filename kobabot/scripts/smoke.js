@@ -2768,8 +2768,11 @@ async function main() {
     await okAsync(`deployed panel ${type} is valid and its buttons work`, async () => {
       const payload = definition.payload();
       assertDiscordPayload(payload);
-      const footer = (payload.embeds[0].toJSON?.() ?? payload.embeds[0]).footer?.text ?? '';
-      if (!footer.includes(definition.marker)) throw new Error(`footer does not carry the marker "${definition.marker}", so a re-deploy would duplicate it`);
+      // Footers show only the KOBA line; the marker rides hidden in the logo link (footerKey).
+      const { footerKey } = await import('../src/ui/embeds.js');
+      const { panelMarkerMatches } = await import('../src/services/panel-deploy.js');
+      const footer = footerKey(payload.embeds[0].toJSON?.() ?? payload.embeds[0]);
+      if (!panelMarkerMatches(footer, definition.marker)) throw new Error(`footer does not carry the marker "${definition.marker}", so a re-deploy would duplicate it`);
       for (const r of payload.components ?? []) {
         for (const c of (r.toJSON?.() ?? r).components ?? []) {
           if (!c.custom_id) continue;

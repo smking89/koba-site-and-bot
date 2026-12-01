@@ -33,7 +33,7 @@ body {
   /* The app's background: deep navy with a soft blue glow in the middle and a fine woven grain. The glow is a
      gradient and the grain a small tile shown at its real size, so both stay sharp on any screen. */
   background:
-    url("/assets/app/grain.png") repeat,
+    url("/assets/app/grain.png") 0 0 / 128px 128px repeat,
     radial-gradient(ellipse 80% 62% at 50% 45%, #22407c 0%, #183670 18%, #102552 42%, #0a1a3e 64%, #050d22 92%) fixed,
     #050d22;
   color: #f4f4f5;
@@ -473,12 +473,11 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-prev__strip { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 28px; border-radius: 22px; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); outline-offset: 4px; }
 .rv-prev__strip img { display: block; width: 100%; height: auto; }
 @media (max-width: 1023px) {
-  .rv-prev { width: 100%; margin: 8px 0 28px; }
+  /* Phones: all five pictures at once, two to a row, the fifth centred under them. */
+  .rv-prev { width: min(100% - 32px, 560px); margin: 8px auto 28px; }
   .rv-prev__title { font-size: clamp(34px, 10vw, 48px); }
-  .rv-prev__strip { display: flex; margin-top: 18px; padding: 0 22px; border-radius: 0; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 22px; box-shadow: none; scrollbar-width: none; }
-  .rv-prev__strip::-webkit-scrollbar { display: none; }
-  .rv-prev__strip img { flex: none; width: min(72vw, 320px); scroll-snap-align: start; }
-  .rv-prev__strip img:first-child { border-radius: 18px 0 0 18px; }
-  .rv-prev__strip img:last-child { border-radius: 0 18px 18px 0; }
+  .rv-prev__strip { grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 18px; border-radius: 0; overflow: visible; box-shadow: none; }
+  .rv-prev__strip img { border-radius: 16px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5); }
+  .rv-prev__strip img:last-child { grid-column: 1 / -1; justify-self: center; width: calc(50% - 5px); }
 }
 .rv-welcome__tour--center { justify-self: center; }

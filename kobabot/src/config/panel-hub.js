@@ -22,7 +22,6 @@ export const HUB_PLAYER_DESTINATIONS = Object.freeze([
   { id: 'lfg', label: 'Looking for group', description: 'Find teammates for the next wipe.' },
   { id: 'referral', label: 'Referrals', description: 'Invite codes and rewards.' },
   { id: 'support', label: 'Support', description: 'Open a private ticket.' },
-  { id: 'checkout', label: 'KOBA Pro checkout', description: 'Plans, membership status and store links.' },
 ]);
 
 export const HUB_MOD_DESTINATIONS = Object.freeze([
@@ -47,13 +46,11 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
   { id: 'game-setup', label: 'Game setup', description: 'Casino limits and toggles.' },
   { id: 'streak-admin', label: 'Daily rewards setup', description: 'Build your own login streak, rewards and badge.' },
   { id: 'leaderboard-prizes', label: 'Leaderboard prizes', description: 'Set 1st, 2nd and 3rd prizes for each board.' },
-  { id: 'license', label: 'Licenses', description: 'Server licenses and plans.' },
   { id: 'analytics', label: 'Analytics', description: 'Activity and economy metrics.' },
   { id: 'market-admin', label: 'Marketplace admin', description: 'Fees, treasury and seller analytics.' },
   { id: 'onboarding', label: 'Onboarding', description: 'Welcome, verification, roles and giveaways.' },
   { id: 'giveaways', label: 'Giveaways', description: 'Create giveaways and draw winners.' },
   { id: 'polls', label: 'Polls', description: 'Create polls and view voter analytics.' },
-  { id: 'giveaway-portal', label: 'Giveaway portal', description: 'Customize the KOBA Pro giveaway page.' },
   { id: 'wipe', label: 'Wipes', description: 'Wipe schedules and countdowns.' },
   { id: 'status', label: 'Server status', description: 'Live WebRCON fleet state and uptime.' },
 ]);
@@ -66,13 +63,10 @@ export const HUB_OWNER_DESTINATIONS = Object.freeze([
   { id: 'config', label: 'Configuration', description: 'Every guild setting.' },
   { id: 'onboarding', label: 'Onboarding', description: 'Welcome, verification, roles and giveaways.' },
   { id: 'giveaways', label: 'Giveaways', description: 'Create giveaways and draw winners.' },
-  { id: 'giveaway-portal', label: 'Giveaway portal', description: 'Subscriber giveaway page and winner setup.' },
   { id: 'polls', label: 'Polls', description: 'Polls, automation and voter analytics.' },
-  { id: 'checkout', label: 'Checkout', description: 'KOBA Pro plans and store links.' },
   { id: 'staff', label: 'Staff panel', description: 'Applications, reports and staff tools.' },
   { id: 'mod', label: 'Moderation', description: 'Cases, warnings and bans.' },
   { id: 'templates', label: 'Templates', description: 'Apply layouts and repair the server.' },
-  { id: 'license', label: 'Licenses', description: 'Server licenses and plans.' },
   { id: 'analytics', label: 'Analytics', description: 'Activity and economy metrics.' },
   { id: 'market-admin', label: 'Marketplace admin', description: 'Fees, treasury and seller analytics.' },
   { id: 'shop-admin', label: 'Shop admin', description: 'Currencies, categories and products.' },
@@ -85,20 +79,16 @@ export const HUB_OWNER_DESTINATIONS = Object.freeze([
 ]);
 
 export const HUB_KOBA_DESTINATIONS = Object.freeze([
-  { id: 'license', label: 'Licenses', description: 'Server licenses, plans and renewals.' },
   { id: 'analytics', label: 'Platform analytics', description: 'Activity and economy metrics.' },
   { id: 'status', label: 'Fleet status', description: 'Every connected WebRCON server.' },
   { id: 'market-admin', label: 'Marketplace admin', description: 'Fees, treasury and seller analytics.' },
   { id: 'giveaways', label: 'Giveaways', description: 'Campaign giveaways and draws.' },
-  { id: 'giveaway-portal', label: 'Giveaway portal', description: 'Subscriber portal configuration.' },
   { id: 'polls', label: 'Polls', description: 'Community polls and analytics.' },
   { id: 'announcements', label: 'Announcements', description: 'Platform-wide scheduled messages.' },
   { id: 'templates', label: 'Templates', description: 'Official layout templates.' },
 ]);
 
 export const HUB_SUPERADMIN_DESTINATIONS = Object.freeze([
-  { id: 'dev', label: 'Developer tools', description: 'Guild approval, licenses and memberships.' },
-  { id: 'license', label: 'Licenses', description: 'Every server license and plan.' },
   { id: 'server', label: 'Server management', description: 'WebRCON fleet and global servers.' },
   { id: 'config', label: 'Configuration', description: 'Every guild setting.' },
   { id: 'templates', label: 'Templates', description: 'Layouts and repair tools.' },

@@ -72,10 +72,20 @@ export function getCopyright() {
   return base.replaceAll('KOBAbot', 'KOBA');
 }
 
-/** Footer text: an optional note followed by the copyright line. */
+/**
+ * Footer text. Footers read only the copyright line ("© 2026 KOBA. All rights reserved."): no panel names, poll
+ * ids or other notes. Notes are still kept, out of sight, by buildEmbed (see footerKey in ui/embeds.js), so the
+ * bot can find its own panels and posts. An owner's own footer line with a © in it (rules, welcome) shows as written.
+ */
 export function brandFooter(note = null) {
   const copyright = getCopyright();
-  if (!note) return copyright;
+  if (!note || !String(note).includes('©')) return copyright;
+  return footerNote(note) || copyright;
+}
+
+/** A note as plain text, the way it is kept out of sight in the footer. */
+export function footerNote(note = null) {
+  if (!note) return '';
 
   const brandName = getBrandName();
   // Footers are plain text: Discord shows markdown stars and custom emoji codes as they are.
@@ -86,7 +96,5 @@ export function brandFooter(note = null) {
     .replaceAll(/([–-])\s+(?=\d)/g, '$1')
     .trim()
     .replaceAll('KOBAbot', brandName);
-  if (!text) return copyright;
-  if (text.includes('©')) return text;
-  return `${text} · ${copyright}`;
+  return text;
 }
