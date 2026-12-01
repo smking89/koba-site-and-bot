@@ -17,6 +17,11 @@ export function Root() {
     if (new URLSearchParams(window.location.search).get("preview") === "1") setView("preview");
   }, []);
 
+  // Tell the desktop landing page the preview is ready, so it can swap its placeholder for the app.
+  useEffect(() => {
+    if (view === "preview" && window.parent !== window) window.parent.postMessage("koba-preview-ready", window.location.origin);
+  }, [view]);
+
   if (view === "preview") return <RivalsApp me={null} />;
   if (view === "tour") return <RivalsApp me={null} previewBanner={{ onCreate: () => setView("landing"), onExit: () => setView("landing") }} />;
   return <MobileLanding onTour={() => setView("tour")} />;

@@ -1,5 +1,6 @@
 "use client";
 
+import { Big } from "./Big";
 import { useEffect, useRef } from "react";
 import type { Player } from "@/lib/types";
 import { Hud, StatTile } from "./card/Card";
@@ -18,7 +19,7 @@ export function MatchOverlay({ rival, onChat, onProfile, onClose }: { rival: Pla
     <div className="rv-match" role="dialog" aria-modal="true" aria-labelledby="match-title">
       <div className="rv-match__inner">
         <p className="rv-match__its">IT&apos;S A</p>
-        <h2 id="match-title" className="rv-match__title">MATCH</h2>
+        <h2 id="match-title" className="rv-match__title" aria-label="Match"><Big>MATCH!</Big></h2>
         <div className="rv-match__card">
           <Hud className="rv-card">
             <RivalHead player={rival} onProfile={onProfile} />

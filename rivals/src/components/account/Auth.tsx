@@ -15,7 +15,7 @@ export function Welcome({ onLogIn, onRegister, onTour }: { onLogIn: () => void; 
     <section className="rv-welcome">
       <header className="rv-welcome__top">
         <Link href="/" aria-label="KOBA Rivals home">
-          <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
+          <img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA" width={34} height={34} />
         </Link>
         <button type="button" className="rv-welcome__login" onClick={onLogIn}>
           Log in
@@ -46,9 +46,6 @@ export function Welcome({ onLogIn, onRegister, onTour }: { onLogIn: () => void; 
         <button type="button" className="rv-welcome__tour" onClick={onTour}>
           See how it works
         </button>
-        <p className="rv-welcome__fine">
-          Own a server? <a href="/business">List it on KOBA Rivals</a>
-        </p>
       </div>
     </section>
   );

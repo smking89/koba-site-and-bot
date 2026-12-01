@@ -1,5 +1,4 @@
-// Tab bar icons: a 2px grey outline (round caps and joins) when inactive, a solid glyph when active.
-// Each icon is a body (outlined or filled) plus details (drawn in the background colour when solid).
+// Tab bar icons, the same as the KOBA Rivals app: shiny gold shapes, red for the open tab.
 
 export type NavIconName = "friends" | "match" | "chats" | "profile";
 
@@ -22,14 +21,55 @@ const ICONS: Record<NavIconName, { body: string; lines?: string; dots?: [number,
   },
 };
 
-export function NavIcon({ name, active, className = "" }: { name: NavIconName; active: boolean; className?: string }) {
+const FILL = {
+  idle: { stops: ["#ffe68f", "#ffc531", "#e98b00"], cut: "#5a2a00" },
+  active: { stops: ["#ff8a7e", "#f80801", "#a30400"], cut: "#4a0000" },
+};
+/** The tab bar's colours, so the band around each icon looks like part of the bar. */
+const BAR = { fill: "#0a0f26", line: "#25336b" };
+const PAD = 4.5;
+const VIEW = 24 + PAD * 2;
+const GAP = 2.8;
+
+/**
+ * A tab icon as a shiny solid shape: gradient fill (gold, or red for the open tab), dark edge, a shine across the
+ * top and its details cut in. Above `edge` (pixels from the icon's top, where the bar starts) a band in the bar's
+ * colour with the bar's line around it makes the bar's top line rise up and trace the icon.
+ */
+export function NavIcon({ name, active, size = 56, edge }: { name: NavIconName; active: boolean; size?: number; edge?: number; className?: string }) {
   const icon = ICONS[name];
-  const cut = "var(--rv-tabbar-bg)";
+  const look = active ? FILL.active : FILL.idle;
+  const id = `${name}-${active ? "on" : "off"}`;
+  const unit = VIEW / size;
+  const cut = edge === undefined ? 0 : Math.min(1, Math.max(0, (edge * unit) / VIEW));
   return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden>
-      <path d={icon.body} fill={active ? "currentColor" : "none"} stroke="currentColor" strokeWidth={active ? 0 : 2} strokeLinecap="round" strokeLinejoin="round" />
-      {icon.lines ? <path d={icon.lines} fill="none" stroke={active ? cut : "currentColor"} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> : null}
-      {icon.dots?.map(([cx, cy, r]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={active ? cut : "currentColor"} />)}
+    <svg viewBox={`${-PAD} ${-PAD} ${VIEW} ${VIEW}`} width={size} height={size} aria-hidden>
+      <defs>
+        <linearGradient id={`fill-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={look.stops[0]} />
+          <stop offset="0.5" stopColor={look.stops[1]} />
+          <stop offset="1" stopColor={look.stops[2]} />
+        </linearGradient>
+        <linearGradient id={`ring-${id}`} gradientUnits="userSpaceOnUse" x1="0" y1={-PAD} x2="0" y2={24 + PAD}>
+          <stop offset="0" stopColor={BAR.line} stopOpacity={1} />
+          <stop offset={cut} stopColor={BAR.line} stopOpacity={1} />
+          <stop offset={cut} stopColor={BAR.line} stopOpacity={0} />
+          <stop offset="1" stopColor={BAR.line} stopOpacity={0} />
+        </linearGradient>
+        <clipPath id={`clip-${id}`}>
+          <path d={icon.body} />
+        </clipPath>
+      </defs>
+      {edge !== undefined ? (
+        <>
+          <path d={icon.body} fill={`url(#ring-${id})`} stroke={`url(#ring-${id})`} strokeWidth={GAP * 2 + 2.2 * unit} strokeLinejoin="round" />
+          <path d={icon.body} fill={BAR.fill} stroke={BAR.fill} strokeWidth={GAP * 2} strokeLinejoin="round" />
+        </>
+      ) : null}
+      <path d={icon.body} fill={`url(#fill-${id})`} stroke="#160a24" strokeWidth={1.6} strokeLinejoin="round" />
+      <rect x="-1" y="-1" width="26" height="10" fill="rgba(255,255,255,0.28)" clipPath={`url(#clip-${id})`} />
+      {icon.lines ? <path d={icon.lines} fill="none" stroke={look.cut} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {icon.dots?.map(([cx, cy, r]) => <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={look.cut} />)}
     </svg>
   );
 }

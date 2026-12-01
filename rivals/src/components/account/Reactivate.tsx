@@ -29,7 +29,7 @@ export function Reactivate({ lifecycle, onDone, onSignedOut }: { lifecycle: Excl
     <section className="rv-welcome">
       <header className="rv-welcome__top">
         <Link href="/" aria-label="KOBA Rivals home">
-          <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
+          <img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA" width={34} height={34} />
         </Link>
       </header>
       <div className="rv-welcome__hero">

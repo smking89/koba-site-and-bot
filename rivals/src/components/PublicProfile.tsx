@@ -8,6 +8,7 @@ import type { Platform, SocialKey, Socials } from "@/lib/types";
 import { PlatformIcon, SocialIcon } from "./brand-icons";
 import { Avatar } from "./Avatar";
 import { flagOf } from "./card/Card";
+import { Big } from "./Big";
 
 type PublicPlayer = {
   username: string;
@@ -59,12 +60,12 @@ export function PublicProfile() {
     });
   }, []);
 
-  if (state.status === "loading") return <div className="rv-splash"><img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={120} height={120} /></div>;
+  if (state.status === "loading") return <div className="rv-splash"><img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA" width={120} height={120} /></div>;
 
   if (state.status === "missing") {
     return (
       <main className="rv-pub rv-pub--empty">
-        <Link href="/" aria-label="KOBA home"><img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={56} height={56} /></Link>
+        <Link href="/" aria-label="KOBA home"><img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA" width={56} height={56} /></Link>
         <h1 className="rv-pub__missing">{state.name ? `No player called @${state.name}` : "No player here"}</h1>
         <p className="text-white/60">Check the spelling, or find teammates on KOBA Rivals.</p>
         <Link className="rv-fbtn rv-fbtn--red rv-fbtn--inline mt-6" href="/"><span className="rv-fbtn__in">Open KOBA Rivals</span></Link>
@@ -78,7 +79,7 @@ export function PublicProfile() {
     <main className="rv-pub">
       {player.avatar ? <div className="rv-pub__bg" style={{ backgroundImage: `url("${player.avatar}")` }} aria-hidden /> : null}
       <header className="rv-pub__top">
-        <Link href="/" aria-label="KOBA home"><img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={40} height={40} /></Link>
+        <Link href="/" aria-label="KOBA home"><img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA" width={40} height={40} /></Link>
       </header>
 
       <div className="rv-pub__grid">
@@ -87,7 +88,7 @@ export function PublicProfile() {
             <Avatar name={player.name} src={player.avatar} size={148} />
             {player.online ? <span className="rv-pub__online" title="Online" /> : null}
           </div>
-          <h1 className="rv-pub__name">{player.name}</h1>
+          <h1 className="rv-pub__name" aria-label={player.name}><Big tone="white">{player.name}</Big></h1>
           <p className="rv-pub__handle">@{player.username}</p>
           <p className="rv-pub__line">
             <PlatformIcon platform={player.platform} className="size-4 text-white" />
@@ -140,7 +141,7 @@ function KobaScore({ stats }: { stats: Record<string, number> }) {
     <div className="rv-pub__score" aria-label="KOBA Score">
       <div>
         <span className="rv-pub__label">KOBA Score</span>
-        <span className="rv-pub__big">{n(stats.score ?? 0)}</span>
+        <span className="rv-pub__big"><Big>{n(stats.score ?? 0)}</Big></span>
       </div>
       <dl className="rv-pub__stats">
         {extra.map(([k, v]) => (

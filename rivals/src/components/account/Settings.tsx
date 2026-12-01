@@ -105,7 +105,7 @@ export function Settings({ me, onBack, onChanged, onSignedOut, onEdit, notice = 
           <Row label="Privacy Policy" href="/privacy" />
           <Row label="Code of Conduct" href="/coc" />
           <Row label="Contact support" href="mailto:support@koba.games" />
-          {me.account.role === "owner" ? <Row label="Business dashboard" href="/business/app/" /> : <Row label="Own a server?" href="/business" />}
+          {me.account.role === "owner" ? <Row label="Business dashboard" href="/business/app/" /> : null}
         </div>
         <div className="rv-group mt-6">
           <Row label="Log out" onClick={signOut} />

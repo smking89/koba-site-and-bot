@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Check } from "lucide-react";
+import { Big } from "./Big";
 
 const POINTS = ["Swipe through players near your skill", "Match, then chat and run it together", "Servers with live players, queue and wipe timers"];
 
@@ -14,16 +15,14 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
     <section className="rv-welcome">
       <header className="rv-welcome__top">
         <Link href="/" aria-label="KOBA Rivals home">
-          <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="KOBA" width={34} height={34} />
+          <img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA Rivals" width={40} height={40} />
         </Link>
       </header>
       <div className="rv-welcome__hero">
-        <h1 className="rv-welcome__big">
-          MATCH.
-          <br />
-          CHAT.
-          <br />
-          <span className="text-rv-red">PLAY.</span>
+        <h1 className="rv-welcome__big rv-tilt" aria-label="Match. Chat. Play.">
+          <Big tone="white">MATCH.</Big>
+          <Big tone="white">CHAT.</Big>
+          <Big>PLAY.</Big>
         </h1>
         <p className="rv-welcome__lead">Find teammates and servers for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
         <ul className="rv-land__list">
@@ -45,12 +44,9 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
             <span><small>Coming soon on</small>Google Play</span>
           </span>
         </div>
-        <button type="button" className="rv-fbtn rv-fbtn--white" onClick={onTour}>
+        <button type="button" className="rv-fbtn rv-fbtn--red" onClick={onTour}>
           <span className="rv-fbtn__in">See how it works</span>
         </button>
-        <p className="rv-welcome__fine">
-          Own a server? <a href="/business">List it on KOBA Rivals</a>. Business accounts sign in on a computer.
-        </p>
       </div>
     </section>
   );

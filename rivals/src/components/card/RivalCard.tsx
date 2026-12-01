@@ -5,7 +5,7 @@ import type { Player } from "@/lib/types";
 import { PLATFORM_LABEL } from "@/lib/brackets";
 import { PlatformIcon } from "../brand-icons";
 import { Avatar } from "../Avatar";
-import { flagOf, Hud, StatGrid, StatTile } from "./Card";
+import { flagOf, Hud } from "./Card";
 
 /** 1,842 */
 export const num = (n: number) => n.toLocaleString("en-US");
@@ -45,21 +45,36 @@ export function RivalHead({ player, sponsoredBy, onProfile }: { player: Player; 
   );
 }
 
-/** The full matchmaking card: head plus eight stat tiles. */
+/**
+ * The matchmaking card, laid out like the app: KOBA Score (gold) and K/D as the two big numbers, then a small strip
+ * of kills, deaths, wipes and hours. A player with no stats yet gets a line instead of a row of zeros.
+ */
 export function RivalCard({ player, sponsoredBy, onProfile }: { player: Player; sponsoredBy?: string; onProfile?: () => void }) {
+  const empty = !player.kills && !player.deaths && !player.wipes && !player.raids && !player.hours;
   return (
     <Hud as="article" className="rv-card" aria-label={`${player.name}, ${PLATFORM_LABEL[player.platform]} player`}>
       <RivalHead player={player} sponsoredBy={sponsoredBy} onProfile={onProfile} />
-      <StatGrid>
-        <StatTile label="Kills" value={num(player.kills)} />
-        <StatTile label="Deaths" value={num(player.deaths)} />
-        <StatTile label="K/D" value={kdOf(player).toFixed(2)} highlight />
-        <StatTile label="Rivals Score" value={num(player.score)} highlight />
-        <StatTile label="Wipes Played" value={num(player.wipes)} />
-        <StatTile label="Raids" value={num(player.raids)} />
-        <StatTile label="Play Time" value={`${num(player.hours)}h`} />
-        <StatTile label="Group" value={player.groupSize} />
-      </StatGrid>
+      <div className="rv-hero">
+        <div className="rv-hero__cell">
+          <p className="rv-hero__label">KOBA Score</p>
+          <p className="rv-hero__value rv-hero__value--gold">{num(player.score)}</p>
+        </div>
+        <span className="rv-hero__rule" aria-hidden />
+        <div className="rv-hero__cell">
+          <p className="rv-hero__label">K/D</p>
+          <p className="rv-hero__value">{kdOf(player).toFixed(2)}</p>
+        </div>
+      </div>
+      {empty ? (
+        <p className="rv-nostats">Stats show up as they play.</p>
+      ) : (
+        <dl className="rv-strip">
+          <div><dt>Kills</dt><dd>{num(player.kills)}</dd></div>
+          <div><dt>Deaths</dt><dd>{num(player.deaths)}</dd></div>
+          <div><dt>Wipes</dt><dd>{num(player.wipes)}</dd></div>
+          <div><dt>Hours</dt><dd>{num(player.hours)}</dd></div>
+        </dl>
+      )}
     </Hud>
   );
 }

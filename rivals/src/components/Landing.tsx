@@ -3,10 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
+import { Big } from "./Big";
 
 /** What big screens see: the pitch, with the live app running inside a phone. */
 export function Landing() {
   const [showPhone, setShowPhone] = useState(false);
+  // The app inside takes a few seconds to start; until it says it's ready the phone shows the logo, not a blank or
+  // half-loaded screen.
+  const [phoneReady, setPhoneReady] = useState(false);
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin === window.location.origin && event.data === "koba-preview-ready") setPhoneReady(true);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
   const screen = useRef<HTMLDivElement>(null);
   // The app inside is a 390 × 844 phone screen, scaled to whatever height the frame has.
   useEffect(() => {
@@ -42,25 +53,25 @@ export function Landing() {
 
       <main className="rv-land__grid">
         <section>
-          <h1 className="rv-land__big">
-            <span>MATCH.</span>
-            <span>CHAT.</span>
-            <span className="text-rv-red">PLAY.</span>
+          <h1 className="rv-land__big rv-tilt" aria-label="Match. Chat. Play.">
+            <Big tone="white">MATCH.</Big>
+            <Big tone="white">CHAT.</Big>
+            <Big>PLAY.</Big>
           </h1>
           <p className="rv-land__lead">KOBA Rivals finds you teammates and servers for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
         </section>
 
         <div className="rv-phone" aria-label="KOBA Rivals running on a phone">
           <div className="rv-phone__screen" ref={screen}>
-            {showPhone ? <iframe src="/?preview=1" title="KOBA Rivals app preview" /> : <div className="rv-phone__fallback">KOBA RIVALS</div>}
+            {showPhone ? <iframe src="/?preview=1" title="KOBA Rivals app preview" style={{ opacity: phoneReady ? 1 : 0, transition: "opacity 0.4s ease" }} /> : null}
+            {!phoneReady ? <div className="rv-phone__fallback"><img src="/assets/app/rivals-r.png" alt="KOBA Rivals" width={180} height={180} /></div> : null}
           </div>
         </div>
 
         <section>
-          <h2 className="rv-land__side">
-            FIND TEAMMATES
-            <br />
-            <span className="text-rv-red">TO PLAY WITH</span>
+          <h2 className="rv-land__side" aria-label="Find teammates to play with">
+            <Big tone="white">FIND TEAMMATES</Big>
+            <Big>TO PLAY WITH</Big>
           </h2>
           <ul className="rv-land__list">
             {[
@@ -75,14 +86,6 @@ export function Landing() {
               </li>
             ))}
           </ul>
-          <div className="hud rv-news mt-8" style={{ maxWidth: 340 }}>
-            <div className="hud__in p-4">
-              <p className="rv-kicker">ON YOUR PHONE</p>
-              <p className="mt-2 text-[14px] leading-relaxed text-white/75">
-                KOBA Rivals is made for phones. Open <span className="font-mono text-white">koba.games</span> on your phone to start matching, or try it right here.
-              </p>
-            </div>
-          </div>
         </section>
       </main>
 

@@ -25,9 +25,12 @@ type MatchItem = { id: string; at: number; player: Player; last: { text: string;
 type Matches = { matches: MatchItem[]; sent: Player[]; unread: number };
 
 const SPONSOR_AT = 3;
+/** Where the tab bar's top line crosses each 56px icon (pixels from the icon's top), measured in the browser. */
+const TAB_EDGE = 19;
+
 const TABS: { id: Tab; label: string; title: string; icon: NavIconName }[] = [
   { id: "friends", label: "Friends", title: "Friends", icon: "friends" },
-  { id: "match", label: "Matchmaking", title: "Matchmaking", icon: "match" },
+  { id: "match", label: "Match", title: "Matchmaking", icon: "match" },
   { id: "chats", label: "Chats", title: "Chats", icon: "chats" },
   { id: "profile", label: "Profile", title: "Profile", icon: "profile" },
 ];
@@ -346,7 +349,7 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
       ) : null}
       <header className="rv-top">
         <button type="button" className="flex items-center gap-2" onClick={goHome} aria-label="KOBA Rivals home">
-          <img className="rv-logo-mark" src="/assets/koba-mark.png" alt="" width={34} height={34} />
+          <img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="" width={34} height={34} />
         </button>
         <h1 className="rv-top__title">{current.title}</h1>
         <div className="rv-top__icons">
@@ -503,7 +506,7 @@ export function RivalsApp({ me, onMe, onSignedOut, previewBanner }: { me: Me | n
         {TABS.map(({ id, label, icon }) => (
           <button key={id} type="button" className={tab === id ? "is-active" : ""} onClick={() => setTab(id)} aria-current={tab === id ? "page" : undefined}>
             <span className="rv-tabbar__icon">
-              <NavIcon name={icon} active={tab === id} className="size-6" />
+              <NavIcon name={icon} active={tab === id} edge={TAB_EDGE + (tab === id ? 3 : 0)} />
               {id === "chats" && unread ? <span className="rv-tabbar__count">{unread}</span> : null}
               {id === "friends" && !live && previewMatches.length ? <span className="rv-tabbar__count">{previewMatches.length}</span> : null}
             </span>

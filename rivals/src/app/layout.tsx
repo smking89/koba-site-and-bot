@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Chakra_Petch, Roboto, Roboto_Mono } from "next/font/google";
+import { Chakra_Petch, Lilita_One, Roboto, Roboto_Mono } from "next/font/google";
 import "./globals.css";
 
 // Headings: Chakra Petch (squared, easy to read). Everything else: Roboto.
 const display = Chakra_Petch({ variable: "--font-pixel", subsets: ["latin"], weight: ["600", "700"] });
 const body = Roboto({ variable: "--font-body", subsets: ["latin"], weight: ["400", "500", "700"] });
+// Big moments only (MATCH. CHAT. PLAY., names, scores): the same chunky lettering as the KOBA Rivals app.
+const big = Lilita_One({ variable: "--font-big", subsets: ["latin"], weight: ["400"] });
 const mono = Roboto_Mono({ variable: "--font-mono", subsets: ["latin"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
@@ -29,7 +31,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#08080a",
+  themeColor: "#070a18",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -37,7 +39,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable} antialiased`}>
+    <html lang="en" className={`${display.variable} ${body.variable} ${big.variable} ${mono.variable} antialiased`}>
       <body>{children}</body>
     </html>
   );
