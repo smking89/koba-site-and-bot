@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Big } from "./Big";
 import { Waitlist } from "./Waitlist";
+import { Previews } from "./Previews";
 
 /** What big screens see: the pitch, with the live app running inside a phone. */
 export function Landing() {
@@ -88,6 +89,8 @@ export function Landing() {
           </ul>
         </section>
       </main>
+
+      <Previews />
 
       <section id="how-it-works" className="rv-how" aria-labelledby="how-title">
         <h2 id="how-title" className="rv-how__title"><Big tone="white">HOW IT WORKS</Big></h2>

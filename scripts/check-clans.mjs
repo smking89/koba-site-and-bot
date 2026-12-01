@@ -24,6 +24,9 @@ no(C.createGroup(store, me("off"), { kind: "clan", name: "raid bosses", tag: "XX
 const team = ok(C.createGroup(store, me("lead"), { kind: "team", name: "Duo Kings", tag: "DK" }, now, newId), "a clan member can also have a team").group;
 assert.equal(team.ranks.length, 2);
 assert.equal(C.createGroup(store, me("lead"), { kind: "team", name: "x", tag: "DK", cap: 999 }, now, newId).ok, false);
+assert.equal(team.cap, 6, "teams hold 6 at most");
+C.updateGroup(store, me("lead"), team, { cap: 40 });
+assert.equal(team.cap, 6, "a team's cap can't go over 6");
 
 // Join with the code; full groups refuse.
 no(C.joinWithCode(store, me("off"), "clan", "12a4", now), /4 digits/, "codes are 4 digits");
@@ -32,7 +35,7 @@ no(C.joinWithCode(store, me("off"), "clan", clan.code, now), /already in this/, 
 // Request + approve.
 ok(C.requestToJoin(store, me("mem"), clan, now), "request");
 no(C.requestToJoin(store, me("mem"), clan, now), /already waiting/, "one request at a time");
-no(C.answerRequest(store, me("off"), clan, "mem", true, now), /leader or a manager/, "recruits can't approve");
+no(C.answerRequest(store, me("off"), clan, "mem", true, now), /can't answer join requests/, "recruits can't approve");
 ok(C.manageMember(clan, me("lead"), "off", "rank", clan.ranks.find((r) => r.name === "Officer").id), "leader makes them Officer");
 ok(C.answerRequest(store, me("off"), clan, "mem", true, now), "officer approves");
 assert.equal(clan.members.length, 3);
@@ -59,7 +62,7 @@ ok(C.manageMember(clan, me("off"), "new", "promote"), "officer promotes a recrui
 assert.equal(rankName("new"), "Member");
 no(C.manageMember(clan, me("off"), "new", "promote"), /below your own/, "officers can't make officers");
 no(C.manageMember(clan, me("off"), "lead", "demote"), /below your rank/, "nobody demotes the leader");
-no(C.manageMember(clan, me("mem"), "new", "remove"), /below your rank/, "members can't remove");
+no(C.manageMember(clan, me("mem"), "new", "remove"), /can.t remove/, "members can't remove");
 ok(C.manageMember(clan, me("lead"), "new", "demote"), "leader demotes");
 assert.equal(rankName("new"), "Recruit");
 no(C.manageMember(clan, me("lead"), "new", "demote"), /lowest/, "can't go below the lowest rank");
@@ -67,9 +70,46 @@ no(C.manageMember(clan, me("lead"), "new", "demote"), /lowest/, "can't go below 
 no(C.setRanks(clan, me("off"), [], newId), /Only the leader/);
 no(C.setRanks(clan, me("lead"), [{ name: "A", icon: 25 }, { name: "B", icon: 99 }], newId), /1 to 25/, "badges are 1-25");
 const [top, officer, member] = [...clan.ranks].sort((a, b) => b.level - a.level);
-ok(C.setRanks(clan, me("lead"), [{ id: top.id, name: "Warlord", icon: 25 }, { id: officer.id, name: "Captain", icon: 20, manage: true }, { id: member.id, name: "Raider", icon: 10 }], newId), "rename ranks, drop Recruit");
+ok(C.setRanks(clan, me("lead"), [{ id: top.id, name: "Warlord", icon: 25 }, { id: officer.id, name: "Captain", icon: 20, perms: ["invite", "requests", "promote", "remove", "teams", "bogus"] }, { id: member.id, name: "Raider", icon: 10, perms: [] }], newId), "rename ranks, drop Recruit");
+assert.deepEqual(clan.ranks[1].perms, ["invite", "requests", "remove", "promote", "teams"], "only known permissions are kept");
+assert.equal(clan.ranks[0].perms.length, C.PERMS.length, "the leader rank always has every permission");
+// Permissions are per rank: a Raider can't invite; give Raiders invite and they can.
+no(C.invitePlayer(store, me("new"), clan, me("rude"), now), /can't invite/, "no invite permission");
+ok(C.setRanks(clan, me("lead"), clan.ranks.map((r, i) => ({ ...r, perms: i === 2 ? ["invite"] : r.perms })), newId), "leader turns on invite for Raiders");
+ok(C.invitePlayer(store, me("new"), clan, me("rude"), now), "raider invites now");
+no(C.manageMember(clan, me("new"), "mem", "remove"), /can't remove/, "invite doesn't mean remove");
+no(C.updateGroup(store, me("off"), clan, { about: "hi" }), /can't edit/, "editing needs the edit permission");
+no(C.newCode(store, me("off"), clan), /can't make a new code/, "new code needs the code permission");
+const view = C.groupView(store, clan, me("off"), () => undefined, now);
+assert.ok(view.me.perms.includes("requests") && !view.me.perms.includes("edit"), "the app sees my permissions");
+// Old data: a rank with only "manage" gets every permission.
+const legacy = { groups: [{ ...clan, id: "old", ranks: [{ id: "x", name: "Old", icon: 1, level: 10, manage: true }] }] };
+C.groupTables(legacy);
+assert.equal(legacy.groups[0].ranks[0].perms.length, C.PERMS.length, "old 'can manage' ranks become all permissions");
 assert.equal(rankName("lead"), "Warlord");
 assert.equal(rankName("new"), "Raider", "members on a removed rank move to the lowest rank");
+
+// Teams join clans: by code straight away, or by request a "teams" rank accepts.
+const squad = ok(C.createGroup(store, me("far"), { kind: "team", name: "Night Shift", tag: "NS" }, now, newId), "far makes a team").group;
+no(C.teamJoinClan(store, me("lead"), squad, { code: clan.code }, now), /captain/, "only the captain moves a team");
+no(C.teamJoinClan(store, me("far"), squad, { code: "0000" === clan.code ? "0001" : "0000" }, now), /No clan/, "wrong code");
+ok(C.teamJoinClan(store, me("far"), squad, { clanId: clan.id }, now), "team asks to join");
+no(C.teamJoinClan(store, me("far"), squad, { clanId: clan.id }, now), /already waiting/, "one request");
+assert.equal(C.groupView(store, squad, me("far"), () => undefined, now).clanRequested.id, clan.id, "the team sees its request");
+assert.equal(C.groupView(store, clan, me("off"), () => undefined, now).teamRequests.length, 1, "officers see team requests");
+assert.equal(C.groupView(store, clan, me("new"), () => undefined, now).teamRequests, undefined, "others don't");
+no(C.answerTeamRequest(store, me("new"), clan, squad.id, true), /can't manage teams/, "needs the teams permission");
+ok(C.answerTeamRequest(store, me("off"), clan, squad.id, true), "officer accepts the team");
+assert.equal(squad.clanId, clan.id);
+assert.equal(C.groupView(store, clan, me("far"), () => undefined, now).teams[0].id, squad.id, "the clan lists its teams");
+assert.equal(C.groupView(store, squad, me("far"), () => undefined, now).clan.id, clan.id, "the team shows its clan");
+ok(C.removeTeam(store, me("off"), clan, squad.id), "officer removes the team");
+assert.equal(squad.clanId, undefined);
+ok(C.teamJoinClan(store, me("far"), squad, { code: clan.code }, now), "the code joins straight away");
+ok(C.teamLeaveClan(store, me("far"), squad), "captain takes the team out");
+ok(C.teamJoinClan(store, me("far"), squad, { code: clan.code }, now), "back in");
+ok(C.closeGroup(store, me("far"), squad), "closing the team");
+assert.equal(C.groupView(store, clan, me("off"), () => undefined, now).teams.length, 0, "a closed team leaves its clan");
 
 // Leaving and leadership.
 no(C.leaveGroup(store, me("lead"), clan), /Pass leadership/, "leader can't walk out on members");

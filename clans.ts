@@ -1,12 +1,14 @@
 /**
  * Clans and teams in KOBA Rivals. Both work the same way; a player can be in one clan and one team at once.
  *
- * - The leader creates the group: name, tag (2-5 letters/numbers), region, size cap (2 to 50), picture.
+ * - The leader creates the group: name, tag (2-5 letters/numbers), region, size cap (clans up to 50, teams up to 6), picture.
  * - Joining: a 4-digit code joins straight away (if there's room); without a code a player sends a join request
- *   that the leader or anyone with a "can manage" rank approves; managers can also invite a player by username.
- * - Ranks: each group has named ranks, each with one of the 25 rank badges (style 1 of the Space Rank pack) and a
- *   level. The leader renames ranks, picks badges, says which ranks can manage, assigns ranks, promotes and demotes.
- *   Managers can only act on members below their own rank.
+ *   that the leader or a rank allowed to accept requests approves; ranks allowed to invite can invite by username.
+ * - Ranks: each group has named ranks, each with one of the 25 rank badges (style 1 of the Space Rank pack), a
+ *   level, and a set of permissions (PERMS) the leader turns on or off per rank. The leader always has all of them.
+ *   Members can only act on members below their own rank.
+ * - Teams can join a clan: the team captain uses the clan's code (joins straight away) or sends a request that a
+ *   clan rank with the "teams" permission accepts. A team is in one clan at most; a clan holds up to 10 teams.
  * - Following: players follow players, clans and teams. Blocking a player hides them both ways and stops follows.
  * - Leaderboards: players by KOBA Score; clans and teams by their members' combined KOBA Score. Global or by region.
  */
@@ -15,13 +17,18 @@ import { randomInt } from "node:crypto";
 import { kobaStats } from "./playfab.ts";
 import { publicCard, REGION_LABEL, rivalsTables } from "./rivals.ts";
 
-export const GROUP_CAP_MAX = 50;
+export const GROUP_CAP: Record<"clan" | "team", number> = { clan: 50, team: 6 };
+export const GROUP_CAP_MAX = GROUP_CAP.clan;
+export const CLAN_TEAMS_MAX = 10;
+/** What a rank can be allowed to do. "teams" only matters for clans. */
+export const PERMS = ["invite", "requests", "remove", "promote", "code", "edit", "teams"] as const;
+export type Perm = (typeof PERMS)[number];
 export const RANK_ICONS = 25;
 const MAX_RANKS = 10;
 export const REGIONS = ["na", "eu", "oce", "asia-sa"] as const;
 
 export type GroupKind = "clan" | "team";
-export type GroupRank = { id: string; name: string; icon: number; level: number; manage: boolean };
+export type GroupRank = { id: string; name: string; icon: number; level: number; perms: Perm[]; manage?: boolean };
 export type GroupMember = { accountId: string; rankId: string; joinedAt: number };
 export type Group = {
   id: string;
@@ -39,6 +46,10 @@ export type Group = {
   members: GroupMember[];
   requests: { accountId: string; at: number }[];
   invites: { accountId: string; by: string; at: number }[];
+  /** Teams only: the clan this team is in. */
+  clanId?: string;
+  /** Clans only: teams asking to join. */
+  teamRequests?: { teamId: string; at: number }[];
 };
 export type Follow = { from: string; kind: "player" | "clan" | "team"; to: string; at: number };
 
@@ -51,6 +62,12 @@ export function groupTables(store: Store) {
   rivalsTables(store);
   store.groups ??= [];
   store.follows ??= [];
+  // Older ranks had one "can manage" switch: it becomes every permission (or none). Teams over the new cap of 6 keep
+  // their members but can't grow.
+  for (const g of store.groups as Group[]) {
+    for (const r of g.ranks) if (!Array.isArray(r.perms)) { r.perms = r.manage ? [...PERMS] : []; delete r.manage; }
+    if (g.cap > GROUP_CAP[g.kind]) g.cap = Math.max(GROUP_CAP[g.kind], g.members.length);
+  }
   return store as { groups: Group[]; follows: Follow[]; rivalsBlocks: { from: string; to: string; at: number }[]; accounts: AccountLike[] };
 }
 
@@ -66,21 +83,32 @@ const levelOf = (group: Group, accountId: string) => {
 };
 const leaderRank = (group: Group) => [...group.ranks].sort((a, b) => b.level - a.level)[0];
 const lowestRank = (group: Group) => [...group.ranks].sort((a, b) => a.level - b.level)[0];
-/** The leader, or a member whose rank can manage. */
-export const canManage = (group: Group, accountId: string) =>
-  group.leaderId === accountId || Boolean(rankOf(group, memberOf(group, accountId)?.rankId ?? "")?.manage);
+/** The leader can do everything; anyone else needs the permission on their rank. */
+export const can = (group: Group, accountId: string, perm: Perm) =>
+  group.leaderId === accountId || Boolean(rankOf(group, memberOf(group, accountId)?.rankId ?? "")?.perms?.includes(perm));
+export const permsOf = (group: Group, accountId: string): Perm[] =>
+  !memberOf(group, accountId) ? [] : group.leaderId === accountId ? [...PERMS] : [...(rankOf(group, memberOf(group, accountId)!.rankId)?.perms ?? [])];
+const NO_PERM: Record<Perm, string> = {
+  invite: "Your rank can't invite players.",
+  requests: "Your rank can't answer join requests.",
+  remove: "Your rank can't remove members.",
+  promote: "Your rank can't promote or demote.",
+  code: "Your rank can't make a new code.",
+  edit: "Your rank can't edit this.",
+  teams: "Your rank can't manage teams.",
+};
 
 function defaultRanks(kind: GroupKind, newId: () => string): GroupRank[] {
   return kind === "clan"
     ? [
-        { id: newId(), name: "Leader", icon: 25, level: 100, manage: true },
-        { id: newId(), name: "Officer", icon: 17, level: 70, manage: true },
-        { id: newId(), name: "Member", icon: 9, level: 40, manage: false },
-        { id: newId(), name: "Recruit", icon: 1, level: 10, manage: false },
+        { id: newId(), name: "Leader", icon: 25, level: 100, perms: [...PERMS] },
+        { id: newId(), name: "Officer", icon: 17, level: 70, perms: ["invite", "requests", "remove", "promote", "teams"] },
+        { id: newId(), name: "Member", icon: 9, level: 40, perms: ["invite"] },
+        { id: newId(), name: "Recruit", icon: 1, level: 10, perms: [] },
       ]
     : [
-        { id: newId(), name: "Captain", icon: 24, level: 100, manage: true },
-        { id: newId(), name: "Member", icon: 9, level: 40, manage: false },
+        { id: newId(), name: "Captain", icon: 24, level: 100, perms: [...PERMS] },
+        { id: newId(), name: "Member", icon: 9, level: 40, perms: ["invite"] },
       ];
 }
 
@@ -104,7 +132,7 @@ function cleanTag(raw: unknown) {
   return { ok: true as const, tag };
 }
 const cleanRegion = (raw: unknown) => ((REGIONS as readonly string[]).includes(String(raw)) ? String(raw) : "na");
-const cleanCap = (raw: unknown, members = 1) => Math.max(Math.max(2, members), Math.min(GROUP_CAP_MAX, Math.round(Number(raw) || GROUP_CAP_MAX)));
+const cleanCap = (kind: GroupKind, raw: unknown, members = 1) => Math.max(Math.max(2, members), Math.min(GROUP_CAP[kind], Math.round(Number(raw) || GROUP_CAP[kind])));
 const taken = (store: Store, kind: GroupKind, field: "name" | "tag", value: string, except?: string) =>
   groupTables(store).groups.some((g) => g.kind === kind && g.id !== except && g[field].toLowerCase() === value.toLowerCase());
 
@@ -134,7 +162,7 @@ export function createGroup(store: Store, me: AccountLike, body: Record<string, 
   const ranks = defaultRanks(kind, newId);
   const group: Group = {
     id: newId(), kind, name: name.name, tag: tag.tag, about: String(body.about ?? "").trim().slice(0, 200), region: cleanRegion(body.region),
-    cap: cleanCap(body.cap), code: freshCode(store), leaderId: me.id, createdAt: now, ranks,
+    cap: cleanCap(kind, body.cap), code: freshCode(store), leaderId: me.id, createdAt: now, ranks,
     members: [{ accountId: me.id, rankId: ranks[0].id, joinedAt: now }], requests: [], invites: [],
   };
   groupTables(store).groups.push(group);
@@ -142,7 +170,7 @@ export function createGroup(store: Store, me: AccountLike, body: Record<string, 
 }
 
 export function updateGroup(store: Store, me: AccountLike, group: Group, body: Record<string, unknown>, saveImage?: (dataUrl: string) => string): Result {
-  if (group.leaderId !== me.id) return fail("Only the leader can change this.");
+  if (!can(group, me.id, "edit")) return fail(NO_PERM.edit);
   if (body.name !== undefined) {
     const name = cleanName(body.name);
     if (!name.ok) return name;
@@ -159,7 +187,7 @@ export function updateGroup(store: Store, me: AccountLike, group: Group, body: R
   if (body.region !== undefined) group.region = cleanRegion(body.region);
   if (body.cap !== undefined) {
     if (Math.round(Number(body.cap)) < group.members.length) return fail(`There are ${group.members.length} members, so the size can't be lower than that.`);
-    group.cap = cleanCap(body.cap, group.members.length);
+    group.cap = cleanCap(group.kind, body.cap, group.members.length);
   }
   if (body.avatar !== undefined && saveImage) {
     try {
@@ -172,7 +200,7 @@ export function updateGroup(store: Store, me: AccountLike, group: Group, body: R
 }
 
 export function newCode(store: Store, me: AccountLike, group: Group): Result<{ code: string }> {
-  if (!canManage(group, me.id)) return fail("Only the leader or a manager can do that.");
+  if (!can(group, me.id, "code")) return fail(NO_PERM.code);
   group.code = freshCode(store);
   return { ok: true, code: group.code };
 }
@@ -203,7 +231,7 @@ export function requestToJoin(store: Store, me: AccountLike, group: Group, now: 
 }
 
 export function answerRequest(store: Store, me: AccountLike, group: Group, accountId: string, accept: boolean, now: number): Result {
-  if (!canManage(group, me.id)) return fail("Only the leader or a manager can do that.");
+  if (!can(group, me.id, "requests")) return fail(NO_PERM.requests);
   if (!group.requests.some((r) => r.accountId === accountId)) return fail("That request is gone.");
   group.requests = group.requests.filter((r) => r.accountId !== accountId);
   if (!accept) return { ok: true };
@@ -215,7 +243,7 @@ export function answerRequest(store: Store, me: AccountLike, group: Group, accou
 }
 
 export function invitePlayer(store: Store, me: AccountLike, group: Group, target: AccountLike | undefined, now: number): Result {
-  if (!canManage(group, me.id)) return fail("Only the leader or a manager can invite.");
+  if (!can(group, me.id, "invite")) return fail(NO_PERM.invite);
   if (!target || !target.rivals || target.status) return fail("No player with that username.");
   if (target.id === me.id) return fail("You're already in.");
   if (blockedEither(store, me.id, target.id)) return fail("You can't invite that player.");
@@ -247,7 +275,8 @@ export function manageMember(group: Group, me: AccountLike, accountId: string, a
   if (!target) return fail("They aren't in this group.");
   if (accountId === me.id) return fail("You can't do that to yourself.");
   const mine = group.leaderId === me.id ? Infinity : levelOf(group, me.id);
-  if (!canManage(group, me.id) || levelOf(group, accountId) >= mine || accountId === group.leaderId) return fail("You can only manage members below your rank.");
+  if (!can(group, me.id, action === "remove" ? "remove" : "promote")) return fail(NO_PERM[action === "remove" ? "remove" : "promote"]);
+  if (levelOf(group, accountId) >= mine || accountId === group.leaderId) return fail("You can only manage members below your rank.");
   if (action === "remove") {
     group.members = group.members.filter((m) => m.accountId !== accountId);
     return { ok: true };
@@ -261,7 +290,7 @@ export function manageMember(group: Group, me: AccountLike, accountId: string, a
   return { ok: true };
 }
 
-/** The leader edits the ranks: names, badges (1-25), which can manage. Order sets the level, top first. */
+/** The leader edits the ranks: names, badges (1-25), permissions. Order sets the level, top first. */
 export function setRanks(group: Group, me: AccountLike, raw: unknown, newId: () => string): Result {
   if (group.leaderId !== me.id) return fail("Only the leader can edit ranks.");
   const list = Array.isArray(raw) ? raw.slice(0, MAX_RANKS) : [];
@@ -273,7 +302,9 @@ export function setRanks(group: Group, me: AccountLike, raw: unknown, newId: () 
     const icon = Math.round(Number((r as any)?.icon));
     if (!(icon >= 1 && icon <= RANK_ICONS)) return fail(`Pick a badge from 1 to ${RANK_ICONS}.`);
     const existing = group.ranks.find((x) => x.id === (r as any)?.id);
-    ranks.push({ id: existing?.id ?? newId(), name, icon, level: (list.length - i) * 10, manage: i === 0 ? true : Boolean((r as any)?.manage) });
+    const asked = Array.isArray((r as any)?.perms) ? (r as any).perms.map(String) : (r as any)?.manage ? [...PERMS] : [];
+    const perms = i === 0 ? [...PERMS] : PERMS.filter((p) => asked.includes(p));
+    ranks.push({ id: existing?.id ?? newId(), name, icon, level: (list.length - i) * 10, perms });
   }
   // Members on a deleted rank drop to the lowest one; the leader stays on the top rank.
   const lowest = ranks[ranks.length - 1];
@@ -309,9 +340,88 @@ export function transferLeader(group: Group, me: AccountLike, accountId: string)
 
 export function closeGroup(store: Store, me: AccountLike, group: Group): Result {
   if (group.leaderId !== me.id) return fail("Only the leader can close it.");
+  removeGroup(store, group);
+  return { ok: true };
+}
+
+/** Takes a group out for good: its follows go, a closed clan lets its teams go, a closed team leaves its clan. */
+function removeGroup(store: Store, group: Group) {
   const t = groupTables(store);
   t.groups.splice(t.groups.indexOf(group), 1);
   t.follows.splice(0, t.follows.length, ...t.follows.filter((f) => !(f.kind === group.kind && f.to === group.id)));
+  for (const g of t.groups) {
+    if (group.kind === "clan" && g.clanId === group.id) delete g.clanId;
+    if (group.kind === "team" && g.teamRequests) g.teamRequests = g.teamRequests.filter((r) => r.teamId !== group.id);
+  }
+}
+
+// ── teams in clans ──────────────────────────────────────────────────────────
+
+const teamsIn = (store: Store, clan: Group) => groupTables(store).groups.filter((g) => g.kind === "team" && g.clanId === clan.id);
+function teamCanJoin(store: Store, team: Group, clan: Group): string | null {
+  if (team.clanId === clan.id) return "Your team is already in this clan.";
+  if (team.clanId) return "Your team is already in a clan. Leave it first.";
+  if (teamsIn(store, clan).length >= CLAN_TEAMS_MAX) return `This clan already has ${CLAN_TEAMS_MAX} teams.`;
+  if (team.members.some((m) => clan.members.some((c) => blockedEither(store, m.accountId, c.accountId)))) return "Your team can't join this clan.";
+  return null;
+}
+
+/** The team captain puts the team in a clan: with the clan's code it joins straight away, otherwise it asks. */
+export function teamJoinClan(store: Store, me: AccountLike, team: Group, body: Record<string, unknown>, now: number): Result<{ joined: boolean }> {
+  if (team.kind !== "team") return fail("Only teams can join a clan.");
+  if (team.leaderId !== me.id) return fail("Only the team captain can do that.");
+  const t = groupTables(store);
+  const code = String(body.code ?? "").trim();
+  let clan: Group | undefined;
+  if (code) {
+    if (!/^\d{4}$/.test(code)) return fail("Codes are 4 digits.");
+    clan = t.groups.find((g) => g.kind === "clan" && g.code === code);
+    if (!clan) return fail("No clan has that code.");
+  } else {
+    clan = t.groups.find((g) => g.kind === "clan" && g.id === String(body.clanId ?? ""));
+    if (!clan) return fail("That clan is gone.");
+  }
+  const why = teamCanJoin(store, team, clan);
+  if (why) return fail(why);
+  clan.teamRequests ??= [];
+  if (code) {
+    clan.teamRequests = clan.teamRequests.filter((r) => r.teamId !== team.id);
+    team.clanId = clan.id;
+    return { ok: true, joined: true };
+  }
+  if (clan.teamRequests.some((r) => r.teamId === team.id)) return fail("Your request is already waiting.");
+  clan.teamRequests.push({ teamId: team.id, at: now });
+  return { ok: true, joined: false };
+}
+
+export function teamLeaveClan(store: Store, me: AccountLike, team: Group): Result {
+  if (team.kind !== "team" || team.leaderId !== me.id) return fail("Only the team captain can do that.");
+  if (!team.clanId) return fail("Your team isn't in a clan.");
+  delete team.clanId;
+  return { ok: true };
+}
+
+/** A clan rank with "teams" accepts or turns down a team's request. */
+export function answerTeamRequest(store: Store, me: AccountLike, clan: Group, teamId: string, accept: boolean): Result {
+  if (clan.kind !== "clan") return fail("Only clans take teams.");
+  if (!can(clan, me.id, "teams")) return fail(NO_PERM.teams);
+  if (!(clan.teamRequests ?? []).some((r) => r.teamId === teamId)) return fail("That request is gone.");
+  clan.teamRequests = (clan.teamRequests ?? []).filter((r) => r.teamId !== teamId);
+  if (!accept) return { ok: true };
+  const team = groupTables(store).groups.find((g) => g.kind === "team" && g.id === teamId);
+  if (!team) return fail("That team is gone.");
+  const why = teamCanJoin(store, team, clan);
+  if (why) return fail(why.replace("Your team", "That team"));
+  team.clanId = clan.id;
+  return { ok: true };
+}
+
+export function removeTeam(store: Store, me: AccountLike, clan: Group, teamId: string): Result {
+  if (clan.kind !== "clan") return fail("Only clans have teams.");
+  if (!can(clan, me.id, "teams")) return fail(NO_PERM.teams);
+  const team = teamsIn(store, clan).find((g) => g.id === teamId);
+  if (!team) return fail("That team isn't in this clan.");
+  delete team.clanId;
   return { ok: true };
 }
 
@@ -366,7 +476,8 @@ export function groupView(store: Store, group: Group, me: AccountLike, avatarOf:
     .map((m) => ({ m, a: accountOf(store, m.accountId) }))
     .filter((x): x is { m: GroupMember; a: AccountLike } => Boolean(x.a))
     .filter(({ a }) => a.id === me.id || !blockedEither(store, me.id, a.id));
-  const manage = canManage(group, me.id);
+  const perms = permsOf(group, me.id);
+  const manage = perms.includes("requests") || perms.includes("invite");
   const isMember = Boolean(memberOf(group, me.id));
   const ranks = [...group.ranks].sort((a, b) => b.level - a.level);
   return {
@@ -387,15 +498,24 @@ export function groupView(store: Store, group: Group, me: AccountLike, avatarOf:
     members: people
       .map(({ m, a }) => ({ ...publicCard(a as any, avatarOf(a.id), now), rankId: m.rankId, leader: a.id === group.leaderId, you: a.id === me.id, joinedAt: m.joinedAt }))
       .sort((x, y) => (rankOf(group, y.rankId)?.level ?? 0) - (rankOf(group, x.rankId)?.level ?? 0) || x.joinedAt - y.joinedAt),
-    me: isMember ? { rankId: memberOf(group, me.id)!.rankId, leader: group.leaderId === me.id, manage } : null,
+    me: isMember ? { rankId: memberOf(group, me.id)!.rankId, leader: group.leaderId === me.id, manage, perms } : null,
     // Only members see the code; only managers see waiting requests and sent invites.
     code: isMember ? group.code : undefined,
     requested: group.requests.some((r) => r.accountId === me.id),
     invited: group.invites.some((i) => i.accountId === me.id),
-    requests: manage
+    requests: perms.includes("requests")
       ? group.requests.map((r) => accountOf(store, r.accountId)).filter((a): a is AccountLike => Boolean(a)).map((a) => publicCard(a as any, avatarOf(a.id), now))
       : undefined,
-    invites: manage ? group.invites.length : undefined,
+    invites: perms.includes("invite") ? group.invites.length : undefined,
+    // A clan lists its teams; a team shows its clan (and the clan it asked to join).
+    teams: group.kind === "clan" ? teamsIn(store, group).map((g) => groupSummary(store, g, me)) : undefined,
+    teamRequests: group.kind === "clan" && perms.includes("teams")
+      ? (group.teamRequests ?? []).map((r) => t.groups.find((g) => g.id === r.teamId)).filter((g): g is Group => Boolean(g)).map((g) => groupSummary(store, g, me))
+      : undefined,
+    clan: group.kind === "team" && group.clanId ? summaryById(store, group.clanId, me) : undefined,
+    clanRequested: group.kind === "team" && !group.clanId
+      ? (() => { const c = t.groups.find((g) => g.kind === "clan" && (g.teamRequests ?? []).some((r) => r.teamId === group.id)); return c ? groupSummary(store, c, me) : undefined; })()
+      : undefined,
   };
 }
 
@@ -410,6 +530,11 @@ export function groupSummary(store: Store, group: Group, me: AccountLike) {
     requested: group.requests.some((r) => r.accountId === me.id),
   };
 }
+
+const summaryById = (store: Store, id: string, me: AccountLike) => {
+  const g = groupTables(store).groups.find((x) => x.id === id);
+  return g ? groupSummary(store, g, me) : undefined;
+};
 
 /** My clan, my team, invites waiting for me, and who/what I follow. */
 export function myGroups(store: Store, me: AccountLike, avatarOf: (id: string) => string | undefined, now: number) {
@@ -489,7 +614,7 @@ export function groupsForget(store: Store, accountId: string) {
     group.members = group.members.filter((m) => m.accountId !== accountId);
     if (group.leaderId !== accountId) continue;
     const heir = [...group.members].sort((a, b) => (rankOf(group, b.rankId)?.level ?? 0) - (rankOf(group, a.rankId)?.level ?? 0) || a.joinedAt - b.joinedAt)[0];
-    if (!heir) t.groups.splice(t.groups.indexOf(group), 1);
+    if (!heir) removeGroup(store, group);
     else {
       group.leaderId = heir.accountId;
       heir.rankId = leaderRank(group).id;

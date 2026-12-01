@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Big } from "./Big";
 import { Waitlist } from "./Waitlist";
+import { Previews } from "./Previews";
 
 const POINTS = ["Swipe through players near your skill", "Match, then chat and run it together", "Join a squad, or start your own"];
 
@@ -13,6 +14,7 @@ const POINTS = ["Swipe through players near your skill", "Match, then chat and r
  */
 export function MobileLanding({ onTour }: { onTour: () => void }) {
   return (
+    <>
     <section className="rv-welcome">
       <header className="rv-welcome__top">
         <Link href="/" aria-label="KOBA Rivals home">
@@ -49,7 +51,10 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
         <button type="button" className="rv-fbtn rv-fbtn--red" onClick={onTour}>
           <span className="rv-fbtn__in">See how it works</span>
         </button>
+        <a className="rv-welcome__tour rv-welcome__tour--center" href="#app-previews">See the app</a>
       </div>
     </section>
+    <Previews id="app-previews" />
+    </>
   );
 }

@@ -3,7 +3,19 @@ import { api } from "./api";
 import type { Player } from "./types";
 
 export type GroupKind = "clan" | "team";
-export type GroupRank = { id: string; name: string; icon: number; level: number; manage: boolean };
+export type Perm = "invite" | "requests" | "remove" | "promote" | "code" | "edit" | "teams";
+export type GroupRank = { id: string; name: string; icon: number; level: number; perms: Perm[] };
+/** What a rank can be allowed to do, in the order the leader sees them. "teams" is for clans only. */
+export const PERMS: { key: Perm; label: string; clanOnly?: boolean }[] = [
+  { key: "invite", label: "Invite players" },
+  { key: "requests", label: "Accept join requests" },
+  { key: "promote", label: "Promote and demote" },
+  { key: "remove", label: "Remove members" },
+  { key: "code", label: "Make a new join code" },
+  { key: "edit", label: "Edit name, tag, picture and about" },
+  { key: "teams", label: "Accept and remove teams", clanOnly: true },
+];
+export const GROUP_CAP: Record<GroupKind, number> = { clan: 50, team: 6 };
 export type GroupMember = Player & { rankId: string; leader: boolean; you: boolean; joinedAt: number };
 export type GroupSummary = { id: string; kind: GroupKind; name: string; tag: string; avatar?: string; region: string; size: number; cap: number; score: number; following: boolean; requested: boolean };
 export type GroupView = GroupSummary & {
@@ -12,11 +24,15 @@ export type GroupView = GroupSummary & {
   followers: number;
   ranks: GroupRank[];
   members: GroupMember[];
-  me: { rankId: string; leader: boolean; manage: boolean } | null;
+  me: { rankId: string; leader: boolean; manage: boolean; perms: Perm[] } | null;
   code?: string;
   invited: boolean;
   requests?: Player[];
   invites?: number;
+  teams?: GroupSummary[];
+  teamRequests?: GroupSummary[];
+  clan?: GroupSummary;
+  clanRequested?: GroupSummary;
 };
 export type Mine = { clan: GroupView | null; team: GroupView | null; invites: GroupSummary[] };
 export type BoardRow = { place: number } & Partial<Player> & Partial<GroupSummary> & { id: string; name: string; score: number; clanTag?: string; tag?: string };

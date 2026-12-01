@@ -7,7 +7,7 @@ import { Choice } from "@/components/Choice";
 import { Button, ErrorText, Field } from "@/components/ui";
 import { GroupCrest } from "@/components/GroupBits";
 import { buzz } from "@/components/fx";
-import { createGroup, groupAction, KIND_WORD, loadGroup, type GroupKind } from "@/lib/clans";
+import { createGroup, GROUP_CAP, groupAction, KIND_WORD, loadGroup, type GroupKind } from "@/lib/clans";
 import { pickSquareImage } from "@/lib/photo";
 import type { Region } from "@/lib/types";
 import { color, font } from "@/theme";
@@ -20,7 +20,7 @@ export default function EditGroup() {
   const [tag, setTag] = useState("");
   const [about, setAbout] = useState("");
   const [region, setRegion] = useState<Region>("na");
-  const [cap, setCap] = useState("50");
+  const [cap, setCap] = useState(String(GROUP_CAP[params.kind === "team" ? "team" : "clan"]));
   const [avatar, setAvatar] = useState<string | undefined>();
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +36,7 @@ export default function EditGroup() {
   const word = KIND_WORD[kind];
   const save = async () => {
     setBusy(true); setError("");
-    const body = { kind, name: name.trim(), tag: tag.trim(), about: about.trim(), region, cap: Number(cap) || 50 };
+    const body = { kind, name: name.trim(), tag: tag.trim(), about: about.trim(), region, cap: Math.min(GROUP_CAP[kind], Number(cap) || GROUP_CAP[kind]) };
     const res = editing ? await groupAction(params.id!, "update", { ...body, ...(picked ? { avatar: picked } : {}) }) : await createGroup(body);
     if (res.ok && !editing && picked && res.group) await groupAction(res.group.id, "update", { avatar: picked });
     setBusy(false);
@@ -46,7 +46,7 @@ export default function EditGroup() {
   };
   return (
     <Screen title={editing ? `Edit ${word.one}` : `Start a ${word.one}`}>
-      {!editing ? <Choice label="What are you starting?" value={kind} onChange={setKind} options={[{ value: "clan", label: "Clan" }, { value: "team", label: "Team" }]} /> : null}
+      {!editing ? <Choice label="What are you starting?" value={kind} onChange={(k) => { setKind(k); setCap(String(GROUP_CAP[k])); }} options={[{ value: "clan", label: "Clan" }, { value: "team", label: "Team" }]} /> : null}
       <Pressable onPress={async () => { const img = await pickSquareImage(); if (img) setPicked(img); }} style={{ alignItems: "center", gap: 6 }} accessibilityRole="button" accessibilityLabel={`Pick a ${word.one} picture`}>
         <GroupCrest kind={kind} avatar={picked ?? avatar} tag={tag.trim().toUpperCase() || "TAG"} size={96} />
         <Text style={{ fontFamily: font.bold, fontSize: 14, color: color.gold }}>{picked || avatar ? "Change picture" : "Add a picture"}</Text>
@@ -56,7 +56,7 @@ export default function EditGroup() {
       <Field label="About" value={about} onChangeText={setAbout} maxLength={200} multiline hint="Optional. How you play, when you're on." style={{ minHeight: 70, textAlignVertical: "top", paddingTop: 12 }} />
       <Choice label="Region" value={region} onChange={setRegion} options={[{ value: "na", label: "NA" }, { value: "eu", label: "EU" }, { value: "oce", label: "OCE" }, { value: "asia-sa", label: "Asia / SA" }]} />
       <View style={{ gap: 6 }}>
-        <Field label="Size" value={cap} onChangeText={(t) => setCap(t.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" hint="How many players can join: 2 to 50." />
+        <Field label="Size" value={cap} onChangeText={(t) => setCap(t.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" hint={`How many players can join: 2 to ${GROUP_CAP[kind]}.`} />
       </View>
       <ErrorText text={error} />
       <Button label={editing ? "Save" : `Start ${word.one}`} kind="red" busy={busy} disabled={name.trim().length < 3 || tag.length < 2} onPress={save} />

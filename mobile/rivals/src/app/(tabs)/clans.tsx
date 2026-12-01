@@ -72,7 +72,7 @@ export default function Clans() {
       <TopBar title="Clans" />
       <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 999, backgroundColor: "#0d1433", borderWidth: 1, borderColor: color.border }}>
         {TABS.map((t) => (
-          <Pressable key={t.key} onPress={() => setTab(t.key)} accessibilityRole="tab" accessibilityState={{ selected: tab === t.key }}
+          <Pressable key={t.key} onPress={() => { setTab(t.key); reload(); }} accessibilityRole="tab" accessibilityState={{ selected: tab === t.key }}
             style={{ flex: 1, height: 38, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: tab === t.key ? color.red : "transparent" }}>
             <Text style={{ fontFamily: font.heading, fontSize: 14, letterSpacing: 0.5, color: tab === t.key ? "#fff" : color.muted }}>
               {t.label}{t.key !== "boards" && mine?.invites.some((g) => g.kind === t.key) && !mine?.[t.key as GroupKind] ? " •" : ""}
@@ -86,7 +86,7 @@ export default function Clans() {
         ) : !mine ? (
           <Text style={{ textAlign: "center", color: color.muted, fontFamily: font.body, marginTop: 40 }}>Loading…</Text>
         ) : group ? (
-          <GroupPanel key={group.id} group={group} onChange={(next) => setMine((m) => (m ? { ...m, [tab]: next && next.me ? next : null } : m))} />
+          <GroupPanel key={group.id} group={group} onChange={(next) => { setMine((m) => (m ? { ...m, [tab]: next && next.me ? next : null } : m)); reload(); }} />
         ) : (
           <NoGroup kind={tab as GroupKind} mine={mine} reload={reload} />
         )}

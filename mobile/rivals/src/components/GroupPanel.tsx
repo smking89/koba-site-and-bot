@@ -1,13 +1,14 @@
 // One clan or team: its crest and score, the join code, invites, requests, and members grouped by rank.
-// Members see the code; the leader and ranks that "can manage" invite, approve, promote, demote and remove.
+// Members see the code; what else you see depends on your rank's permissions (the leader has them all).
+// Clans list their teams (and team requests); teams show their clan, or let the captain join one.
 import { useState } from "react";
 import { Alert, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Avatar, Button, ErrorText, Panel } from "./ui";
 import { BrandIcon } from "./brand";
 import { CountUp, PopIn, buzz } from "./fx";
-import { GroupCrest, RankBadge } from "./GroupBits";
-import { groupAction, KIND_WORD, reportPlayer, setBlock, setFollow, type GroupMember, type GroupView } from "@/lib/clans";
+import { CodeField, GroupCrest, GroupRow, RankBadge } from "./GroupBits";
+import { groupAction, KIND_WORD, reportPlayer, setBlock, setFollow, type GroupMember, type GroupView, type Perm } from "@/lib/clans";
 import { color, font } from "@/theme";
 
 export function GroupPanel({ group, onChange }: { group: GroupView; onChange: (next: GroupView | null) => void }) {
@@ -24,13 +25,15 @@ export function GroupPanel({ group, onChange }: { group: GroupView; onChange: (n
   };
   const rankById = new Map(group.ranks.map((r) => [r.id, r]));
   const myRank = group.me ? rankById.get(group.me.rankId) : undefined;
+  const can = (p: Perm) => Boolean(group.me && (group.me.leader || group.me.perms?.includes(p)));
+  const openGroup = (id: string) => router.push({ pathname: "/group/[id]", params: { id } });
 
   // Tap a member: what you're allowed to do to them.
   const memberMenu = (m: GroupMember) => {
     const theirs = rankById.get(m.rankId);
-    const below = group.me && !m.leader && (group.me.leader || (group.me.manage && (theirs?.level ?? 0) < (myRank?.level ?? 0)));
+    const below = Boolean(group.me && !m.leader && (group.me.leader || (theirs?.level ?? 0) < (myRank?.level ?? 0)));
     const options: { text: string; style?: "destructive" | "cancel"; onPress?: () => void }[] = [];
-    if (below) {
+    if (below && can("promote")) {
       options.push({ text: "Promote", onPress: () => run("member", { accountId: m.id, action: "promote" }, `${m.name} promoted.`) });
       options.push({ text: "Demote", onPress: () => run("member", { accountId: m.id, action: "demote" }, `${m.name} demoted.`) });
     }
@@ -38,7 +41,7 @@ export function GroupPanel({ group, onChange }: { group: GroupView; onChange: (n
       options.push({ text: "Make leader", onPress: () => Alert.alert(`Make ${m.name} the leader?`, `You'll move down to the next rank.`, [{ text: "Cancel", style: "cancel" }, { text: "Make leader", onPress: () => run("transfer", { accountId: m.id }, `${m.name} leads the ${word.one} now.`) }]) });
     }
     options.push({ text: "Follow", onPress: async () => { const r = await setFollow("player", m.id, true); setNote(r.ok ? `Following ${m.name}.` : r.error); } });
-    if (below) options.push({ text: `Remove from ${word.one}`, style: "destructive", onPress: () => run("member", { accountId: m.id, action: "remove" }, `${m.name} removed.`) });
+    if (below && can("remove")) options.push({ text: `Remove from ${word.one}`, style: "destructive", onPress: () => run("member", { accountId: m.id, action: "remove" }, `${m.name} removed.`) });
     options.push({ text: "Block", style: "destructive", onPress: async () => { const r = await setBlock(m.id, true); setNote(r.ok ? `${m.name} is blocked.` : r.error); } });
     options.push({ text: "Report", style: "destructive", onPress: async () => { const r = await reportPlayer(m.id, "Other"); setNote(r.ok ? `Thanks. ${m.name} was reported to KOBA staff and blocked.` : r.error); } });
     options.push({ text: "Cancel", style: "cancel" });
@@ -79,11 +82,11 @@ export function GroupPanel({ group, onChange }: { group: GroupView; onChange: (n
                 <View style={{ flex: 1 }} />
                 <Button label="Share" kind="ghost" style={{ minWidth: 96 }} onPress={() => Share.share({ message: `Join my ${word.one} ${group.name} [${group.tag}] on KOBA Rivals with code ${group.code}.` })} />
               </View>
-              {group.me.manage ? <Text onPress={() => run("code", {}, "New code made. The old one stops working.")} style={st.link}>Make a new code</Text> : null}
+              {can("code") ? <Text onPress={() => run("code", {}, "New code made. The old one stops working.")} style={st.link}>Make a new code</Text> : null}
             </Panel>
           ) : null}
 
-          {group.me.manage ? (
+          {can("invite") ? (
             <Panel style={{ padding: 14, gap: 10 }}>
               <Text style={st.section}>INVITE A PLAYER</Text>
               <View style={{ flexDirection: "row", gap: 8 }}>
@@ -122,6 +125,67 @@ export function GroupPanel({ group, onChange }: { group: GroupView; onChange: (n
         </View>
       )}
 
+      {group.kind === "clan" && group.teamRequests?.length ? (
+        <Panel style={{ padding: 10, gap: 4 }}>
+          <Text style={[st.section, { paddingHorizontal: 4 }]}>TEAMS ASKING TO JOIN · {group.teamRequests.length}</Text>
+          {group.teamRequests.map((t) => (
+            <GroupRow key={t.id} group={t} onPress={() => openGroup(t.id)}
+              right={
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Button label="Accept" kind="green" style={{ minWidth: 84 }} onPress={() => run("team-answer", { teamId: t.id, accept: true }, `${t.name} joined the clan.`)} />
+                  <Pressable onPress={() => run("team-answer", { teamId: t.id, accept: false })} hitSlop={8} accessibilityLabel={`Decline ${t.name}`}><Text style={st.link}>No</Text></Pressable>
+                </View>
+              } />
+          ))}
+        </Panel>
+      ) : null}
+
+      {group.kind === "clan" && group.teams?.length ? (
+        <View style={{ gap: 6 }}>
+          <Text style={st.section}>TEAMS · {group.teams.length}</Text>
+          <Panel dark style={{ paddingVertical: 2 }}>
+            {group.teams.map((t) => (
+              <GroupRow key={t.id} group={t} onPress={() => openGroup(t.id)}
+                right={can("teams") ? (
+                  <Pressable hitSlop={8} accessibilityLabel={`Remove ${t.name} from the clan`}
+                    onPress={() => Alert.alert(`Remove ${t.name}?`, "The team stays together, it just leaves your clan.", [{ text: "Cancel", style: "cancel" }, { text: "Remove", style: "destructive", onPress: () => run("team-remove", { teamId: t.id }, `${t.name} left the clan.`) }])}>
+                    <Text style={[st.link, { color: "#ff8f86" }]}>Remove</Text>
+                  </Pressable>
+                ) : undefined} />
+            ))}
+          </Panel>
+        </View>
+      ) : null}
+
+      {group.kind === "team" && group.me ? (
+        group.clan ? (
+          <View style={{ gap: 6 }}>
+            <Text style={st.section}>OUR CLAN</Text>
+            <Panel dark style={{ paddingVertical: 2 }}>
+              <GroupRow group={group.clan} onPress={() => openGroup(group.clan!.id)}
+                right={group.me.leader ? (
+                  <Pressable hitSlop={8} accessibilityLabel="Take the team out of the clan"
+                    onPress={() => Alert.alert(`Leave ${group.clan!.name}?`, "Your team stays together, it just leaves the clan.", [{ text: "Cancel", style: "cancel" }, { text: "Leave clan", style: "destructive", onPress: () => run("clan-leave", {}, `${group.name} left the clan.`) }])}>
+                    <Text style={[st.link, { color: "#ff8f86" }]}>Leave</Text>
+                  </Pressable>
+                ) : undefined} />
+            </Panel>
+          </View>
+        ) : group.clanRequested ? (
+          <Panel style={{ padding: 10, gap: 4 }}>
+            <Text style={[st.section, { paddingHorizontal: 4 }]}>WAITING ON A CLAN</Text>
+            <GroupRow group={group.clanRequested} onPress={() => openGroup(group.clanRequested!.id)} right={<Text style={st.small}>Asked</Text>} />
+          </Panel>
+        ) : group.me.leader ? (
+          <Panel style={{ padding: 16, gap: 10 }}>
+            <Text style={{ fontFamily: font.heading, fontSize: 17, color: "#fff", textAlign: "center" }}>Join a clan as a team</Text>
+            <Text style={[st.small, { textAlign: "center" }]}>Got the clan&apos;s code? Your team joins straight away. No code? Ask a clan instead.</Text>
+            <CodeField onSubmit={(code) => run("clan-join", { code }, "Your team joined the clan.")} />
+            <Button label="Find a clan" kind="ghost" onPress={() => router.push({ pathname: "/group/find", params: { kind: "clan", team: group.id } })} />
+          </Panel>
+        ) : null
+      ) : null}
+
       <Text style={st.section}>MEMBERS · {group.size}</Text>
       {byRank.map(({ rank, people }) => (
         <View key={rank.id} style={{ gap: 6 }}>
@@ -150,10 +214,10 @@ export function GroupPanel({ group, onChange }: { group: GroupView; onChange: (n
 
       {group.me ? (
         <View style={{ gap: 10, marginTop: 6 }}>
-          {group.me.leader ? (
+          {can("edit") || group.me.leader ? (
             <View style={{ flexDirection: "row", gap: 10 }}>
-              <Button label={`Edit ${word.one}`} kind="ghost" style={{ flex: 1 }} onPress={() => router.push({ pathname: "/group/edit", params: { id: group.id, kind: group.kind } })} />
-              <Button label="Ranks" kind="ghost" style={{ flex: 1 }} onPress={() => router.push({ pathname: "/group/ranks", params: { id: group.id } })} />
+              {can("edit") ? <Button label={`Edit ${word.one}`} kind="ghost" style={{ flex: 1 }} onPress={() => router.push({ pathname: "/group/edit", params: { id: group.id, kind: group.kind } })} /> : null}
+              {group.me.leader ? <Button label="Ranks" kind="ghost" style={{ flex: 1 }} onPress={() => router.push({ pathname: "/group/ranks", params: { id: group.id } })} /> : null}
             </View>
           ) : null}
           <Text

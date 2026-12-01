@@ -39,7 +39,7 @@ import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblPicture, 
 import { discordPicture, fetchPicture, pictureOptions, type PictureSource } from "./pictures.ts";
 import { addToWaitlist, allowWaitlistRequest, cleanWaitlistEmail, type WaitlistEntry } from "./waitlist.ts";
 import { allowGifSearch, cleanSentGif, klipyCustomerId, klipyGifs, klipyReady, klipyShared } from "./klipy.ts";
-import { answerInvite, answerRequest, blockedList, blockPlayer, closeGroup, createGroup, follow, followingView, groupsForget, groupTables, groupView, invitePlayer, joinWithCode, leaderboard, leaveGroup, manageMember, myGroups, newCode, requestToJoin, searchGroups, setRanks, transferLeader, updateGroup } from "./clans.ts";
+import { answerInvite, answerRequest, answerTeamRequest, blockedList, blockPlayer, closeGroup, createGroup, follow, followingView, groupsForget, groupTables, groupView, invitePlayer, joinWithCode, leaderboard, leaveGroup, manageMember, myGroups, newCode, requestToJoin, searchGroups, removeTeam, setRanks, teamJoinClan, teamLeaveClan, transferLeader, updateGroup } from "./clans.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
 import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
@@ -5172,7 +5172,7 @@ async function handleRequest(req: any, res: any) {
       save();
       return json(res, 200, { ok: true, group: groupView(store, result.group, account, avatarOf, now) });
     }
-    const groupRoute = /^\/api\/rivals\/groups\/([\w-]{6,40})(?:\/(update|code|request|leave|close|transfer|ranks|invite|invite-answer|request-answer|member))?$/.exec(path);
+    const groupRoute = /^\/api\/rivals\/groups\/([\w-]{6,40})(?:\/(update|code|request|leave|close|transfer|ranks|invite|invite-answer|request-answer|member|clan-join|clan-leave|team-answer|team-remove))?$/.exec(path);
     if (groupRoute) {
       const group = groupTables(store).groups.find((g) => g.id === groupRoute[1]);
       if (!group) return json(res, 404, { ok: false, error: "That clan or team is gone." });
@@ -5180,6 +5180,12 @@ async function handleRequest(req: any, res: any) {
       if (req.method !== "POST" || !groupRoute[2]) return json(res, 405, { ok: false, error: "Use POST." });
       const body = await readBody(req);
       const action = groupRoute[2];
+      if (action === "clan-join" && body.code) {
+        // A team joining a clan by code: same limit as players trying codes.
+        const recent = (codeTries.get(account.id) ?? []).filter((at) => now - at < 600_000);
+        if (recent.length >= 6) return json(res, 429, { ok: false, error: "Too many tries. Wait a few minutes, then try the code again." });
+        codeTries.set(account.id, [...recent, now]);
+      }
       const result =
         action === "update" ? updateGroup(store, account, group, body, saveImageDataUrl)
         : action === "code" ? newCode(store, account, group)
@@ -5191,6 +5197,10 @@ async function handleRequest(req: any, res: any) {
         : action === "invite" ? invitePlayer(store, account, group, findByUsername(db.accounts as any, String(body.username ?? "")) as any, now)
         : action === "invite-answer" ? answerInvite(store, account, group, body.accept === true, now)
         : action === "request-answer" ? answerRequest(store, account, group, String(body.accountId ?? ""), body.accept === true, now)
+        : action === "clan-join" ? teamJoinClan(store, account, group, body, now)
+        : action === "clan-leave" ? teamLeaveClan(store, account, group)
+        : action === "team-answer" ? answerTeamRequest(store, account, group, String(body.teamId ?? ""), body.accept === true)
+        : action === "team-remove" ? removeTeam(store, account, group, String(body.teamId ?? ""))
         : manageMember(group, account, String(body.accountId ?? ""), ["promote", "demote", "rank", "remove"].includes(String(body.action)) ? body.action : "rank", body.rankId);
       if (!result.ok) return json(res, 400, result);
       if (action === "update" || action === "ranks" || action === "member") pruneUploads();
