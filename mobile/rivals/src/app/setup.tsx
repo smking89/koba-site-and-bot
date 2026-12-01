@@ -12,7 +12,10 @@ export default function Setup() {
   const { state, setMe } = useAuth();
   const me = state.status === "signedIn" ? state.me : null;
   const first = !me?.profile;
-  const [gamertag, setGamertag] = useState(me?.profile?.gamertag ?? "");
+  // The username is the name on the card and the player's page (koba.games/@username). Players sign in with Xbox or
+  // Discord, so it starts from that name, cleaned up to letters, numbers and underscores.
+  const suggested = (me?.profile?.gamertag || me?.account.name || "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 20);
+  const [username, setUsername] = useState(me?.account.username ? (me.profile?.gamertag && me.profile.gamertag.toLowerCase() === me.account.username ? me.profile.gamertag : me.account.username) : suggested);
   const [platform, setPlatform] = useState<Platform>(me?.profile?.platform ?? "playstation");
   const [region, setRegion] = useState<Region>(me?.profile?.region ?? "na");
   const [groupSize, setGroup] = useState<Group>(me?.profile?.groupSize ?? "Duo");
@@ -21,7 +24,16 @@ export default function Setup() {
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const res = await api<Me>("/api/rivals/me", { gamertag: gamertag.trim(), platform, region, groupSize, bio });
+    const name = username.trim().replace(/^@/, "");
+    // Reserve the username first (it must be free); then save the card, keeping the capitals for display.
+    if (name.toLowerCase() !== me?.account.username) {
+      const taken = await api<{ username: string }>("/api/auth/username", { username: name });
+      if (!taken.ok) {
+        setBusy(false);
+        return setError(taken.error);
+      }
+    }
+    const res = await api<Me>("/api/rivals/me", { gamertag: name, platform, region, groupSize, bio });
     setBusy(false);
     if (!res.ok) return setError(res.error);
     setMe(res);
@@ -32,13 +44,13 @@ export default function Setup() {
     <Screen back={!first} title={first ? undefined : "Edit profile"}>
       {first ? <Title size={30}>Set up your card</Title> : null}
       {first ? <Body muted>This is what other players see when they swipe. You can change it any time.</Body> : null}
-      <Field label="Gamertag" value={gamertag} onChangeText={setGamertag} autoCapitalize="none" maxLength={24} />
+      <Field label="Username" hint={`3 to 20 letters, numbers or underscores. Your page: koba.games/@${username.trim().replace(/^@/, "").toLowerCase() || "username"}`} value={username} onChangeText={(t) => { setUsername(t); setError(""); }} autoCapitalize="none" autoCorrect={false} maxLength={21} />
       <Choice label="Platform" value={platform} onChange={setPlatform} options={[{ value: "playstation", label: "PlayStation" }, { value: "xbox", label: "Xbox" }, { value: "steam", label: "Steam (PC)" }]} />
       <Choice label="Region" value={region} onChange={setRegion} options={[{ value: "na", label: "NA" }, { value: "eu", label: "EU" }, { value: "oce", label: "OCE" }, { value: "asia-sa", label: "Asia / SA" }]} />
       <Choice label="Group size" value={groupSize} onChange={setGroup} options={(["Solo", "Duo", "Trio", "Quad", "Zerg"] as Group[]).map((g) => ({ value: g, label: g }))} />
       <Field label="About you" hint="A line or two: how you play, when you're on." value={bio} onChangeText={setBio} multiline maxLength={160} style={{ minHeight: 80, textAlignVertical: "top", paddingTop: 12, borderRadius: 12, backgroundColor: "#18181b", borderWidth: 1, borderColor: "#27272a", color: "#fff", paddingHorizontal: 14, fontSize: 16 }} />
       <ErrorText text={error} />
-      <Button label={first ? "Save and start matching" : "Save"} onPress={save} busy={busy} disabled={!gamertag.trim()} />
+      <Button label={first ? "Save and start matching" : "Save"} onPress={save} busy={busy} disabled={username.trim().replace(/^@/, "").length < 3} />
     </Screen>
   );
 }

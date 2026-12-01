@@ -5,6 +5,7 @@ import { Screen } from "@/components/Screen";
 import { Body, Button, ErrorText, Field } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import type { Me } from "@/lib/types";
 import { color, font } from "@/theme";
 
 /** The username is the address of the player's public page: koba.games/@username. */
@@ -19,8 +20,20 @@ export default function Username() {
     if (state.status !== "signedIn") return;
     setBusy(true);
     const res = await api<{ username: string }>("/api/auth/username", { username: next });
+    if (!res.ok) {
+      setBusy(false);
+      return setError(res.error);
+    }
+    // The username is also the name on the card: keep them the same (with the capitals the player typed).
+    if (next && state.me.profile) {
+      const card = await api<Me>("/api/rivals/me", { gamertag: value.trim().replace(/^@/, "") });
+      if (card.ok) {
+        setBusy(false);
+        setMe({ ...card, account: { ...card.account, username: res.username } });
+        return router.back();
+      }
+    }
     setBusy(false);
-    if (!res.ok) return setError(res.error);
     setMe({ ...state.me, account: { ...state.me.account, username: res.username } });
     router.back();
   };
