@@ -54,10 +54,10 @@ export function SocialRow({ socials }: { socials: Socials }) {
 export const STREAK_ART = (days: number) =>
   days >= 30 ? require("../../assets/kit/streak-30.png") : days >= 14 ? require("../../assets/kit/streak-14.png") : days >= 7 ? require("../../assets/kit/streak-7.png") : require("../../assets/kit/streak-3.png");
 
-export function PlayerCard({ player, onProfile }: { player: Player; onProfile?: () => void }) {
+export function PlayerCard({ player, onProfile, highlight }: { player: Player; onProfile?: () => void; highlight?: boolean }) {
   const kd = player.deaths ? player.kills / player.deaths : player.kills;
   return (
-    <Panel>
+    <Panel highlight={highlight}>
       <View style={s.head}>
         <View style={{ position: "absolute", left: 14, top: 14 }}><BrandIcon name={player.platform} size={18} /></View>
         {onProfile ? (

@@ -48,7 +48,7 @@ export default function CheckIn() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }}>
-      <LinearGradient colors={["#1a2a8c", "#0b1033"]} style={StyleSheet.absoluteFill} />
+      <LinearGradient colors={["#14215a", "#070a18"]} style={StyleSheet.absoluteFill} />
       <View style={{ flex: 1, padding: 20, gap: 18, justifyContent: "center" }}>
         <View style={{ alignItems: "center", gap: 6 }}>
           <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 120, height: 120 }} contentFit="contain" />
@@ -64,7 +64,7 @@ export default function CheckIn() {
           </Text>
         </View>
 
-        <Panel style={{ padding: 12 }}>
+        <Panel highlight style={{ padding: 12 }}>
           <View style={st.tiles}>
             {tiles.map((t) => (
               <View key={t.day} style={st.tile}>

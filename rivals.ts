@@ -317,6 +317,8 @@ export function rivalsReport(store: Store, me: AccountLike, targetId: string, re
 
 /** Removes a deleted account's swipes, matches, messages and blocks. Reports stay for staff. */
 export function rivalsForget(store: Store, accountId: string) {
+  // Squad posts (squads.ts) go with the account.
+  (store as any).rivalsSquads = ((store as any).rivalsSquads ?? []).filter((p: any) => p.accountId !== accountId);
   const db = rivalsTables(store);
   db.rivalsSwipes = db.rivalsSwipes.filter((s) => s.from !== accountId && s.to !== accountId);
   const gone = new Set(db.rivalsMatches.filter((m) => m.a === accountId || m.b === accountId).map((m) => m.id));

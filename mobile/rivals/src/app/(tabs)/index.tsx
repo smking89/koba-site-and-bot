@@ -1,4 +1,4 @@
-// Matchmaking: swipe on teammates, or on servers.
+// Matchmaking: swipe on teammates (with featured servers every few cards), or find a squad.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, LayoutAnimation, Pressable, StyleSheet, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -7,18 +7,24 @@ import { TopBar } from "@/components/TopBar";
 import { EmptyDeck, SwipeDeck } from "@/components/SwipeDeck";
 import { MAP_EASE, PlayerCard, ServerCard } from "@/components/cards";
 import { Button } from "@/components/ui";
+import { Squads } from "@/components/Squads";
 import { api } from "@/lib/api";
 import type { Player, Server } from "@/lib/types";
 import { LinearGradient } from "expo-linear-gradient";
 import { color, font, gloss } from "@/theme";
 
-type Mode = "rivals" | "servers";
+type Mode = "rivals" | "squads";
+/** A card in the Teammates deck: a player, or every few players a featured server. */
+type Entry = { kind: "player"; player: Player } | { kind: "server"; server: Server };
+const SERVER_EVERY = 4;
 
 export default function Matchmaking() {
   const [mode, setMode] = useState<Mode>("rivals");
   const [players, setPlayers] = useState<Player[] | null>(null);
   const [servers, setServers] = useState<Server[] | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
+  /** Players swiped since the deck loaded. */
+  const [seen, setSeen] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [scrollTick, setScrollTick] = useState(0);
   const lastY = useRef(0);
@@ -51,21 +57,35 @@ export default function Matchmaking() {
     }
   };
 
-  const serverDeck = (servers ?? []).filter((s) => !skipped.includes(s.id));
+  // Featured servers (owners' listings) slot in after every few players, each shown once until refreshed.
+  // Positions count from the cards already swiped (seen players, decided servers), so a server reaches the top
+  // after every SERVER_EVERY players instead of always sitting a few cards away.
+  const serverQueue = (servers ?? []).filter((s) => !skipped.includes(s.id));
+  const deck: Entry[] = [];
+  let placed = 0;
+  (players ?? []).forEach((player, i) => {
+    const position = seen + i;
+    if (position > 0 && position % SERVER_EVERY === 0 && position / SERVER_EVERY > skipped.length + placed && serverQueue[placed]) {
+      deck.push({ kind: "server", server: serverQueue[placed] });
+      placed += 1;
+    }
+    deck.push({ kind: "player", player });
+  });
+  const [squadKey, setSquadKey] = useState(0);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
       <TopBar title="Matchmaking" />
-      <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 999, backgroundColor: "#0e1648", borderWidth: 2, borderColor: color.gold }}>
-        {(["rivals", "servers"] as Mode[]).map((m) => (
+      <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 999, backgroundColor: "#0c1230", borderWidth: 1, borderColor: color.border }}>
+        {(["rivals", "squads"] as Mode[]).map((m) => (
           <Pressable key={m} onPress={() => setMode(m)} style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: "center", overflow: "hidden" }} accessibilityRole="tab" accessibilityState={{ selected: mode === m }}>
-            {mode === m ? <LinearGradient colors={gloss.blue} style={StyleSheet.absoluteFill} /> : null}
-            <Text style={{ fontFamily: font.heading, fontSize: 14, color: mode === m ? "#fff" : color.muted }}>{m === "rivals" ? "TEAMMATES" : "SERVERS"}</Text>
+            {mode === m ? <LinearGradient colors={gloss.red} style={StyleSheet.absoluteFill} /> : null}
+            <Text style={{ fontFamily: font.heading, fontSize: 14, color: mode === m ? "#fff" : color.muted }}>{m === "rivals" ? "TEAMMATES" : "SQUADS"}</Text>
           </Pressable>
         ))}
       </View>
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: 30 }}
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor="#fff" onRefresh={async () => { setRefreshing(true); await load(); setSkipped([]); setRefreshing(false); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor="#fff" onRefresh={async () => { setRefreshing(true); await load(); setSkipped([]); setSeen(0); setSquadKey((k) => k + 1); setRefreshing(false); }} />}
         scrollEventThrottle={64}
         onScroll={(e) => {
           const y = e.nativeEvent.contentOffset.y;
@@ -75,25 +95,33 @@ export default function Matchmaking() {
         {mode === "rivals" ? (
           players === null ? null : (
             <SwipeDeck
-              entries={players}
-              keyOf={(p) => p.id}
-              render={(p) => <PlayerCard player={p} />}
-              onDecide={swipe}
+              entries={deck}
+              keyOf={(e) => (e.kind === "player" ? `p-${e.player.id}` : `s-${e.server.id}`)}
+              render={(e) =>
+                e.kind === "player" ? (
+                  <PlayerCard player={e.player} />
+                ) : (
+                  <View style={{ gap: 6 }}>
+                    <Text style={{ fontFamily: font.bold, fontSize: 12, letterSpacing: 1, color: color.gold }}>FEATURED SERVER</Text>
+                    <ServerCard server={e.server} now={now} scrollTick={scrollTick} onJoin={(server) => Alert.alert(server.name, server.connect || "Search for this server in your game to join.")} />
+                  </View>
+                )
+              }
+              onDecide={(e, yes) => {
+                if (e.kind === "player") {
+                  setSeen((n) => n + 1);
+                  return swipe(e.player, yes);
+                }
+                if (yes) Alert.alert(e.server.name, e.server.connect || "Search for this server in your game to join.");
+                setSkipped((list) => [...list, e.server.id]);
+              }}
               yesLabel="MATCH"
               noLabel="PASS"
-              empty={<EmptyDeck title="You've seen everyone for now" text="New players join all the time. Pull down to check again." action={<Button label="Check again" kind="ghost" onPress={load} style={{ marginTop: 14, paddingHorizontal: 28 }} />} />}
+              empty={<EmptyDeck title="You've seen everyone for now" text="New players join all the time. Pull down to check again, or try Squads." action={<Button label="Check again" kind="ghost" onPress={load} style={{ marginTop: 14, paddingHorizontal: 28 }} />} />}
             />
           )
-        ) : servers === null ? null : (
-          <SwipeDeck
-            entries={serverDeck}
-            keyOf={(s) => s.id}
-            render={(s) => <ServerCard server={s} now={now} scrollTick={scrollTick} onJoin={(server) => Alert.alert(server.name, server.connect || "Search for this server in Rust to join.")} />}
-            onDecide={(s, yes) => { if (yes) Alert.alert(s.name, s.connect || "Search for this server in Rust to join."); setSkipped((list) => [...list, s.id]); }}
-            yesLabel="JOIN"
-            noLabel="SKIP"
-            empty={<EmptyDeck title="No more servers" text="Servers listed by their owners show up here." action={<Button label="Start over" kind="ghost" onPress={() => setSkipped([])} style={{ marginTop: 14, paddingHorizontal: 28 }} />} />}
-          />
+        ) : (
+          <Squads refreshKey={squadKey} now={now} />
         )}
       </ScrollView>
     </SafeAreaView>

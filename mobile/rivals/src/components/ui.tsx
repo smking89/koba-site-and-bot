@@ -13,8 +13,8 @@ export function Body({ children, muted, style }: { children: ReactNode; muted?: 
   return <Text style={[{ fontFamily: font.body, fontSize: 15, lineHeight: 22, color: muted ? color.muted : color.soft }, style]}>{children}</Text>;
 }
 
-type ButtonKind = "red" | "white" | "ghost" | "blue" | "green" | "gold" | "purple";
-const BUTTON_GLOSS: Record<ButtonKind, readonly [string, string]> = { red: gloss.red, white: gloss.purple, blue: gloss.blue, green: gloss.green, gold: gloss.gold, purple: gloss.purple, ghost: gloss.panelDark };
+type ButtonKind = "red" | "white" | "ghost" | "blue" | "green" | "gold";
+const BUTTON_GLOSS: Record<ButtonKind, readonly [string, string]> = { red: gloss.red, white: gloss.blue, blue: gloss.blue, green: gloss.green, gold: gloss.gold, ghost: gloss.panelDark };
 
 /** A glossy pill button: gradient body, dark outline, a light shine across the top. */
 export function Button({ label, onPress, kind = "red", busy, disabled, style }: { label: string; onPress: () => void; kind?: ButtonKind; busy?: boolean; disabled?: boolean; style?: ViewStyle }) {
@@ -33,10 +33,10 @@ export function Button({ label, onPress, kind = "red", busy, disabled, style }: 
   );
 }
 
-/** The kit's panel: a blue gradient card with a gold rim. */
-export function Panel({ children, style, dark }: { children: ReactNode; style?: ViewStyle | ViewStyle[]; dark?: boolean }) {
+/** The kit's panel: a blue gradient card. `highlight` gives it the gold rim (your card, the streak card). */
+export function Panel({ children, style, dark, highlight }: { children: ReactNode; style?: ViewStyle | ViewStyle[]; dark?: boolean; highlight?: boolean }) {
   return (
-    <View style={[styles.panel, style]}>
+    <View style={[styles.panel, highlight && styles.panelGold, style]}>
       <LinearGradient colors={dark ? gloss.panelDark : gloss.panel} style={[StyleSheet.absoluteFill, { borderRadius: 20 }]} />
       {children}
     </View>
@@ -74,8 +74,9 @@ export const styles = StyleSheet.create({
   button: { minHeight: 54, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 22, borderWidth: 2.5, borderColor: "#0c1450", overflow: "hidden" },
   shine: { position: "absolute", top: 3, left: 14, right: 14, height: "38%", borderRadius: 999, backgroundColor: "rgba(255,255,255,0.28)" },
   buttonText: { color: "#fff", fontFamily: font.heading, fontSize: 17, letterSpacing: 0.4, textShadowColor: "rgba(10,16,60,0.7)", textShadowOffset: { width: 0, height: 1.5 }, textShadowRadius: 2 },
-  panel: { borderRadius: 20, borderWidth: 2.5, borderColor: color.gold, overflow: "hidden" },
+  panel: { borderRadius: 20, borderWidth: 1, borderColor: "rgba(120,150,255,0.25)", overflow: "hidden" },
+  panelGold: { borderWidth: 2.5, borderColor: color.gold },
   label: { color: color.soft, fontFamily: font.medium, fontSize: 13 },
   hint: { color: color.faint, fontFamily: font.body, fontSize: 12, lineHeight: 17 },
-  input: { height: 50, borderRadius: 14, paddingHorizontal: 14, backgroundColor: "#0e1748", borderWidth: 2, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 16 },
+  input: { height: 50, borderRadius: 14, paddingHorizontal: 14, backgroundColor: "#0c1230", borderWidth: 1.5, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 16 },
 });

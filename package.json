@@ -43,6 +43,7 @@
     "playfab:check": "node scripts/check-playfab.mjs",
     "achievements:check": "node scripts/check-achievements.mjs",
     "streaks:check": "node --experimental-strip-types scripts/check-streaks.mjs",
+    "squads:check": "node --experimental-strip-types scripts/check-squads.mjs",
     "apache:check": "node scripts/check-apache-rules.mjs",
     "ops:smoke": "scripts/reboot-smoke-test.sh",
     "ops:backup": "scripts/backup-koba.sh",

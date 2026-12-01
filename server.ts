@@ -38,6 +38,7 @@ import { steamLoginUrl, steamReady, steamSync, steamVerify } from "./steam.ts";
 import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblReady, xblSync } from "./xboxlive.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
+import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
@@ -5089,6 +5090,28 @@ async function handleRequest(req: any, res: any) {
     const avatarOf = (id: string) => db.profileImages?.[`account:${id}`]?.avatar;
     const newId = () => randomUUID().slice(0, 12);
     const store = db as any;
+    // Squads (squads.ts): looking-for-group posts. Joining opens a chat with the poster.
+    if (path === "/api/rivals/squads" && req.method === "GET") {
+      return json(res, 200, { ok: true, squads: squadList(store, account, avatarOf, now) });
+    }
+    if (path === "/api/rivals/squads" && req.method === "POST") {
+      const result = squadPost(store, account, (await readBody(req)) ?? {}, now, newId);
+      if (!result.ok) return json(res, 400, result);
+      save();
+      return json(res, 200, { ok: true, squads: squadList(store, account, avatarOf, now) });
+    }
+    const squadAction = /^\/api\/rivals\/squads\/([\w-]+)\/(join|remove)$/.exec(path);
+    if (squadAction && req.method === "POST") {
+      if (squadAction[2] === "remove") {
+        squadRemove(store, account, squadAction[1]);
+        save();
+        return json(res, 200, { ok: true, squads: squadList(store, account, avatarOf, now) });
+      }
+      const result = squadJoin(store, account, squadAction[1], now, newId);
+      if (!result.ok) return json(res, 404, result);
+      save();
+      return json(res, 200, result);
+    }
     if (path === "/api/rivals/deck" && req.method === "GET") {
       return json(res, 200, { ok: true, players: rivalsDeck(store, account, { family: url.searchParams.get("family") || "all" }, avatarOf, now) });
     }

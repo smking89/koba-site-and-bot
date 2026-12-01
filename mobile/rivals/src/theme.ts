@@ -1,32 +1,30 @@
-// KOBA Rivals look: glossy, colourful game UI (deep navy, bright blue panels with gold rims, candy-coloured buttons),
-// matching the rewards art in assets/kit.
+// KOBA Rivals look: the rewards kit's glossy style on one calm palette.
+// Deep navy (near black) background, blue only for panels, KOBA red for actions and the active tab (it matches the
+// logo), gold only for rewards (streaks, KOBA Score, badges), green for "yes / done". No purple or pink.
 export const color = {
-  bg: "#0b1033",
-  surface: "#16236b",
-  surface2: "#1d2f86",
-  border: "#3550c4",
+  bg: "#070a18",
+  surface: "#111a3d",
+  surface2: "#17224d",
+  border: "#25336b",
   text: "#ffffff",
-  soft: "#dbe4ff",
-  muted: "#9fb0e8",
-  faint: "#7083c9",
-  red: "#ff3d5a",
-  green: "#3ee08a",
-  gold: "#ffcc33",
-  blue: "#2fb8ff",
-  purple: "#9b5cff",
-  orange: "#ff9a1f",
+  soft: "#d7dbe6",
+  muted: "#9aa1b5",
+  faint: "#6b7286",
+  red: "#f80801",
+  green: "#2fd27a",
+  gold: "#ffc531",
+  blue: "#3b82f6",
 };
 
 /** Gradients for panels and buttons: light at the top, deeper at the bottom, like the kit's glossy pieces. */
 export const gloss = {
-  panel: ["#2a52d6", "#162a86"] as const,
-  panelDark: ["#1b2c7c", "#111a55"] as const,
-  blue: ["#5fd8ff", "#1c8ff0"] as const,
-  red: ["#ff7a8f", "#e8173f"] as const,
-  green: ["#6ef0a6", "#18b86a"] as const,
-  gold: ["#ffe27a", "#f5a312"] as const,
-  purple: ["#c08bff", "#7a3df0"] as const,
-  grey: ["#8a93b8", "#5a6287"] as const,
+  panel: ["#1d3a9e", "#13235f"] as const,
+  panelDark: ["#151f4a", "#0d1433"] as const,
+  red: ["#ff4b3e", "#d40800"] as const,
+  green: ["#4fe395", "#16a85b"] as const,
+  gold: ["#ffe17a", "#f0a10f"] as const,
+  blue: ["#4f94ff", "#1f5fd6"] as const,
+  grey: ["#6f7790", "#4a5169"] as const,
 };
 
 export const font = {

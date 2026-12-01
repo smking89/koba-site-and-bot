@@ -32,7 +32,7 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: "#fff",
         tabBarInactiveTintColor: color.faint,
-        tabBarStyle: { backgroundColor: "#0e1648", borderTopColor: color.gold, borderTopWidth: 2, height: 62 + insets.bottom, paddingTop: 6, paddingBottom: insets.bottom + 4 },
+        tabBarStyle: { backgroundColor: "#0a0f26", borderTopColor: color.border, borderTopWidth: 1, height: 62 + insets.bottom, paddingTop: 6, paddingBottom: insets.bottom + 4 },
         tabBarLabelStyle: { fontFamily: font.heading, fontSize: 11, lineHeight: 15, paddingBottom: 2 },
         sceneStyle: { backgroundColor: color.bg },
       }}

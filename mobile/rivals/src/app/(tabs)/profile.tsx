@@ -34,9 +34,9 @@ export default function Profile() {
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
       <TopBar title="Profile" right={<Pressable onPress={() => router.push("/settings")} accessibilityLabel="Settings" hitSlop={8}><Gear size={24} color="#fff" /></Pressable>} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 30 }}>
-        <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} />
+        <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} highlight />
         <Pressable onPress={() => router.push("/checkin")} accessibilityRole="button" accessibilityLabel="Daily streak">
-          <Panel style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 14 }}>
+          <Panel highlight style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 14 }}>
             <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 64, height: 64 }} contentFit="contain" />
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={{ fontFamily: font.heading, fontSize: 20, color: "#fff" }}>{streak?.current ? `${streak.current}-day streak` : "Start your streak"}</Text>
