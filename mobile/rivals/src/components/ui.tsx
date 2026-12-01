@@ -2,7 +2,8 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
-import { color, font } from "@/theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { color, font, gloss } from "@/theme";
 
 export function Title({ children, size = 26 }: { children: ReactNode; size?: number }) {
   return <Text style={{ fontFamily: font.heading, fontSize: size, color: color.text, lineHeight: size * 1.1 }}>{children}</Text>;
@@ -12,17 +13,33 @@ export function Body({ children, muted, style }: { children: ReactNode; muted?: 
   return <Text style={[{ fontFamily: font.body, fontSize: 15, lineHeight: 22, color: muted ? color.muted : color.soft }, style]}>{children}</Text>;
 }
 
-export function Button({ label, onPress, kind = "red", busy, disabled, style }: { label: string; onPress: () => void; kind?: "red" | "white" | "ghost"; busy?: boolean; disabled?: boolean; style?: ViewStyle }) {
+type ButtonKind = "red" | "white" | "ghost" | "blue" | "green" | "gold" | "purple";
+const BUTTON_GLOSS: Record<ButtonKind, readonly [string, string]> = { red: gloss.red, white: gloss.purple, blue: gloss.blue, green: gloss.green, gold: gloss.gold, purple: gloss.purple, ghost: gloss.panelDark };
+
+/** A glossy pill button: gradient body, dark outline, a light shine across the top. */
+export function Button({ label, onPress, kind = "red", busy, disabled, style }: { label: string; onPress: () => void; kind?: ButtonKind; busy?: boolean; disabled?: boolean; style?: ViewStyle }) {
   const off = disabled || busy;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: off }}
       onPress={off ? undefined : onPress}
-      style={({ pressed }) => [styles.button, styles[kind], off && { opacity: 0.5 }, pressed && { opacity: 0.8 }, style]}
+      style={({ pressed }) => [styles.button, off && { opacity: 0.55 }, pressed && { transform: [{ scale: 0.97 }] }, style]}
     >
-      {busy ? <ActivityIndicator color={kind === "white" ? "#000" : "#fff"} /> : <Text style={[styles.buttonText, kind === "white" && { color: "#000" }]}>{label}</Text>}
+      <LinearGradient colors={off ? gloss.grey : BUTTON_GLOSS[kind]} style={[StyleSheet.absoluteFill, { borderRadius: 999 }]} />
+      <View style={styles.shine} pointerEvents="none" />
+      <View style={{ position: "relative", zIndex: 1 }}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{label}</Text>}</View>
     </Pressable>
+  );
+}
+
+/** The kit's panel: a blue gradient card with a gold rim. */
+export function Panel({ children, style, dark }: { children: ReactNode; style?: ViewStyle | ViewStyle[]; dark?: boolean }) {
+  return (
+    <View style={[styles.panel, style]}>
+      <LinearGradient colors={dark ? gloss.panelDark : gloss.panel} style={[StyleSheet.absoluteFill, { borderRadius: 20 }]} />
+      {children}
+    </View>
   );
 }
 
@@ -54,12 +71,11 @@ export function Avatar({ src, size = 64 }: { src?: string; size?: number }) {
 export const LOGO = require("../../assets/koba-mark.png");
 
 export const styles = StyleSheet.create({
-  button: { minHeight: 52, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
-  red: { backgroundColor: color.red },
-  white: { backgroundColor: "#fff" },
-  ghost: { backgroundColor: color.surface2, borderWidth: 1, borderColor: color.border },
-  buttonText: { color: "#fff", fontFamily: font.bold, fontSize: 16 },
+  button: { minHeight: 54, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 22, borderWidth: 2.5, borderColor: "#0c1450", overflow: "hidden" },
+  shine: { position: "absolute", top: 3, left: 14, right: 14, height: "38%", borderRadius: 999, backgroundColor: "rgba(255,255,255,0.28)" },
+  buttonText: { color: "#fff", fontFamily: font.heading, fontSize: 17, letterSpacing: 0.4, textShadowColor: "rgba(10,16,60,0.7)", textShadowOffset: { width: 0, height: 1.5 }, textShadowRadius: 2 },
+  panel: { borderRadius: 20, borderWidth: 2.5, borderColor: color.gold, overflow: "hidden" },
   label: { color: color.soft, fontFamily: font.medium, fontSize: 13 },
   hint: { color: color.faint, fontFamily: font.body, fontSize: 12, lineHeight: 17 },
-  input: { height: 48, borderRadius: 12, paddingHorizontal: 14, backgroundColor: color.surface2, borderWidth: 1, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 16 },
+  input: { height: 50, borderRadius: 14, paddingHorizontal: 14, backgroundColor: "#0e1748", borderWidth: 2, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 16 },
 });

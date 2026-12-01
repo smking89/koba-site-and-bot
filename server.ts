@@ -37,6 +37,7 @@ import { achievementsView, applySync, emptyAchievements, kobaScore, unlinkPlatfo
 import { steamLoginUrl, steamReady, steamSync, steamVerify } from "./steam.ts";
 import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblReady, xblSync } from "./xboxlive.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
+import { checkIn, streakView, type Streak } from "./streaks.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
 import { createServer } from "node:http";
@@ -4872,6 +4873,34 @@ async function handleRequest(req: any, res: any) {
     } catch (err) {
       return fail(err instanceof Error ? err.message : "Sign-in failed.");
     }
+  }
+
+  // ── Daily streaks (streaks.ts): the app checks in once a day; milestones unlock badges that add to the KOBA Score ──
+  if (path === "/api/streak" && req.method === "GET") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    return json(res, 200, { ok: true, ...streakView((account as any).streak, Date.now()) });
+  }
+
+  if (path === "/api/streak/checkin" && req.method === "POST") {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const now = Date.now();
+    const result = checkIn((account as any).streak as Streak | undefined, now);
+    if (result.counted) {
+      (account as any).streak = result.streak;
+      if (result.reached) audit(account.email || account.name, "Streak milestone", `${result.reached}-day streak`);
+      save();
+      // The new badge changes the KOBA Score; PlayFab also keeps the streak itself.
+      publishScore(account)
+        .then(() => {
+          const entity = (account as any).playfabEntityId;
+          if (entity && playfabReady()) return playfabSetStats(entity, { streak: result.streak.current, longest_streak: result.streak.longest });
+        })
+        .then(() => save())
+        .catch(() => undefined);
+    }
+    return json(res, 200, { ok: true, counted: result.counted, reached: result.reached, usedGrace: result.usedGrace, ...streakView((account as any).streak, now) });
   }
 
   // ── Achievements: connect Steam / Xbox, see your achievements and KOBA Score, refresh, disconnect ──

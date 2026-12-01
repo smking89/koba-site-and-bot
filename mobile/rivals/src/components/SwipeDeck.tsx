@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Check, X } from "lucide-react-native";
-import { color, font } from "@/theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { color, font, gloss } from "@/theme";
 
 const THRESHOLD = 110;
 
@@ -70,11 +71,15 @@ export function SwipeDeck<T>({ entries, keyOf, render, onDecide, yesLabel, noLab
         </Animated.View>
       </View>
       <View style={styles.actions}>
-        <Pressable style={[styles.round, { borderColor: color.red }]} onPress={() => decide(false)} accessibilityLabel={noLabel}>
-          <X size={30} color={color.red} strokeWidth={2.6} />
+        <Pressable style={styles.round} onPress={() => decide(false)} accessibilityLabel={noLabel}>
+          <LinearGradient colors={gloss.red} style={[StyleSheet.absoluteFill, { borderRadius: 40 }]} />
+          <View style={styles.roundShine} pointerEvents="none" />
+          <View style={styles.roundIcon}><X size={34} color="#fff" strokeWidth={3} /></View>
         </Pressable>
-        <Pressable style={[styles.round, { borderColor: color.green }]} onPress={() => decide(true)} accessibilityLabel={yesLabel}>
-          <Check size={30} color={color.green} strokeWidth={2.6} />
+        <Pressable style={styles.round} onPress={() => decide(true)} accessibilityLabel={yesLabel}>
+          <LinearGradient colors={gloss.green} style={[StyleSheet.absoluteFill, { borderRadius: 40 }]} />
+          <View style={styles.roundShine} pointerEvents="none" />
+          <View style={styles.roundIcon}><Check size={34} color="#fff" strokeWidth={3} /></View>
         </Pressable>
       </View>
     </View>
@@ -83,7 +88,10 @@ export function SwipeDeck<T>({ entries, keyOf, render, onDecide, yesLabel, noLab
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", justifyContent: "center", gap: 28, marginTop: 18 },
-  round: { width: 68, height: 68, borderRadius: 34, borderWidth: 2, alignItems: "center", justifyContent: "center" },
+  round: { width: 74, height: 74, borderRadius: 40, borderWidth: 3, borderColor: "#0c1450", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  // Above the gradient (on the web, positioned layers paint over plain ones).
+  roundIcon: { position: "relative", zIndex: 1 },
+  roundShine: { position: "absolute", top: 5, left: 12, right: 12, height: "36%", borderRadius: 40, backgroundColor: "rgba(255,255,255,0.3)" },
   stamp: { position: "absolute", top: 24, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 3, borderRadius: 8, fontFamily: font.heading, fontSize: 26, letterSpacing: 2 },
   yes: { left: 20, color: color.green, borderColor: color.green, transform: [{ rotate: "-12deg" }] },
   no: { right: 20, color: color.red, borderColor: color.red, transform: [{ rotate: "12deg" }] },

@@ -151,7 +151,7 @@ try {
   await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
   providerPort = provider.address().port;
 
-  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "session-store.ts", "playfab.ts", "achievements.ts", "steam.ts", "xboxlive.ts", "secret-box.ts"]) cpSync(join(ROOT, file), join(temp, file));
+  for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "session-store.ts", "playfab.ts", "achievements.ts", "steam.ts", "xboxlive.ts", "secret-box.ts", "streaks.ts"]) cpSync(join(ROOT, file), join(temp, file));
   symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 
   const env = {

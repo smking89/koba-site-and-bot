@@ -12,7 +12,7 @@ export function TopBar({ title, right }: { title: string; right?: ReactNode }) {
       <Pressable onPress={() => router.navigate("/(tabs)")} accessibilityLabel="KOBA Rivals home" hitSlop={8}>
         <Image source={LOGO} style={{ width: 34, height: 34 }} contentFit="contain" />
       </Pressable>
-      <Text style={{ flex: 1, textAlign: "center", fontFamily: font.bold, fontSize: 18, color: "#fff" }}>{title}</Text>
+      <Text style={{ flex: 1, textAlign: "center", fontFamily: font.heading, fontSize: 20, color: "#fff", textShadowColor: "rgba(10,16,60,0.8)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 2 }}>{title}</Text>
       <View style={{ minWidth: 34, alignItems: "flex-end", flexDirection: "row", gap: 14, justifyContent: "flex-end" }}>{right}</View>
     </View>
   );

@@ -9,7 +9,7 @@
  * Art: the flat "Koba Marks" set in public/assets/badges/<art>.svg (158 marks; catalog.json lists them all).
  */
 
-export type BadgeFamily = "role" | "founder" | "membership" | "verified" | "loyalty" | "recognition";
+export type BadgeFamily = "role" | "founder" | "membership" | "verified" | "loyalty" | "recognition" | "streak";
 
 export type BadgeDef = {
   id: string;
@@ -23,6 +23,8 @@ export type BadgeDef = {
   grantOnly?: boolean;
   /** The Koba Mark file in public/assets/badges/, when it differs from the id. */
   art?: string;
+  /** A full art path instead of a Koba Mark (streak badges use the rewards art in public/assets/streaks/). */
+  artUrl?: string;
 };
 
 export type EarnedBadge = { id: string; at: number };
@@ -38,6 +40,8 @@ type AccountLike = {
   planStatus?: string;
   planTrial?: boolean;
   planLifetime?: "pro" | "max" | null;
+  /** Daily streak (streaks.ts): when each streak milestone was first reached. */
+  streak?: { milestones?: Partial<Record<number, number>> };
   chargebackDisputes?: string[];
   consoles?: Record<string, { linkedAt?: number } | undefined>;
   console?: { linkedAt?: number };
@@ -68,13 +72,17 @@ export const BADGES: BadgeDef[] = [
   { id: "loyal-2", family: "loyalty", tier: 1, name: "Bud", how: "A KOBA member for 2 months." },
   { id: "loyal-1", family: "loyalty", tier: 1, name: "Sprout", how: "A KOBA member for 1 month." },
   { id: "loyal-0", family: "loyalty", tier: 0, name: "Seed", how: "Joined KOBA." },
+  { id: "streak-30", family: "streak", tier: 4, name: "Phoenix Streak", how: "Checked in to KOBA 30 days in a row.", artUrl: "/assets/streaks/streak-30.png" },
+  { id: "streak-14", family: "streak", tier: 3, name: "Gold Streak", how: "Checked in to KOBA 14 days in a row.", artUrl: "/assets/streaks/streak-14.png" },
+  { id: "streak-7", family: "streak", tier: 2, name: "Silver Streak", how: "Checked in to KOBA 7 days in a row.", artUrl: "/assets/streaks/streak-7.png" },
+  { id: "streak-3", family: "streak", tier: 1, name: "Bronze Streak", how: "Checked in to KOBA 3 days in a row.", artUrl: "/assets/streaks/streak-3.png" },
   { id: "partner", family: "recognition", tier: 4, name: "Partner", how: "A KOBA partner server or creator.", grantOnly: true },
   { id: "bug-hunter", family: "recognition", tier: 3, name: "Bug Hunter", how: "Found and reported a bug that KOBA fixed.", grantOnly: true },
   { id: "early-supporter", family: "recognition", tier: 3, name: "Early Supporter", how: "Supported KOBA in its first months.", grantOnly: true },
 ];
 
 export const BADGE_BY_ID = new Map(BADGES.map((badge) => [badge.id, badge]));
-const FAMILY_ORDER: BadgeFamily[] = ["role", "founder", "membership", "recognition", "verified", "loyalty"];
+const FAMILY_ORDER: BadgeFamily[] = ["role", "founder", "membership", "recognition", "streak", "verified", "loyalty"];
 const LOYALTY: [string, number][] = [["loyal-60", 1826], ["loyal-48", 1461], ["loyal-36", 1096], ["loyal-24", 730], ["loyal-12", 365],
   ["loyal-6", 182], ["loyal-3", 91], ["loyal-2", 60], ["loyal-1", 30], ["loyal-0", 0]];
 export const MAX_PINS = 6;
@@ -106,6 +114,12 @@ export function earnedBadges(account: AccountLike, opts: { staffDiscordIds?: Set
   const ageDays = (now - account.createdAt) / DAY;
   const step = LOYALTY.find(([, days]) => ageDays >= days);
   if (step) add(step[0], account.createdAt + step[1] * DAY);
+
+  // Streak milestones: every one reached stays, even after the streak breaks.
+  for (const days of [30, 14, 7, 3]) {
+    const at = account.streak?.milestones?.[days];
+    if (at) add(`streak-${days}`, at);
+  }
 
   for (const grant of opts.grants ?? []) {
     if (grant.accountId === account.id && !grant.revokedAt && BADGE_BY_ID.has(grant.badgeId) && !out.some((b) => b.id === grant.badgeId)) add(grant.badgeId, grant.at);
@@ -151,7 +165,7 @@ export function badgeView(account: AccountLike, opts: Parameters<typeof earnedBa
         family: def.family,
         tier: def.tier,
         how: def.how,
-        art: `/assets/badges/${def.art ?? def.id}.svg`,
+        art: def.artUrl ?? `/assets/badges/${def.art ?? def.id}.svg`,
         earnedAt: badge.at,
         rarity: opts.rarity?.get(def.id) ?? null,
         pinned: pins.includes(def.id),
@@ -178,5 +192,5 @@ export function cleanPins(ids: unknown, earned: EarnedBadge[]): { ok: true; pins
 
 /** The public catalog (for a "all badges" page and Rivals). */
 export function catalogView() {
-  return BADGES.map(({ id, family, tier, name, how, grantOnly, art }) => ({ id, family, tier, name, how, grantOnly: Boolean(grantOnly), art: `/assets/badges/${art ?? id}.svg` }));
+  return BADGES.map(({ id, family, tier, name, how, grantOnly, art, artUrl }) => ({ id, family, tier, name, how, grantOnly: Boolean(grantOnly), art: artUrl ?? `/assets/badges/${art ?? id}.svg` }));
 }

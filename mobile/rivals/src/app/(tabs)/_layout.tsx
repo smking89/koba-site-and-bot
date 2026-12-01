@@ -1,4 +1,6 @@
-import { Redirect, Tabs } from "expo-router";
+import { useEffect, useRef } from "react";
+import { Redirect, Tabs, router } from "expo-router";
+import { loadStreak } from "@/lib/streak";
 import { NavIcon, type NavIconName } from "@/components/NavIcon";
 import { useAuth } from "@/lib/auth";
 import { color, font } from "@/theme";
@@ -10,6 +12,16 @@ const tabIcon = (name: NavIconName) =>
 
 export default function TabLayout() {
   const { state } = useAuth();
+  // Once per app open: if today's check-in hasn't been claimed, show it.
+  const asked = useRef(false);
+  const signedIn = state.status === "signedIn";
+  useEffect(() => {
+    if (!signedIn || asked.current) return;
+    asked.current = true;
+    loadStreak().then((res) => {
+      if (res.ok && !res.checkedInToday) router.push("/checkin");
+    });
+  }, [signedIn]);
   if (state.status !== "signedIn") return <Redirect href="/" />;
   return (
     <Tabs
@@ -17,8 +29,8 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: "#fff",
         tabBarInactiveTintColor: color.faint,
-        tabBarStyle: { backgroundColor: color.bg, borderTopColor: color.border },
-        tabBarLabelStyle: { fontFamily: font.medium, fontSize: 11, lineHeight: 15, paddingBottom: 2 },
+        tabBarStyle: { backgroundColor: "#0e1648", borderTopColor: color.gold, borderTopWidth: 2, height: 66, paddingTop: 6 },
+        tabBarLabelStyle: { fontFamily: font.heading, fontSize: 11, lineHeight: 15, paddingBottom: 2 },
         sceneStyle: { backgroundColor: color.bg },
       }}
     >

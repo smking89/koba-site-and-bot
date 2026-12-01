@@ -36,6 +36,7 @@ export default function RootLayout() {
           <Stack.Screen name="username" />
           <Stack.Screen name="auth" />
           <Stack.Screen name="close-account" />
+          <Stack.Screen name="checkin" options={{ presentation: "modal", animation: "slide_from_bottom" }} />
         </Stack>
       </AuthProvider>
     </GestureHandlerRootView>

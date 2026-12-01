@@ -6,10 +6,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 import { Settings as Gear } from "lucide-react-native";
 import { TopBar } from "@/components/TopBar";
-import { PlayerCard } from "@/components/cards";
-import { Button } from "@/components/ui";
+import { Button, Panel } from "@/components/ui";
 import { siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
+import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
+import { PlayerCard, STREAK_ART } from "@/components/cards";
 import { useMe } from "@/lib/auth";
 import { REGION_LABEL, type Player } from "@/lib/types";
 import { color, font } from "@/theme";
@@ -23,12 +24,33 @@ export default function Profile() {
   };
   const page = me.account.username ? siteUrl(`/@${me.account.username}`) : "";
   const [ach, setAch] = useState<Achievements | null>(null);
-  useFocusEffect(useCallback(() => { loadAchievements().then((res) => res.ok && setAch(res)); }, []));
+  const [streak, setStreak] = useState<StreakState | null>(null);
+  useFocusEffect(useCallback(() => {
+    loadAchievements().then((res) => res.ok && setAch(res));
+    loadStreak().then((res) => res.ok && setStreak(res));
+  }, []));
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
       <TopBar title="Profile" right={<Pressable onPress={() => router.push("/settings")} accessibilityLabel="Settings" hitSlop={8}><Gear size={24} color="#fff" /></Pressable>} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 30 }}>
-        <PlayerCard player={card} />
+        <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} />
+        <Pressable onPress={() => router.push("/checkin")} accessibilityRole="button" accessibilityLabel="Daily streak">
+          <Panel style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 14 }}>
+            <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 64, height: 64 }} contentFit="contain" />
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={{ fontFamily: font.heading, fontSize: 20, color: "#fff" }}>{streak?.current ?? 0}-day streak</Text>
+              <Text style={{ fontFamily: font.body, fontSize: 13, color: "#dbe4ff" }}>
+                {streak?.checkedInToday ? "Checked in today." : "Tap to check in today."} Longest: {streak?.longest ?? 0}
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {MILESTONES.map((m) => (
+                  <Image key={m} source={STREAK_ART(m)} accessibilityLabel={`${MILESTONE_NAME[m]}${streak?.milestones?.[String(m) as "3"] ? "" : " (locked)"}`}
+                    style={{ width: 30, height: 30, opacity: streak?.milestones?.[String(m) as "3"] ? 1 : 0.25 }} contentFit="contain" />
+                ))}
+              </View>
+            </View>
+          </Panel>
+        </Pressable>
         {p.bio ? <Text style={{ fontFamily: font.body, fontSize: 15, color: color.soft, textAlign: "center" }}>{p.bio}</Text> : null}
         {ach && ach.recent.length ? (
           <View style={{ gap: 8 }}>
@@ -45,7 +67,7 @@ export default function Profile() {
             ))}
           </View>
         ) : (
-          <Button label="Connect Xbox or Steam to build your KOBA Score" kind="ghost" onPress={() => router.push("/settings")} />
+          <Button label="Connect Xbox or Steam" kind="purple" onPress={() => router.push("/settings")} />
         )}
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Button label="Edit profile" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/setup")} />

@@ -391,3 +391,4 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-pub__ach li span { font-size: 12.5px; color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-pub__ach li em { font-style: normal; font-weight: 700; color: var(--rv-red); }
 @media (min-width: 900px) { .rv-pub__ach { justify-self: end; } .rv-pub__ach .rv-pub__label, .rv-pub__achsum { text-align: right; } }
+.rv-pub__streak { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 4px 12px 4px 6px; border-radius: 999px; background: #111113; font-weight: 700; color: #ffcc33; }

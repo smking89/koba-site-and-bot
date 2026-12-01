@@ -4,9 +4,10 @@ import { LayoutAnimation, Linking, Pressable, StyleSheet, Text, View } from "rea
 import { Image } from "expo-image";
 import { Map as MapIcon, Play, Timer, X } from "lucide-react-native";
 import type { Player, Server, SocialKey, Socials } from "@/lib/types";
-import { color, font } from "@/theme";
+import { color, font, gloss } from "@/theme";
 import { BrandIcon, SocialIcon } from "./brand";
-import { Avatar } from "./ui";
+import { Avatar, Panel } from "./ui";
+import { LinearGradient } from "expo-linear-gradient";
 
 const n = (value: number) => value.toLocaleString("en-US");
 /** The slow grow and shrink of an opened map. */
@@ -29,7 +30,7 @@ function Stat({ label, value, red }: { label: string; value: string | number; re
   return (
     <View style={{ width: "50%", paddingVertical: 8 }}>
       <Text style={s.statLabel}>{label}</Text>
-      <Text style={[s.statValue, red && { color: color.red }]}>{value}</Text>
+      <Text style={[s.statValue, red && { color: color.gold }]}>{value}</Text>
     </View>
   );
 }
@@ -49,10 +50,14 @@ export function SocialRow({ socials }: { socials: Socials }) {
   );
 }
 
+/** The flame for a streak length: bronze from 1 day, silver from 7, gold from 14, the phoenix from 30. */
+export const STREAK_ART = (days: number) =>
+  days >= 30 ? require("../../assets/kit/streak-30.png") : days >= 14 ? require("../../assets/kit/streak-14.png") : days >= 7 ? require("../../assets/kit/streak-7.png") : require("../../assets/kit/streak-3.png");
+
 export function PlayerCard({ player, onProfile }: { player: Player; onProfile?: () => void }) {
   const kd = player.deaths ? player.kills / player.deaths : player.kills;
   return (
-    <View style={s.card}>
+    <Panel>
       <View style={s.head}>
         <View style={{ position: "absolute", left: 14, top: 14 }}><BrandIcon name={player.platform} size={18} /></View>
         {onProfile ? (
@@ -64,7 +69,15 @@ export function PlayerCard({ player, onProfile }: { player: Player; onProfile?: 
           <Avatar src={player.avatar} size={76} />
           {player.online ? <View style={s.online} /> : null}
         </View>
-        <Text style={s.name}>{player.name}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
+          <Text style={[s.name, { marginTop: 0 }]}>{player.name}</Text>
+          {player.streak ? (
+            <View style={s.streak} accessibilityLabel={`${player.streak}-day streak`}>
+              <Image source={STREAK_ART(player.streak)} style={{ width: 22, height: 22 }} contentFit="contain" />
+              <Text style={s.streakText}>{player.streak}</Text>
+            </View>
+          ) : null}
+        </View>
         <Text style={s.meta}>LVL <Text style={s.metaB}>{player.level}</Text>   EXP <Text style={s.metaB}>{n(player.exp)}</Text>   {player.region} {flagOf(player.country)}</Text>
         {player.tags.length ? <Text style={s.tags}>{[...player.tags, player.groupSize].join(" · ")}</Text> : null}
       </View>
@@ -79,7 +92,7 @@ export function PlayerCard({ player, onProfile }: { player: Player; onProfile?: 
         <Stat label="Play Time" value={`${n(player.hours)}h`} />
         <Stat label="Group" value={player.groupSize} />
       </View>
-    </View>
+    </Panel>
   );
 }
 
@@ -99,7 +112,7 @@ export function ServerCard({ server, now, onJoin, scrollTick = 0 }: { server: Se
   })();
   const progress = Math.min(1, Math.max(0, (now - server.lastWipeAt) / Math.max(1, server.wipeAt - server.lastWipeAt)));
   return (
-    <View style={s.card}>
+    <Panel>
       <View style={[s.map, open && width ? { height: width } : null]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
         {server.mapImage ? <Image source={server.mapImage} style={StyleSheet.absoluteFill} contentFit="cover" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: "#1d2b2a" }]} />}
         {!open ? <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.35)" }]} /> : null}
@@ -151,25 +164,27 @@ export function ServerCard({ server, now, onJoin, scrollTick = 0 }: { server: Se
           <SocialRow socials={server.socials} />
           {onJoin ? (
             <Pressable style={s.join} onPress={() => onJoin(server)} accessibilityRole="button">
-              <Play size={14} color="#fff" fill="#fff" />
-              <Text style={{ color: "#fff", fontFamily: font.bold, fontSize: 14 }}>Join Server</Text>
+              <LinearGradient colors={gloss.green} style={[StyleSheet.absoluteFill, { borderRadius: 999 }]} />
+              <View style={{ position: "relative", zIndex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Play size={14} color="#fff" fill="#fff" />
+                <Text style={{ color: "#fff", fontFamily: font.bold, fontSize: 14 }}>Join Server</Text>
+              </View>
             </Pressable>
           ) : null}
         </View>
       </View>
-    </View>
+    </Panel>
   );
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: color.surface, borderRadius: 18, borderWidth: 1, borderColor: color.border, overflow: "hidden" },
   head: { alignItems: "center", paddingTop: 22, paddingBottom: 14, paddingHorizontal: 16 },
-  online: { position: "absolute", right: 2, bottom: 2, width: 14, height: 14, borderRadius: 7, backgroundColor: color.green, borderWidth: 2, borderColor: color.surface },
-  name: { marginTop: 10, fontFamily: font.bold, fontSize: 20, color: "#fff" },
+  online: { position: "absolute", right: 2, bottom: 2, width: 16, height: 16, borderRadius: 8, backgroundColor: color.green, borderWidth: 2.5, borderColor: "#162a86" },
+  name: { marginTop: 10, fontFamily: font.heading, fontSize: 22, color: "#fff", textShadowColor: "rgba(10,16,60,0.7)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 2 },
   meta: { marginTop: 4, fontFamily: font.body, fontSize: 13, color: color.muted },
   metaB: { fontFamily: font.bold, color: "#fff" },
   tags: { marginTop: 6, fontFamily: font.body, fontSize: 13, color: color.soft, textAlign: "center" },
-  divider: { height: 1, backgroundColor: color.border, marginHorizontal: 16 },
+  divider: { height: 2, backgroundColor: "rgba(255,204,51,0.35)", marginHorizontal: 16, borderRadius: 1 },
   stats: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 20, paddingVertical: 8 },
   statsTight: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 4 },
   statLabel: { fontFamily: font.body, fontSize: 12.5, color: color.muted },
@@ -186,6 +201,8 @@ const s = StyleSheet.create({
   small: { fontFamily: font.body, fontSize: 13, color: color.muted },
   track: { marginTop: 8, height: 3, borderRadius: 2, backgroundColor: color.border },
   fill: { height: 3, borderRadius: 2, backgroundColor: "#fff" },
-  hashtag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: color.surface2, color: "#fff", fontFamily: font.medium, fontSize: 13 },
-  join: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: color.red, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
+  hashtag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: "rgba(12,20,80,0.55)", color: "#fff", fontFamily: font.medium, fontSize: 13, overflow: "hidden" },
+  join: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 2, borderColor: "#0c1450", overflow: "hidden" },
+  streak: { flexDirection: "row", alignItems: "center", gap: 2, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: "rgba(12,20,80,0.6)" },
+  streakText: { fontFamily: font.heading, fontSize: 14, color: color.gold },
 });

@@ -23,6 +23,8 @@ type PublicPlayer = {
   avatar?: string;
   /** One set across every game and platform, from PlayFab: score (the KOBA Score), level, kills, wins, hours… */
   stats: Record<string, number>;
+  /** Days in a row they've checked in to KOBA, and their best. */
+  streak?: { current: number; longest: number };
   achievements?: {
     platforms: { platform: "xbox" | "steam" | "playstation"; name: string; games: number; unlocked: number; points: number }[];
     recent: { platform: "xbox" | "steam" | "playstation"; game: string; name: string; icon?: string; at: number; rarity?: number; points: number }[];
@@ -92,6 +94,12 @@ export function PublicProfile() {
             {PLATFORM_NAME[player.platform]} · {player.region} {flagOf(player.country)}
           </p>
           {player.bio ? <p className="rv-pub__bio">{player.bio}</p> : null}
+          {player.streak?.current ? (
+            <p className="rv-pub__streak">
+              <img src={`/assets/streaks/streak-${player.streak.current >= 30 ? 30 : player.streak.current >= 14 ? 14 : player.streak.current >= 7 ? 7 : 3}.png`} alt="" width={28} height={28} />
+              {player.streak.current}-day streak
+            </p>
+          ) : null}
 
           <KobaScore stats={player.stats} />
           {player.achievements?.recent.length ? <RecentAchievements list={player.achievements.recent} platforms={player.achievements.platforms} /> : null}

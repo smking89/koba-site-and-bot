@@ -7,6 +7,7 @@
  */
 
 import { kobaStats } from "./playfab.ts";
+import { streakView } from "./streaks.ts";
 
 export const RIVALS_PLATFORMS = ["playstation", "xbox", "steam"] as const;
 export const RIVALS_REGIONS = ["na", "eu", "oce", "asia-sa"] as const;
@@ -181,6 +182,8 @@ export function publicCard(account: AccountLike, avatar: string | undefined, now
     online: p.showOnline && now - (account.rivalsSeenAt ?? 0) < ONLINE_MS,
     bio: p.bio,
     ...kobaStats(account as any),
+    /** Days in a row the player has checked in (shown as a flame on the card). */
+    streak: streakView((account as any).streak, now).current,
     country: p.country,
     groupSize: p.groupSize,
     region: REGION_LABEL[p.region] ?? p.region,

@@ -50,7 +50,7 @@ check("JSON import accepts a list or { skins }", parseSkinImport('[{"name":"a"}]
 // ── staff flow ──────────────────────────────────────────────────────────────
 const discord = await startFakeDiscord();
 const temp = mkdtempSync(join(tmpdir(), "koba-skins-"));
-for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "session-store.ts", "playfab.ts", "achievements.ts", "steam.ts", "xboxlive.ts", "secret-box.ts", "account-lifecycle.ts"]) cpSync(join(ROOT, file), join(temp, file));
+for (const file of ["server.ts", "seed.ts", "catalog.ts", "catalog.json", "email-routing.mjs", "admin.ts", "kit-rcon.ts", "skins.ts", "badges.ts", "rivals.ts", "account-lifecycle.ts", "usernames.ts", "session-store.ts", "playfab.ts", "achievements.ts", "steam.ts", "xboxlive.ts", "secret-box.ts", "streaks.ts", "account-lifecycle.ts"]) cpSync(join(ROOT, file), join(temp, file));
 symlinkSync(join(ROOT, "public"), join(temp, "public"), "dir");
 symlinkSync(join(ROOT, "admin-ui"), join(temp, "admin-ui"), "dir");
 const port = 9750 + Math.floor(Math.random() * 40);

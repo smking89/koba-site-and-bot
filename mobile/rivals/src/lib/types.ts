@@ -24,6 +24,8 @@ export type Player = {
   tags: string[];
   socials: Socials;
   avatar?: string;
+  /** Days in a row the player has checked in. */
+  streak?: number;
 };
 
 export type Server = {

@@ -27,7 +27,7 @@ const ICONS: Record<NavIconName, { body: string; lines?: string; dots?: [number,
 export function NavIcon({ name, active, size = 26 }: { name: NavIconName; active: boolean; size?: number }) {
   const icon = ICONS[name];
   const ink = active ? color.red : color.faint;
-  const cut = color.bg;
+  const cut = "#0e1648";
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d={icon.body} fill={active ? ink : "none"} stroke={ink} strokeWidth={active ? 0 : 2} strokeLinecap="round" strokeLinejoin="round" />

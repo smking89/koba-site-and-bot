@@ -1,6 +1,6 @@
 // Matchmaking: swipe on teammates, or on servers.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, LayoutAnimation, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Alert, LayoutAnimation, Pressable, StyleSheet, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { TopBar } from "@/components/TopBar";
@@ -9,7 +9,8 @@ import { MAP_EASE, PlayerCard, ServerCard } from "@/components/cards";
 import { Button } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { Player, Server } from "@/lib/types";
-import { color, font } from "@/theme";
+import { LinearGradient } from "expo-linear-gradient";
+import { color, font, gloss } from "@/theme";
 
 type Mode = "rivals" | "servers";
 
@@ -54,10 +55,11 @@ export default function Matchmaking() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
       <TopBar title="Matchmaking" />
-      <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 14, backgroundColor: color.surface, borderWidth: 1, borderColor: color.border }}>
+      <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 999, backgroundColor: "#0e1648", borderWidth: 2, borderColor: color.gold }}>
         {(["rivals", "servers"] as Mode[]).map((m) => (
-          <Pressable key={m} onPress={() => setMode(m)} style={{ flex: 1, paddingVertical: 10, borderRadius: 10, backgroundColor: mode === m ? color.surface2 : "transparent", alignItems: "center" }} accessibilityRole="tab" accessibilityState={{ selected: mode === m }}>
-            <Text style={{ fontFamily: font.bold, fontSize: 14, color: mode === m ? "#fff" : color.muted }}>{m === "rivals" ? "TEAMMATES" : "SERVERS"}</Text>
+          <Pressable key={m} onPress={() => setMode(m)} style={{ flex: 1, paddingVertical: 10, borderRadius: 999, alignItems: "center", overflow: "hidden" }} accessibilityRole="tab" accessibilityState={{ selected: mode === m }}>
+            {mode === m ? <LinearGradient colors={gloss.blue} style={StyleSheet.absoluteFill} /> : null}
+            <Text style={{ fontFamily: font.heading, fontSize: 14, color: mode === m ? "#fff" : color.muted }}>{m === "rivals" ? "TEAMMATES" : "SERVERS"}</Text>
           </Pressable>
         ))}
       </View>
