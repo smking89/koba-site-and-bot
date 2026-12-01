@@ -132,7 +132,9 @@ export function rivalsMe(account: { id: string; name: string; email?: string; ko
 
 export type RivalsSwipe = { from: string; to: string; like: boolean; at: number };
 export type RivalsMatch = { id: string; a: string; b: string; at: number; closedAt?: number; readAt?: Record<string, number> };
-export type RivalsMessage = { id: string; matchId: string; from: string; text: string; at: number };
+/** A chat message: text, a GIF from KLIPY (checked by the server before it gets here), or both. */
+export type RivalsGif = { id: string; url: string; width: number; height: number };
+export type RivalsMessage = { id: string; matchId: string; from: string; text: string; at: number; gif?: RivalsGif };
 export type RivalsReport = { id: string; from: string; about: string; reason: string; detail: string; at: number };
 export type RivalsBlock = { from: string; to: string; at: number };
 
@@ -259,7 +261,7 @@ export function rivalsMatches(store: Store, me: AccountLike, avatarOf: (id: stri
         id: m.id,
         at: m.at,
         player: publicCard(other, avatarOf(other.id), now),
-        last: last ? { text: last.text, at: last.at, mine: last.from === me.id } : null,
+        last: last ? { text: last.text || (last.gif ? "GIF" : ""), at: last.at, mine: last.from === me.id } : null,
         unread: msgs.filter((x) => x.from !== me.id && x.at > readAt).length,
       };
     })
@@ -287,23 +289,23 @@ export function rivalsMessages(store: Store, me: AccountLike, matchId: string, n
   const m = myMatch(db, me, matchId);
   if (!m) return { ok: false as const, error: "That chat is closed." };
   m.readAt = { ...(m.readAt ?? {}), [me.id]: now };
-  const msgs = db.rivalsMessages.filter((x) => x.matchId === m.id).slice(-200).map((x) => ({ id: x.id, text: x.text, at: x.at, mine: x.from === me.id }));
+  const msgs = db.rivalsMessages.filter((x) => x.matchId === m.id).slice(-200).map((x) => ({ id: x.id, text: x.text, at: x.at, mine: x.from === me.id, ...(x.gif ? { gif: x.gif } : {}) }));
   return { ok: true as const, messages: msgs };
 }
 
-export function rivalsSend(store: Store, me: AccountLike, matchId: string, raw: unknown, now: number, newId: () => string) {
+export function rivalsSend(store: Store, me: AccountLike, matchId: string, raw: unknown, now: number, newId: () => string, gif?: RivalsGif | null) {
   const db = rivalsTables(store);
   const m = myMatch(db, me, matchId);
   if (!m) return { ok: false as const, error: "That chat is closed." };
   const text = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
-  if (!text) return { ok: false as const, error: "Type a message first." };
+  if (!text && !gif) return { ok: false as const, error: "Type a message first." };
   if (text.length > MAX_MESSAGE) return { ok: false as const, error: `Keep messages to ${MAX_MESSAGE} characters.` };
   const recent = db.rivalsMessages.filter((x) => x.from === me.id && now - x.at < 10_000).length;
   if (recent >= 8) return { ok: false as const, error: "Slow down a little." };
-  const msg: RivalsMessage = { id: newId(), matchId: m.id, from: me.id, text, at: now };
+  const msg: RivalsMessage = { id: newId(), matchId: m.id, from: me.id, text, at: now, ...(gif ? { gif } : {}) };
   db.rivalsMessages.push(msg);
   m.readAt = { ...(m.readAt ?? {}), [me.id]: now };
-  return { ok: true as const, message: { id: msg.id, text, at: now, mine: true } };
+  return { ok: true as const, message: { id: msg.id, text, at: now, mine: true, ...(gif ? { gif } : {}) } };
 }
 
 /** Unmatch: the chat closes for both, and neither shows in the other's deck again. */

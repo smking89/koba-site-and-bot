@@ -26,7 +26,7 @@ function makeGuild(id) {
           id: `chan-${(seq += 1)}`, name: options.name, type: options.type, overwrites: options.permissionOverwrites, sent: [],
           messages: { fetch: async () => new Collection(messages) },
           async send(payload) {
-            const message = { id: `msg-${(seq += 1)}`, author: { id: BOT }, embeds: payload.embeds.map((e) => e.data ?? e), files: payload.files };
+            const message = { id: `msg-${(seq += 1)}`, author: { id: BOT }, embeds: payload.embeds.map((e) => e.data ?? e), files: payload.files, delete: async () => { messages.delete(message.id); } };
             messages.set(message.id, message);
             this.sent.push(message);
             return message;
@@ -43,7 +43,7 @@ function makeGuild(id) {
 test('app previews: read-only channel, five pictures, posted once', async () => {
   const guild = makeGuild('200000000000000001');
   const client = { user: { id: BOT } };
-  assert.deepEqual(await syncAppPreviews(client, guild), { posted: true });
+  assert.deepEqual(await syncAppPreviews(client, guild), { posted: true, replaced: 0 });
   const channel = [...guild.channels.cache.values()].find((c) => c.name === APP_PREVIEWS_CHANNEL);
   assert.ok(channel, 'channel created');
   const everyone = channel.overwrites.find((o) => o.id === guild.id);
@@ -53,6 +53,17 @@ test('app previews: read-only channel, five pictures, posted once', async () => 
   assert.equal(channel.sent[0].files.length, 5);
   assert.deepEqual(await syncAppPreviews(client, guild), { posted: false }, 'not posted twice');
   assert.equal(channel.sent.length, 1);
+});
+
+test('a new version replaces the older previews post', async () => {
+  const guild = makeGuild('200000000000000001');
+  const client = { user: { id: BOT } };
+  await syncAppPreviews(client, guild);
+  const channel = [...guild.channels.cache.values()].find((c) => c.name === APP_PREVIEWS_CHANNEL);
+  const [first] = channel.sent;
+  first.embeds[0].footer.text = first.embeds[0].footer.text.replace(/previews · [^ ]+/, 'previews · 2020-01-01');
+  assert.deepEqual(await syncAppPreviews(client, guild), { posted: true, replaced: 1 });
+  assert.equal((await channel.messages.fetch()).size, 1, 'only the new post is left');
 });
 
 test('app previews: every picture file exists and the footer says KOBA, not KOBAbot or BETA', () => {

@@ -29,7 +29,7 @@ const TAB_EDGE = 19;
 const TABS: { id: Tab; label: string; title: string; icon: NavIconName }[] = [
   { id: "friends", label: "Friends", title: "Friends", icon: "friends" },
   { id: "match", label: "Match", title: "Matchmaking", icon: "match" },
-  { id: "chats", label: "Chats", title: "Chats", icon: "chats" },
+  { id: "chats", label: "Chat", title: "Chat", icon: "chats" },
   { id: "profile", label: "Profile", title: "Profile", icon: "profile" },
 ];
 

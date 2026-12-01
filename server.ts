@@ -37,6 +37,8 @@ import { achievementsView, applySync, emptyAchievements, kobaScore, unlinkPlatfo
 import { steamLoginUrl, steamReady, steamSync, steamVerify } from "./steam.ts";
 import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblPicture, xblReady, xblSync } from "./xboxlive.ts";
 import { discordPicture, fetchPicture, pictureOptions, type PictureSource } from "./pictures.ts";
+import { addToWaitlist, allowWaitlistRequest, cleanWaitlistEmail, type WaitlistEntry } from "./waitlist.ts";
+import { allowGifSearch, cleanSentGif, klipyCustomerId, klipyGifs, klipyReady, klipyShared } from "./klipy.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
 import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
@@ -624,6 +626,8 @@ function recordBillingAttempt(key: string) {
 const QUOTE_WINDOW_MS = 60 * 60_000;
 const QUOTE_MAX_REQUESTS = 3;
 const quoteRequests = new Map<string, number[]>();
+const waitlistRequests = new Map<string, number[]>();
+const gifSearches = new Map<string, number[]>();
 
 /**
  * The dashboard runs behind a proxy (Plesk nginx, or the Cloudflare tunnel here), so every request arrives from loopback
@@ -2770,7 +2774,9 @@ function performAction(a: Action, session?: Session | null): { ok: boolean; mess
       case "resetDemo": {
         // Accounts, plans and pages are real data, not part of the demo.
         const { accounts, publicPages, profileImages, quotes, blacklist, billingChanges, emailForwards, emailSenderHits, emailDeadLetters, emailLastWebhookAt } = db;
-        db = { ...createSeed(), accounts, publicPages, profileImages, quotes, blacklist, billingChanges, emailForwards, emailSenderHits, emailDeadLetters, emailLastWebhookAt };
+        // The launch email list is real sign-ups, not demo data: it survives a demo reset.
+        const waitlist = (db as any).waitlist;
+        db = { ...createSeed(), accounts, publicPages, profileImages, quotes, blacklist, billingChanges, emailForwards, emailSenderHits, emailDeadLetters, emailLastWebhookAt, ...(waitlist ? { waitlist } : {}) } as any;
         normalizeOperations();
         return { ok: true, message: "Demo data reset." };
       }
@@ -5129,6 +5135,17 @@ async function handleRequest(req: any, res: any) {
       save();
       return json(res, 200, result);
     }
+    // GIFs for chat, from KLIPY: trending, or a search with ?q=. The KLIPY key stays on this server.
+    if (path === "/api/rivals/gifs" && req.method === "GET") {
+      if (!klipyReady()) return json(res, 503, { ok: false, error: "GIFs aren't set up yet." });
+      if (!allowGifSearch(gifSearches, account.id)) return json(res, 429, { ok: false, error: "Slow down a little, then search again." });
+      try {
+        const result = await klipyGifs({ q: url.searchParams.get("q") || "", page: Number(url.searchParams.get("page") || 1), customerId: klipyCustomerId(account.id) });
+        return json(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return json(res, 502, { ok: false, error: err instanceof Error ? err.message : "GIFs aren't available right now." });
+      }
+    }
     if (path === "/api/rivals/deck" && req.method === "GET") {
       return json(res, 200, { ok: true, players: rivalsDeck(store, account, { family: url.searchParams.get("family") || "all" }, avatarOf, now) });
     }
@@ -5151,9 +5168,13 @@ async function handleRequest(req: any, res: any) {
     }
     if (chat && chat[2] === "messages" && req.method === "POST") {
       const body = await readBody(req);
-      const result = rivalsSend(store, account, chat[1], body.text, now, newId);
+      // A GIF must come from KLIPY's own image hosts; anything else is refused.
+      const gif = body.gif === undefined || body.gif === null ? null : cleanSentGif(body.gif);
+      if (body.gif && !gif) return json(res, 400, { ok: false, error: "That GIF can't be sent." });
+      const result = rivalsSend(store, account, chat[1], body.text, now, newId, gif);
       if (!result.ok) return json(res, 400, result);
       save();
+      if (gif) klipyShared(gif.id, klipyCustomerId(account.id)).catch(() => undefined);
       return json(res, 200, result);
     }
     if (chat && chat[2] === "unmatch" && req.method === "POST") {
@@ -6262,6 +6283,17 @@ async function handleRequest(req: any, res: any) {
   }
 
   // Pictures from connected accounts the player can use as their profile picture, and picking one.
+  // "Get notified at launch" on the landing page: just an email address.
+  if (path === "/api/waitlist" && req.method === "POST") {
+    if (!allowWaitlistRequest(waitlistRequests, clientAddress(req))) return json(res, 429, { ok: false, error: "Too many tries. Please wait a little and try again." });
+    const body = await readBody(req);
+    const cleaned = cleanWaitlistEmail(body?.email);
+    if (!cleaned.ok) return json(res, 400, { ok: false, error: cleaned.error });
+    const list = ((db as any).waitlist ??= []) as WaitlistEntry[];
+    if (addToWaitlist(list, cleaned.email, body?.source)) save();
+    return json(res, 200, { ok: true });
+  }
+
   if (path === "/api/profile/pictures" && req.method === "GET") {
     const session = sessionOf(req);
     const account = accountForSession(session);

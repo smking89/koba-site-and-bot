@@ -1,11 +1,13 @@
 // One conversation with a match.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { ChevronLeft, EllipsisVertical, Send } from "lucide-react-native";
 import { api } from "@/lib/api";
-import type { Message } from "@/lib/types";
+import type { Gif, Message } from "@/lib/types";
+import { GifPicker } from "@/components/GifPicker";
 import { color, font } from "@/theme";
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -15,6 +17,7 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [error, setError] = useState("");
+  const [gifOpen, setGifOpen] = useState(false);
   const list = useRef<FlatList<Message>>(null);
 
   const load = useCallback(async () => {
@@ -35,6 +38,13 @@ export default function Chat() {
     const res = await api<{ message: Message }>(`/api/rivals/matches/${id}/messages`, { text: body });
     if (res.ok) setMessages((m) => [...m, res.message]);
     else { setError(res.error); setText(body); }
+  };
+
+  const sendGif = async (gif: Gif) => {
+    setGifOpen(false);
+    const res = await api<{ message: Message }>(`/api/rivals/matches/${id}/messages`, { text: "", gif: { id: gif.id, ...gif.full } });
+    if (res.ok) setMessages((m) => [...m, res.message]);
+    else setError(res.error);
   };
 
   const more = () => Alert.alert(name ?? "Player", undefined, [
@@ -58,14 +68,21 @@ export default function Chat() {
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={<Text style={{ textAlign: "center", color: color.muted, fontFamily: font.body, marginTop: 40 }}>You matched. Say hi and plan your next run.</Text>}
           renderItem={({ item }) => (
-            <View style={{ alignSelf: item.mine ? "flex-end" : "flex-start", maxWidth: "80%", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: item.mine ? color.red : color.surface2 }}>
-              <Text style={{ color: "#fff", fontFamily: font.body, fontSize: 15, lineHeight: 21 }}>{item.text}</Text>
+            <View style={{ alignSelf: item.mine ? "flex-end" : "flex-start", maxWidth: "80%", paddingHorizontal: item.gif && !item.text ? 4 : 14, paddingVertical: item.gif && !item.text ? 4 : 9, borderRadius: 18, backgroundColor: item.mine ? color.red : color.surface2 }}>
+              {item.gif ? (
+                <Image source={item.gif.url} accessibilityLabel="GIF" autoplay contentFit="cover"
+                  style={{ width: 220, height: Math.min(300, Math.max(90, (220 * item.gif.height) / item.gif.width)), borderRadius: 14 }} />
+              ) : null}
+              {item.text ? <Text style={{ color: "#fff", fontFamily: font.body, fontSize: 15, lineHeight: 21 }}>{item.text}</Text> : null}
               <Text style={{ color: "rgba(255,255,255,0.6)", fontFamily: font.body, fontSize: 11, marginTop: 2, alignSelf: "flex-end" }}>{clock(item.at)}</Text>
             </View>
           )}
         />
         {error ? <Text style={{ color: "#f87171", paddingHorizontal: 16, fontFamily: font.body }}>{error}</Text> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: color.border }}>
+          <Pressable onPress={() => setGifOpen(true)} accessibilityLabel="Send a GIF" style={{ height: 44, paddingHorizontal: 12, borderRadius: 22, backgroundColor: color.surface2, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: color.gold, fontFamily: font.heading, fontSize: 14, letterSpacing: 0.5 }}>GIF</Text>
+          </Pressable>
           <TextInput value={text} onChangeText={setText} placeholder="Message" placeholderTextColor={color.faint} maxLength={1000} onSubmitEditing={send}
             style={{ flex: 1, height: 44, borderRadius: 22, paddingHorizontal: 16, backgroundColor: color.surface2, color: "#fff", fontFamily: font.body, fontSize: 16 }} />
           <Pressable onPress={send} accessibilityLabel="Send" style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: color.red, alignItems: "center", justifyContent: "center" }}>
@@ -73,6 +90,7 @@ export default function Chat() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      <GifPicker open={gifOpen} onClose={() => setGifOpen(false)} onPick={sendGif} />
     </SafeAreaView>
   );
 }

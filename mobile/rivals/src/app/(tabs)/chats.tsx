@@ -32,7 +32,7 @@ export default function Chats() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
       <Backdrop />
-      <TopBar title="Chats" />
+      <TopBar title="Chat" />
       <FlatList
         data={list}
         keyExtractor={(m) => m.id}

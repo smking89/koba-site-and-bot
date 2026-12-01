@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { Big } from "./Big";
+import { Waitlist } from "./Waitlist";
 
 /** What big screens see: the pitch, with the live app running inside a phone. */
 export function Landing() {
@@ -43,11 +44,6 @@ export function Landing() {
         <Link href="/" className="rv-land__brand" aria-label="KOBA Rivals home">
           <img className="rv-logo-word" src="/assets/koba-wordmark.png" alt="KOBA" width={96} height={48} />
         </Link>
-        <nav className="rv-land__links" aria-label="Main">
-          <a href="/business/app/" className="rv-fbtn rv-fbtn--white rv-fbtn--sm rv-fbtn--inline">
-            <span className="rv-fbtn__in">Business sign in</span>
-          </a>
-        </nav>
       </header>
 
       <main className="rv-land__grid">
@@ -57,7 +53,12 @@ export function Landing() {
             <Big tone="white">CHAT.</Big>
             <Big>PLAY.</Big>
           </h1>
-          <p className="rv-land__lead">KOBA Rivals finds you teammates for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
+          <p className="rv-land__lead">Find teammates and squads for Rust PC and Rust Console Edition, on PlayStation, Xbox and Steam. Let&apos;s Run It!</p>
+          <div className="rv-land__cta">
+            <p className="rv-store__label rv-store__label--left">Coming soon to the App Store and Google Play</p>
+            <Waitlist source="desktop" />
+            <a className="rv-land__how" href="#how-it-works">See how it works</a>
+          </div>
         </section>
 
         <div className="rv-phone" aria-label="KOBA Rivals running on a phone">
@@ -88,9 +89,28 @@ export function Landing() {
         </section>
       </main>
 
+      <section id="how-it-works" className="rv-how" aria-labelledby="how-title">
+        <h2 id="how-title" className="rv-how__title"><Big tone="white">HOW IT WORKS</Big></h2>
+        <ol className="rv-how__steps">
+          {[
+            { n: 1, img: "swipe-card", title: "Swipe through players", text: "See each player's KOBA Score, K/D, hours, wipes and playstyle, then swipe." },
+            { n: 2, img: "its-a-match", title: "Match and chat", text: "When you both swipe right, it's a match. Say hi and plan your next wipe." },
+            { n: 3, img: "squads", title: "Join or start a squad", text: "Find a group that needs players tonight, or post your own." },
+          ].map((step) => (
+            <li key={step.n} className="rv-how__step">
+              <img src={`/assets/app/mockups/${step.img}.webp`} alt="" width={260} height={527} loading="lazy" decoding="async" />
+              <p className="rv-how__num">{step.n}</p>
+              <h3>{step.title}</h3>
+              <p>{step.text}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       <footer className="rv-land__foot">
         <span>© 2026 KOBA · Not affiliated with Facepunch Studios or Double Eleven.</span>
         <nav aria-label="Legal">
+          <a href="/business/app/">Business sign in</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/coc">Code of Conduct</a>

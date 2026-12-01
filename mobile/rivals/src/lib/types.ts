@@ -51,7 +51,10 @@ export type Server = {
 
 export type MatchItem = { id: string; at: number; player: Player; last: { text: string; at: number; mine: boolean } | null; unread: number };
 export type Matches = { matches: MatchItem[]; sent: Player[]; unread: number };
-export type Message = { id: string; text: string; at: number; mine: boolean };
+export type GifFile = { url: string; width: number; height: number };
+export type Gif = { id: string; title: string; preview: GifFile; full: GifFile };
+/** A chat message: text, a GIF (from KLIPY), or both. */
+export type Message = { id: string; text: string; at: number; mine: boolean; gif?: GifFile & { id: string } };
 
 export type Region = "na" | "eu" | "oce" | "asia-sa";
 export type Group = "Solo" | "Duo" | "Trio" | "Quad" | "Zerg";

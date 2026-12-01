@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { Big } from "./Big";
+import { Waitlist } from "./Waitlist";
 
 const POINTS = ["Swipe through players near your skill", "Match, then chat and run it together", "Join a squad, or start your own"];
 
@@ -24,7 +25,7 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
           <Big tone="white">CHAT.</Big>
           <Big>PLAY.</Big>
         </h1>
-        <p className="rv-welcome__lead">Find teammates for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
+        <p className="rv-welcome__lead">Find teammates and squads for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
         <ul className="rv-land__list">
           {POINTS.map((point) => (
             <li key={point}>
@@ -36,6 +37,7 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
       </div>
       <div className="rv-welcome__actions">
         <p className="rv-store__label">Get the KOBA Rivals app</p>
+        <Waitlist source="phone" />
         <div className="rv-store">
           <span className="rv-store__btn" aria-disabled="true">
             <span><small>Coming soon to the</small>App Store</span>

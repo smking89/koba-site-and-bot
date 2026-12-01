@@ -17,11 +17,12 @@ export const RECOMMENDATIONS_CHANNEL = 'recommendations';
 export const APP_PREVIEWS_CHANNEL = 'app-previews';
 
 /**
- * The KOBA Rivals app store pictures, posted once in #app-previews. Change APP_PREVIEWS_VERSION when the pictures change and
- * the bot posts the new set (the old post stays above it).
+ * The KOBA Rivals app store pictures, posted once in #app-previews. Change APP_PREVIEWS_VERSION when the pictures change: the
+ * bot posts the new set and removes its older previews post.
  */
-export const APP_PREVIEWS_VERSION = '2026-12-01';
-const APP_PREVIEWS_MARKER = `KOBA Rivals app previews · ${APP_PREVIEWS_VERSION}`;
+export const APP_PREVIEWS_VERSION = '2026-12-01b';
+const APP_PREVIEWS_PREFIX = 'KOBA Rivals app previews · ';
+const APP_PREVIEWS_MARKER = `${APP_PREVIEWS_PREFIX}${APP_PREVIEWS_VERSION}`;
 const APP_PREVIEW_FILES = ['1-deck.png', '2-match.png', '3-squads.png', '4-reward.png', '5-profile.png'];
 const APP_PREVIEWS_DIR = fileURLToPath(new URL('../../assets/app-previews/', import.meta.url));
 const INFO_CATEGORY = 'info';
@@ -155,12 +156,13 @@ export async function syncAppPreviews(client, guild) {
   const recent = await channel.messages?.fetch?.({ limit: 50 }).catch(() => null);
   if (!recent) return { posted: false };
   const botId = client.user?.id;
-  const shown = [...recent.values()].some(
-    (message) => message.author?.id === botId && (message.embeds ?? []).some((embed) => String(embed.footer?.text ?? embed.data?.footer?.text ?? '').includes(APP_PREVIEWS_MARKER)),
-  );
-  if (shown) return { posted: false };
+  const footerOf = (message) => (message.embeds ?? []).map((embed) => String(embed.footer?.text ?? embed.data?.footer?.text ?? '')).join(' ');
+  const ours = [...recent.values()].filter((message) => message.author?.id === botId && footerOf(message).includes(APP_PREVIEWS_PREFIX));
+  if (ours.some((message) => footerOf(message).includes(APP_PREVIEWS_MARKER))) return { posted: false };
   await channel.send(appPreviewsPayload());
-  return { posted: true };
+  // The older previews post had the old pictures: take it down so the channel shows one up-to-date set.
+  for (const old of ours) await old.delete?.().catch(() => {});
+  return { posted: true, replaced: ours.length };
 }
 
 export function updateEmbed(entry) {

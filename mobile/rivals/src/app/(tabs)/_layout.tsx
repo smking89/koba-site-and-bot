@@ -50,7 +50,7 @@ export default function TabLayout() {
     >
       <Tabs.Screen name="friends" options={{ title: "Friends", tabBarIcon: tabIcon("friends") }} />
       <Tabs.Screen name="index" options={{ title: "Match", tabBarIcon: tabIcon("match") }} />
-      <Tabs.Screen name="chats" options={{ title: "Chats", tabBarIcon: tabIcon("chats") }} />
+      <Tabs.Screen name="chats" options={{ title: "Chat", tabBarIcon: tabIcon("chats") }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon("profile") }} />
     </Tabs>
   );
