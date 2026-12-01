@@ -62,7 +62,7 @@ export default function Settings() {
   };
   if (state.status !== "signedIn") return null;
   const { me } = state;
-  const toggle = async (key: "discoverable" | "showOnline", value: boolean) => {
+  const toggle = async (key: "discoverable" | "showOnline" | "allowFollows" | "leaderboard" | "groupInvites", value: boolean | string) => {
     const res = await api<Me>("/api/rivals/me", { [key]: value });
     if (res.ok) setMe(res);
   };
@@ -88,6 +88,11 @@ export default function Settings() {
         <Group label="Privacy">
           <Row label="Show me in matchmaking" right={<Switch value={me.profile.discoverable} onValueChange={(v) => toggle("discoverable", v)} trackColor={{ true: color.green }} />} />
           <Row label="Show when I'm online" right={<Switch value={me.profile.showOnline} onValueChange={(v) => toggle("showOnline", v)} trackColor={{ true: color.green }} />} />
+          <Row label="Let players follow me" right={<Switch value={me.profile.allowFollows !== false} onValueChange={(v) => toggle("allowFollows", v)} trackColor={{ true: color.green }} />} />
+          <Row label="Show me on leaderboards" right={<Switch value={me.profile.leaderboard !== false} onValueChange={(v) => toggle("leaderboard", v)} trackColor={{ true: color.green }} />} />
+          <Row label="Clan and team invites" value={me.profile.groupInvites === "nobody" ? "Nobody" : "Everyone"}
+            onPress={() => toggle("groupInvites", me.profile?.groupInvites === "nobody" ? "everyone" : "nobody")} />
+          <Row label="Blocked players" onPress={() => router.push("/blocked")} />
         </Group>
       ) : null}
       <Group label="Your data">

@@ -12,7 +12,7 @@ import { BrandIcon } from "@/components/brand";
 import { assetUrl, siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
-import { PlayerCard, STREAK_ART } from "@/components/cards";
+import { PlayerCard, STREAK_ART, STREAK_ICON } from "@/components/cards";
 import { useMe } from "@/lib/auth";
 import { loadBadges, type BadgeInfo } from "@/lib/badges";
 import { REGION_LABEL, type Player } from "@/lib/types";
@@ -74,7 +74,7 @@ export default function Profile() {
         ) : null}
         <Pressable onPress={() => router.push("/checkin")} accessibilityRole="button" accessibilityLabel="Daily streak">
           <Panel highlight style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 14 }}>
-            <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 64, height: 64 }} contentFit="contain" />
+            <Image source={STREAK_ICON} style={{ width: 64, height: 64 }} contentFit="contain" />
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={{ fontFamily: font.heading, fontSize: 20, color: "#fff" }}>{streak?.current ? `${streak.current}-day streak` : "Start your streak"}</Text>
               <Text style={{ fontFamily: font.body, fontSize: 13, color: "#dbe4ff" }}>

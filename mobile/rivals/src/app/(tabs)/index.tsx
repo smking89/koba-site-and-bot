@@ -61,7 +61,7 @@ export default function Matchmaking() {
     setPlayers((list) => (list ?? []).filter((p) => p.id !== player.id));
     const res = await api<{ matchId?: string }>("/api/rivals/swipe", { id: player.id, like });
     if (res.ok && res.matchId) {
-      router.push({ pathname: "/match", params: { id: res.matchId, name: player.name, avatar: player.avatar ?? "", platform: player.platform, score: String(player.score ?? 0) } });
+      router.push({ pathname: "/match", params: { id: res.matchId, name: player.name, avatar: player.avatar ?? "", platform: player.platform, score: String(player.score ?? 0), player: player.id } });
     }
   };
 

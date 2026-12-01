@@ -13,7 +13,7 @@
 }
 
 :root {
-  --rv-bg: #070a18;
+  --rv-bg: #050d22;
   --rv-surface: #111a3d;
   --rv-surface-2: #17224d;
   --rv-border: #25336b;
@@ -30,8 +30,8 @@
 html { background: var(--rv-bg); }
 body {
   min-height: 100dvh;
-  /* The app's background: a navy gradient with a faint repeating pattern of R logos and stars. */
-  background: url("/assets/app/pattern.png") repeat, linear-gradient(180deg, #121c4c 0%, #070a18 70%) fixed;
+  /* The app's background: deep navy with a soft blue glow in the middle and a fine texture. */
+  background: #050d22 url("/assets/app/bg.jpg") center / cover no-repeat fixed;
   color: #f4f4f5;
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;

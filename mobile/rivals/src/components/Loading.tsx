@@ -45,7 +45,7 @@ export function Loading({ done, onFinished }: { done: boolean; onFinished?: () =
   const width = fill.interpolate({ inputRange: [0, 100], outputRange: ["0%", "100%"] });
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
-      <Backdrop colors={["#1b2d7a", "#0b1250", "#070a18"]} />
+      <Backdrop />
       <SafeAreaView style={{ flex: 1, padding: 24 }}>
         <Text style={st.version}>v{Constants.expoConfig?.version ?? "1.0.0"}</Text>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 18 }}>

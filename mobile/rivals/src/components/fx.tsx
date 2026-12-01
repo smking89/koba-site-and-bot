@@ -104,14 +104,17 @@ export function Confetti({ count = 46, run = true }: { count?: number; run?: boo
   );
 }
 
-const PATTERN = require("../../assets/pattern.png");
+const BACKGROUND = require("../../assets/bg.jpg");
 
-/** The app's background: a deep navy gradient with a faint repeating pattern of R logos and stars. */
-export function Backdrop({ colors = ["#121c4c", "#070a18"] as readonly [string, string, ...string[]], style }: { colors?: readonly [string, string, ...string[]]; style?: ViewStyle }) {
+/**
+ * The app's background: a deep navy with a soft blue glow in the middle and a fine texture. `tint` lays a faint
+ * colour over it for special screens (the purple reward screen).
+ */
+export function Backdrop({ tint, style }: { tint?: readonly [string, string, ...string[]]; style?: ViewStyle }) {
   return (
-    <View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
-      <LinearGradient colors={colors} style={StyleSheet.absoluteFill} />
-      <RNImage source={PATTERN} resizeMode="repeat" style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]} />
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#050d22" }, style]}>
+      <RNImage source={BACKGROUND} resizeMode="cover" style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]} />
+      {tint ? <LinearGradient colors={tint} style={[StyleSheet.absoluteFill, { opacity: 0.4 }]} /> : null}
     </View>
   );
 }

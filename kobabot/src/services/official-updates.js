@@ -20,7 +20,7 @@ export const APP_PREVIEWS_CHANNEL = 'app-previews';
  * The KOBA Rivals app store pictures, posted once in #app-previews. Change APP_PREVIEWS_VERSION when the pictures change: the
  * bot posts the new set and removes its older previews post.
  */
-export const APP_PREVIEWS_VERSION = '2026-12-01b';
+export const APP_PREVIEWS_VERSION = '2026-12-01c';
 const APP_PREVIEWS_PREFIX = 'KOBA Rivals app previews · ';
 const APP_PREVIEWS_MARKER = `${APP_PREVIEWS_PREFIX}${APP_PREVIEWS_VERSION}`;
 const APP_PREVIEW_FILES = ['1-deck.png', '2-match.png', '3-squads.png', '4-reward.png', '5-profile.png'];

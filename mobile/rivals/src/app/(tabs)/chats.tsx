@@ -40,7 +40,7 @@ export default function Chats() {
         refreshControl={<RefreshControl refreshing={refreshing} tintColor="#fff" onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
         ListEmptyComponent={data ? <EmptyState art="gift" title="No chats yet" text="Match with someone or join a squad to start talking." action={{ label: "Find a squad", onPress: () => router.navigate({ pathname: "/(tabs)", params: { mode: "squads" } }) }} /> : undefined}
         renderItem={({ item }) => (
-          <Pressable onPress={() => router.push({ pathname: "/chat/[id]", params: { id: item.id, name: item.player.name } })} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
+          <Pressable onPress={() => router.push({ pathname: "/chat/[id]", params: { id: item.id, name: item.player.name, player: item.player.id } })} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
             <Avatar src={item.player.avatar} size={54} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>

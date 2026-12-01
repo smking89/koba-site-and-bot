@@ -8,6 +8,7 @@ import { ChevronLeft, EllipsisVertical, Send } from "lucide-react-native";
 import { api } from "@/lib/api";
 import type { Gif, Message } from "@/lib/types";
 import { GifPicker } from "@/components/GifPicker";
+import { reportPlayer, setBlock, setFollow } from "@/lib/clans";
 import { color, font } from "@/theme";
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -47,9 +48,21 @@ export default function Chat() {
     else setError(res.error);
   };
 
+  // The other player's id comes with the chat list; it's needed to follow, block or report them.
+  const { player: otherId } = useLocalSearchParams<{ player?: string }>();
   const more = () => Alert.alert(name ?? "Player", undefined, [
-    { text: "Unmatch", style: "destructive", onPress: async () => { await api(`/api/rivals/matches/${id}/unmatch`, {}); router.back(); } },
-    { text: "Cancel", style: "cancel" },
+    ...(otherId ? [{ text: "Follow", onPress: async () => { const r = await setFollow("player", otherId, true); setError(r.ok ? "" : r.error); } }] : []),
+    { text: "Unmatch", style: "destructive" as const, onPress: async () => { await api(`/api/rivals/matches/${id}/unmatch`, {}); router.back(); } },
+    ...(otherId
+      ? [
+          { text: "Block", style: "destructive" as const, onPress: async () => { await setBlock(otherId, true); router.back(); } },
+          { text: "Report", style: "destructive" as const, onPress: () => Alert.alert(`Report ${name ?? "this player"}?`, "KOBA staff will look at it, and they'll be blocked.", [
+            { text: "Cancel", style: "cancel" },
+            ...["Harassment or hate", "Cheating", "Scam or spam", "Fake profile", "Underage", "Other"].map((reason) => ({ text: reason, onPress: async () => { await reportPlayer(otherId, reason); router.back(); } })),
+          ]) },
+        ]
+      : []),
+    { text: "Cancel", style: "cancel" as const },
   ]);
 
   return (

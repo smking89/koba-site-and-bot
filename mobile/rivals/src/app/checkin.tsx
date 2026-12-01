@@ -7,7 +7,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Button, Panel } from "@/components/ui";
 import { Backdrop, BigTitle, Confetti, CountUp, PopIn, Rays, buzz } from "@/components/fx";
-import { STREAK_ART } from "@/components/cards";
+import { STREAK_ART, STREAK_ICON } from "@/components/cards";
 import { checkInToday, loadStreak, MILESTONE_NAME, type StreakState } from "@/lib/streak";
 import { color, font, gloss } from "@/theme";
 
@@ -55,10 +55,10 @@ export default function CheckIn() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }}>
-      <Backdrop colors={["#14215a", "#070a18"]} />
+      <Backdrop />
       <View style={{ flex: 1, padding: 20, gap: 18, justifyContent: "center" }}>
         <View style={{ alignItems: "center", gap: 6 }}>
-          <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 120, height: 120 }} contentFit="contain" />
+          <Image source={STREAK_ICON} style={{ width: 120, height: 120 }} contentFit="contain" />
           <Text style={st.title}>{reached ? `${MILESTONE_NAME[reached]}!` : claimedToday ? `${streak?.current}-day streak` : "Daily check-in"}</Text>
           <Text style={st.sub}>
             {reached
@@ -101,28 +101,31 @@ export default function CheckIn() {
 }
 
 /** KOBA Score points for each streak badge (its badge tier: 3 days = tier 1 … 30 days = tier 4). */
+/** KOBA Score's own icon (a gold star). */
+const SCORE_ICON = require("../../assets/kit/icon-star.png");
+
 const STREAK_POINTS: Record<number, number> = { 3: 20, 7: 40, 14: 80, 30: 150 };
 
 /** The results screen after claiming: big DAY N!, what you got (one row each, numbers counting up), confetti. */
 function Reward({ day, reached, usedGrace, onDone }: { day: number; reached: number | null; usedGrace: boolean; onDone: () => void }) {
   const rows: { key: string; art: number; label: string; value: ReactNode }[] = [
     { key: "in", art: TILE.claimed, label: `Day ${day} check-in`, value: <Text style={st.rowValue}>Done</Text> },
-    { key: "streak", art: STREAK_ART(Math.max(1, day)), label: "Streak", value: <CountUp from={Math.max(0, day - 1)} to={day} delay={700} style={st.rowValue} /> },
+    { key: "streak", art: STREAK_ICON, label: "Streak", value: <CountUp from={Math.max(0, day - 1)} to={day} delay={700} style={st.rowValue} /> },
   ];
   if (usedGrace) rows.push({ key: "grace", art: TILE.grace, label: "Grace day saved your streak", value: <Text style={st.rowValue}>Saved</Text> });
   if (reached) {
     rows.push({ key: "badge", art: STREAK_ART(reached), label: `${MILESTONE_NAME[reached]} badge`, value: <Text style={[st.rowValue, { color: color.gold }]}>New</Text> });
-    rows.push({ key: "score", art: STREAK_ART(reached), label: "KOBA Score", value: <CountUp prefix="+" to={STREAK_POINTS[reached] ?? 0} delay={1200} style={[st.rowValue, { color: color.gold }]} /> });
+    rows.push({ key: "score", art: SCORE_ICON, label: "KOBA Score", value: <CountUp prefix="+" to={STREAK_POINTS[reached] ?? 0} delay={1200} style={[st.rowValue, { color: color.gold }]} /> });
   }
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }}>
-      <Backdrop colors={["#2a1670", "#0b1250", "#070a18"]} />
+      <Backdrop tint={["#5a2ad0", "#1a0d5c", "#050d22"]} />
       <Confetti />
       <View style={{ flex: 1, padding: 20, gap: 14, justifyContent: "center" }}>
         <View style={{ alignItems: "center", justifyContent: "center", height: 170 }}>
           <Rays size={340} />
           <PopIn from={0.3}>
-            <Image source={STREAK_ART(reached ?? Math.max(1, day))} style={{ width: 150, height: 150 }} contentFit="contain" />
+            <Image source={reached ? STREAK_ART(reached) : STREAK_ICON} style={{ width: 150, height: 150 }} contentFit="contain" />
           </PopIn>
         </View>
         <PopIn delay={200} from={0.4}>

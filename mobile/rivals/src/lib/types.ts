@@ -70,6 +70,12 @@ export type Profile = {
   socials: Socials;
   discoverable: boolean;
   showOnline: boolean;
+  /** Other players can follow me. */
+  allowFollows?: boolean;
+  /** Show me on the player leaderboards. */
+  leaderboard?: boolean;
+  /** Who can invite me to a clan or team. */
+  groupInvites?: "everyone" | "nobody";
 };
 
 export type Me = {

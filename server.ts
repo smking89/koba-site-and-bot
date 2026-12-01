@@ -39,6 +39,7 @@ import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblPicture, 
 import { discordPicture, fetchPicture, pictureOptions, type PictureSource } from "./pictures.ts";
 import { addToWaitlist, allowWaitlistRequest, cleanWaitlistEmail, type WaitlistEntry } from "./waitlist.ts";
 import { allowGifSearch, cleanSentGif, klipyCustomerId, klipyGifs, klipyReady, klipyShared } from "./klipy.ts";
+import { answerInvite, answerRequest, blockedList, blockPlayer, closeGroup, createGroup, follow, followingView, groupsForget, groupTables, groupView, invitePlayer, joinWithCode, leaderboard, leaveGroup, manageMember, myGroups, newCode, requestToJoin, searchGroups, setRanks, transferLeader, updateGroup } from "./clans.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
 import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
@@ -243,6 +244,8 @@ function referencedUploads() {
       add(content.banner);
     }
   }
+  // Clan and team pictures.
+  for (const group of (db as any).groups ?? []) add(group.avatar);
   return names;
 }
 
@@ -628,6 +631,8 @@ const QUOTE_MAX_REQUESTS = 3;
 const quoteRequests = new Map<string, number[]>();
 const waitlistRequests = new Map<string, number[]>();
 const gifSearches = new Map<string, number[]>();
+/** 4-digit clan/team codes are guessable, so each player gets a few tries every 10 minutes. */
+const codeTries = new Map<string, number[]>();
 
 /**
  * The dashboard runs behind a proxy (Plesk nginx, or the Cloudflare tunnel here), so every request arrives from loopback
@@ -5146,6 +5151,73 @@ async function handleRequest(req: any, res: any) {
         return json(res, 502, { ok: false, error: err instanceof Error ? err.message : "GIFs aren't available right now." });
       }
     }
+    // Clans and teams (clans.ts): create, join with a code, requests, invites, ranks, members.
+    if (path === "/api/rivals/groups/mine" && req.method === "GET") return json(res, 200, { ok: true, ...myGroups(store, account, avatarOf, now) });
+    if (path === "/api/rivals/groups/search" && req.method === "GET") {
+      return json(res, 200, { ok: true, groups: searchGroups(store, account, url.searchParams.get("kind"), url.searchParams.get("q")) });
+    }
+    if (path === "/api/rivals/groups" && req.method === "POST") {
+      const result = createGroup(store, account, await readBody(req), now, newId);
+      if (!result.ok) return json(res, 400, result);
+      save();
+      return json(res, 200, { ok: true, group: groupView(store, result.group, account, avatarOf, now) });
+    }
+    if (path === "/api/rivals/groups/code" && req.method === "POST") {
+      const recent = (codeTries.get(account.id) ?? []).filter((at) => now - at < 600_000);
+      if (recent.length >= 6) return json(res, 429, { ok: false, error: "Too many tries. Wait a few minutes, then try the code again." });
+      codeTries.set(account.id, [...recent, now]);
+      const body = await readBody(req);
+      const result = joinWithCode(store, account, body.kind === "clan" || body.kind === "team" ? body.kind : undefined, body.code, now);
+      if (!result.ok) return json(res, 400, result);
+      save();
+      return json(res, 200, { ok: true, group: groupView(store, result.group, account, avatarOf, now) });
+    }
+    const groupRoute = /^\/api\/rivals\/groups\/([\w-]{6,40})(?:\/(update|code|request|leave|close|transfer|ranks|invite|invite-answer|request-answer|member))?$/.exec(path);
+    if (groupRoute) {
+      const group = groupTables(store).groups.find((g) => g.id === groupRoute[1]);
+      if (!group) return json(res, 404, { ok: false, error: "That clan or team is gone." });
+      if (!groupRoute[2] && req.method === "GET") return json(res, 200, { ok: true, group: groupView(store, group, account, avatarOf, now) });
+      if (req.method !== "POST" || !groupRoute[2]) return json(res, 405, { ok: false, error: "Use POST." });
+      const body = await readBody(req);
+      const action = groupRoute[2];
+      const result =
+        action === "update" ? updateGroup(store, account, group, body, saveImageDataUrl)
+        : action === "code" ? newCode(store, account, group)
+        : action === "request" ? requestToJoin(store, account, group, now)
+        : action === "leave" ? leaveGroup(store, account, group)
+        : action === "close" ? closeGroup(store, account, group)
+        : action === "transfer" ? transferLeader(group, account, String(body.accountId ?? ""))
+        : action === "ranks" ? setRanks(group, account, body.ranks, newId)
+        : action === "invite" ? invitePlayer(store, account, group, findByUsername(db.accounts as any, String(body.username ?? "")) as any, now)
+        : action === "invite-answer" ? answerInvite(store, account, group, body.accept === true, now)
+        : action === "request-answer" ? answerRequest(store, account, group, String(body.accountId ?? ""), body.accept === true, now)
+        : manageMember(group, account, String(body.accountId ?? ""), ["promote", "demote", "rank", "remove"].includes(String(body.action)) ? body.action : "rank", body.rankId);
+      if (!result.ok) return json(res, 400, result);
+      if (action === "update" || action === "ranks" || action === "member") pruneUploads();
+      save();
+      const still = groupTables(store).groups.includes(group);
+      return json(res, 200, { ...result, group: still ? groupView(store, group, account, avatarOf, now) : null });
+    }
+    // Following players, clans and teams; blocking players.
+    if (path === "/api/rivals/follow" && req.method === "POST") {
+      const body = await readBody(req);
+      const result = follow(store, account, body.kind, body.id, body.on !== false, now);
+      if (!result.ok) return json(res, 400, result);
+      save();
+      return json(res, 200, result);
+    }
+    if (path === "/api/rivals/following" && req.method === "GET") return json(res, 200, { ok: true, ...followingView(store, account, avatarOf, now) });
+    if (path === "/api/rivals/block" && req.method === "POST") {
+      const body = await readBody(req);
+      const result = blockPlayer(store, account, String(body.id ?? ""), body.on !== false, now);
+      if (!result.ok) return json(res, 400, result);
+      save();
+      return json(res, 200, result);
+    }
+    if (path === "/api/rivals/blocked" && req.method === "GET") return json(res, 200, { ok: true, players: blockedList(store, account, avatarOf, now) });
+    if (path === "/api/rivals/leaderboards" && req.method === "GET") {
+      return json(res, 200, { ok: true, ...leaderboard(store, account, url.searchParams.get("board") || "players", url.searchParams.get("region") || "global", avatarOf, now) });
+    }
     if (path === "/api/rivals/deck" && req.method === "GET") {
       return json(res, 200, { ok: true, players: rivalsDeck(store, account, { family: url.searchParams.get("family") || "all" }, avatarOf, now) });
     }
@@ -6690,6 +6762,7 @@ function purgeDeletedAccounts() {
   for (const account of due) {
     db.accounts = db.accounts.filter((a) => a.id !== account.id);
     rivalsForget(db as any, account.id);
+    groupsForget(db as any, account.id);
     if (db.profileImages) delete db.profileImages[`account:${account.id}`];
     db.publicPages = (db.publicPages ?? []).filter((page) => page.ownerId !== account.id);
     sessions.endForAccount(account.id);

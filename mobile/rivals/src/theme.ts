@@ -2,7 +2,7 @@
 // Deep navy (near black) background, blue only for panels, KOBA red for actions and the active tab (it matches the
 // logo), gold only for rewards (streaks, KOBA Score, badges), green for "yes / done". No purple or pink.
 export const color = {
-  bg: "#070a18",
+  bg: "#050d22",
   surface: "#111a3d",
   surface2: "#17224d",
   border: "#25336b",

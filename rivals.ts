@@ -34,6 +34,12 @@ export type RivalsProfile = {
   discoverable: boolean;
   /** Show the green online dot. */
   showOnline: boolean;
+  /** Other players can follow me. */
+  allowFollows: boolean;
+  /** Show me on the player leaderboards. */
+  leaderboard: boolean;
+  /** Who can invite me to a clan or team. */
+  groupInvites: "everyone" | "nobody";
   updatedAt: number;
 };
 
@@ -59,7 +65,7 @@ function cleanUrl(raw: unknown, label: string): string | { error: string } {
 /** Checks and cleans a profile from the app. Unknown fields are ignored; missing ones keep their old value. */
 export function normalizeRivalsProfile(body: Record<string, any>, existing?: RivalsProfile | null): Result {
   const base: RivalsProfile = existing ?? {
-    gamertag: "", platform: "playstation", region: "na", country: "", groupSize: "Duo", bio: "", tags: [], socials: {}, discoverable: true, showOnline: true, updatedAt: 0,
+    gamertag: "", platform: "playstation", region: "na", country: "", groupSize: "Duo", bio: "", tags: [], socials: {}, discoverable: true, showOnline: true, allowFollows: true, leaderboard: true, groupInvites: "everyone", updatedAt: 0,
   };
   const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
@@ -102,6 +108,9 @@ export function normalizeRivalsProfile(body: Record<string, any>, existing?: Riv
       socials,
       discoverable: has("discoverable") ? Boolean(body.discoverable) : base.discoverable,
       showOnline: has("showOnline") ? Boolean(body.showOnline) : base.showOnline,
+      allowFollows: has("allowFollows") ? Boolean(body.allowFollows) : base.allowFollows ?? true,
+      leaderboard: has("leaderboard") ? Boolean(body.leaderboard) : base.leaderboard ?? true,
+      groupInvites: has("groupInvites") ? (body.groupInvites === "nobody" ? "nobody" : "everyone") : base.groupInvites ?? "everyone",
       updatedAt: Date.now(),
     },
   };

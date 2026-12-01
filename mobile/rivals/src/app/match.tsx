@@ -41,7 +41,7 @@ function Plate({ name, avatar, platform, score, side }: { name: string; avatar?:
 }
 
 export default function Match() {
-  const params = useLocalSearchParams<{ id: string; name: string; avatar?: string; platform?: Platform; score?: string }>();
+  const params = useLocalSearchParams<{ id: string; name: string; avatar?: string; platform?: Platform; score?: string; player?: string }>();
   const { state } = useAuth();
   const me = state.status === "signedIn" ? state.me : null;
   // Your name as it shows on your card: the username with the capitals you typed.
@@ -49,7 +49,7 @@ export default function Match() {
   const { width, height } = useWindowDimensions();
   useEffect(() => { buzz.win(); }, []);
   const close = () => (router.canGoBack() ? router.back() : router.replace("/(tabs)"));
-  const sayHi = () => router.replace({ pathname: "/chat/[id]", params: { id: params.id, name: params.name } });
+  const sayHi = () => router.replace({ pathname: "/chat/[id]", params: { id: params.id, name: params.name, player: params.player ?? "" } });
   // The red half is a big tilted block over the blue background; its bottom edge is the lightning line.
   const tiltH = height * 0.6;
   // Where the split line crosses the middle of the screen (the block's bottom edge at its centre).

@@ -4,11 +4,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { ChevronLeft } from "lucide-react-native";
 import { color, font } from "@/theme";
+import { Backdrop } from "./fx";
 
 /** A full screen with a back arrow and a title, for forms and settings. */
 export function Screen({ title, children, back = true }: { title?: string; children: ReactNode; back?: boolean }) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top", "bottom"]}>
+      <Backdrop />
       <View style={{ height: 52, flexDirection: "row", alignItems: "center", justifyContent: "center" }}>
         {back ? (
           <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={{ position: "absolute", left: 10, padding: 6 }} accessibilityLabel="Back" hitSlop={8}>

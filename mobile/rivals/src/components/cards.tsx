@@ -61,7 +61,12 @@ export function SocialRow({ socials }: { socials: Socials }) {
   );
 }
 
-/** The flame for a streak length: bronze from 1 day, silver from 7, gold from 14, the phoenix from 30. */
+/**
+ * The streak counter's own icon (a fire chest). It is not a badge: badge pictures (STREAK_ART) are only for the
+ * streak badges themselves, so no picture ever stands for two different things.
+ */
+export const STREAK_ICON = require("../../assets/kit/chest-streak.png");
+/** The streak badge earned at this many days (3, 7, 14, 30). Only for the badges themselves. */
 export const STREAK_ART = (days: number) =>
   days >= 30 ? require("../../assets/kit/streak-30.png") : days >= 14 ? require("../../assets/kit/streak-14.png") : days >= 7 ? require("../../assets/kit/streak-7.png") : require("../../assets/kit/streak-3.png");
 
@@ -87,7 +92,7 @@ export function PlayerCard({ player, onProfile, onPhoto, highlight }: { player: 
           <Text style={[s.name, { marginTop: 0 }]}>{player.name}</Text>
           {player.streak ? (
             <View style={s.streak} accessibilityLabel={`${player.streak}-day streak`}>
-              <Image source={STREAK_ART(player.streak)} style={{ width: 22, height: 22 }} contentFit="contain" />
+              <Image source={STREAK_ICON} style={{ width: 22, height: 22 }} contentFit="contain" />
               <Text style={s.streakText}>{player.streak}</Text>
             </View>
           ) : null}

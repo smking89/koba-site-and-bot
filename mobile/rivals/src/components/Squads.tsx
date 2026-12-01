@@ -49,7 +49,7 @@ export function Squads({ refreshKey, now }: { refreshKey: number; now: number })
   const join = async (squad: Squad) => {
     const res = await joinSquad(squad.id);
     if (!res.ok) return setError(res.error);
-    const openChat = () => router.push({ pathname: "/chat/[id]", params: { id: res.matchId, name: squad.poster.name } });
+    const openChat = () => router.push({ pathname: "/chat/[id]", params: { id: res.matchId, name: squad.poster.name, player: squad.poster.id } });
     refresh();
     if (squad.joined) return openChat();
     Alert.alert("Request sent", `${squad.poster.name} will see it in Chats.`, [{ text: "OK" }, { text: "Message", onPress: openChat }]);
