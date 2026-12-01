@@ -6,6 +6,7 @@ import { Check } from "lucide-react";
 import { Big } from "./Big";
 import { Waitlist } from "./Waitlist";
 import { Previews } from "./Previews";
+import { SiteFooter } from "./SiteFooter";
 
 /** What big screens see: the pitch, with the live app running inside a phone. */
 export function Landing() {
@@ -110,15 +111,7 @@ export function Landing() {
         </ol>
       </section>
 
-      <footer className="rv-land__foot">
-        <span>© 2026 KOBA · Not affiliated with Facepunch Studios or Double Eleven.</span>
-        <nav aria-label="Legal">
-          <a href="/business/app/">Business sign in</a>
-          <a href="/terms">Terms</a>
-          <a href="/privacy">Privacy</a>
-          <a href="/coc">Code of Conduct</a>
-        </nav>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

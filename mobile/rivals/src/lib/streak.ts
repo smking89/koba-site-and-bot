@@ -14,5 +14,13 @@ export type StreakState = {
 export const MILESTONES = [3, 7, 14, 30] as const;
 export const MILESTONE_NAME: Record<number, string> = { 3: "Bronze Streak", 7: "Silver Streak", 14: "Gold Streak", 30: "Phoenix Streak" };
 
-export const loadStreak = () => api<StreakState>("/api/streak");
-export const checkInToday = () => api<StreakState & { counted: boolean; reached: number | null; usedGrace: boolean }>("/api/streak/checkin", {});
+/** The phone's time zone: a streak day is a day on the player's phone, not UTC. */
+const tz = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+};
+export const loadStreak = () => api<StreakState>(`/api/streak?tz=${encodeURIComponent(tz())}`);
+export const checkInToday = () => api<StreakState & { counted: boolean; reached: number | null; usedGrace: boolean }>("/api/streak/checkin", { tz: tz() });

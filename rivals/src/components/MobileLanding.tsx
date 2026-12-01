@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { Big } from "./Big";
 import { Waitlist } from "./Waitlist";
 import { Previews } from "./Previews";
+import { SiteFooter } from "./SiteFooter";
 
 const POINTS = ["Swipe through players near your skill", "Match, then chat and run it together", "Join a squad, or start your own"];
 
@@ -55,6 +56,7 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
       </div>
     </section>
     <Previews id="app-previews" />
+    <SiteFooter />
     </>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteFooter } from "./SiteFooter";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
@@ -64,18 +65,22 @@ export function PublicProfile() {
 
   if (state.status === "missing") {
     return (
+      <>
       <main className="rv-pub rv-pub--empty">
         <Link href="/" aria-label="KOBA home"><img className="rv-logo-mark" src="/assets/app/rivals-r.png" alt="KOBA" width={56} height={56} /></Link>
         <h1 className="rv-pub__missing">{state.name ? `No player called @${state.name}` : "No player here"}</h1>
         <p className="text-white/60">Check the spelling, or find teammates on KOBA Rivals.</p>
         <Link className="rv-fbtn rv-fbtn--red rv-fbtn--inline mt-6" href="/"><span className="rv-fbtn__in">Open KOBA Rivals</span></Link>
       </main>
+      <SiteFooter />
+      </>
     );
   }
 
   const { player } = state;
   const links = LINKS.filter((link) => player.socials[link.key]);
   return (
+    <>
     <main className="rv-pub">
       {player.avatar ? <div className="rv-pub__bg" style={{ backgroundImage: `url("${player.avatar}")` }} aria-hidden /> : null}
       <header className="rv-pub__top">
@@ -119,8 +124,9 @@ export function PublicProfile() {
           </Link>
         </nav>
       </div>
-      <p className="rv-pub__foot">Let&apos;s Run It!</p>
     </main>
+    <SiteFooter />
+    </>
   );
 }
 

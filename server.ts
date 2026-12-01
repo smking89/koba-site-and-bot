@@ -4908,14 +4908,16 @@ async function handleRequest(req: any, res: any) {
   if (path === "/api/streak" && req.method === "GET") {
     const account = accountForSession(sessionOf(req));
     if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
-    return json(res, 200, { ok: true, ...streakView((account as any).streak, Date.now()) });
+    return json(res, 200, { ok: true, ...streakView((account as any).streak, Date.now(), url.searchParams.get("tz")) });
   }
 
   if (path === "/api/streak/checkin" && req.method === "POST") {
     const account = accountForSession(sessionOf(req));
     if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
     const now = Date.now();
-    const result = checkIn((account as any).streak as Streak | undefined, now);
+    // Days are counted on the player's phone: the app sends its time zone.
+    const tz = (await readBody(req).catch(() => ({})))?.tz;
+    const result = checkIn((account as any).streak as Streak | undefined, now, tz);
     if (result.counted) {
       (account as any).streak = result.streak;
       if (result.reached) audit(account.email || account.name, "Streak milestone", `${result.reached}-day streak`);
@@ -4929,7 +4931,7 @@ async function handleRequest(req: any, res: any) {
         .then(() => save())
         .catch(() => undefined);
     }
-    return json(res, 200, { ok: true, counted: result.counted, reached: result.reached, usedGrace: result.usedGrace, ...streakView((account as any).streak, now) });
+    return json(res, 200, { ok: true, counted: result.counted, reached: result.reached, usedGrace: result.usedGrace, ...streakView((account as any).streak, now, tz) });
   }
 
   // ── Achievements: connect Steam / Xbox, see your achievements and KOBA Score, refresh, disconnect ──
