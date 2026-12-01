@@ -1,11 +1,19 @@
 // The Squads list: post what you're looking for, and join other players' squads (opens a chat with them).
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { BrandIcon } from "./brand";
 import { Avatar, Button, ErrorText, Panel } from "./ui";
+import { EmptyState } from "./EmptyState";
 import { joinSquad, loadSquads, postSquad, removeSquad, type Squad } from "@/lib/squads";
 import { color, font } from "@/theme";
+
+/** One-tap starters so nobody faces a blank box. */
+const QUICK = [
+  { label: "Duo tonight", text: "Looking for a duo tonight. Mic on, chill but we play to win.", slots: 1 },
+  { label: "Trio for wipe", text: "Need 2 for a trio on wipe day. Mic on, active players only.", slots: 2 },
+  { label: "Chill builder", text: "Builder looking for a relaxed group. Happy to farm and base design.", slots: 2 },
+];
 
 const left = (expiresAt: number, now: number) => {
   const mins = Math.max(0, Math.round((expiresAt - now) / 60_000));
@@ -41,16 +49,25 @@ export function Squads({ refreshKey, now }: { refreshKey: number; now: number })
   const join = async (squad: Squad) => {
     const res = await joinSquad(squad.id);
     if (!res.ok) return setError(res.error);
-    router.push({ pathname: "/chat/[id]", params: { id: res.matchId, name: squad.poster.name } });
+    const openChat = () => router.push({ pathname: "/chat/[id]", params: { id: res.matchId, name: squad.poster.name } });
     refresh();
+    if (squad.joined) return openChat();
+    Alert.alert("Request sent", `${squad.poster.name} will see it in Chats.`, [{ text: "OK" }, { text: "Message", onPress: openChat }]);
   };
 
   const mine = squads?.find((s) => s.mine);
+  const openComposer = (preset: string, presetSlots?: number, presetGame?: string) => {
+    setText(preset);
+    setSlots(presetSlots ?? 2);
+    setGame(presetGame ?? "");
+    setError("");
+    setWriting(true);
+  };
   return (
     <View style={{ gap: 12 }}>
       {writing ? (
         <Panel style={{ padding: 14, gap: 10 }}>
-          <Text style={{ fontFamily: font.heading, fontSize: 18, color: "#fff" }}>Post a squad</Text>
+          <Text style={{ fontFamily: font.heading, fontSize: 18, color: "#fff" }}>Start a squad</Text>
           <TextInput value={text} onChangeText={setText} placeholder="Need 2 for a Trio, wipe tonight 7pm EST, mic on" placeholderTextColor={color.faint} multiline maxLength={140}
             style={{ minHeight: 70, borderRadius: 14, padding: 12, backgroundColor: "#0c1230", borderWidth: 1.5, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 15, textAlignVertical: "top" }} />
           <TextInput value={game} onChangeText={setGame} placeholder="Game (optional), e.g. Rust Console" placeholderTextColor={color.faint} maxLength={40}
@@ -65,15 +82,24 @@ export function Squads({ refreshKey, now }: { refreshKey: number; now: number })
             ))}
           </View>
           <ErrorText text={error} />
-          <Button label={mine ? "Replace my post" : "Post squad"} onPress={post} busy={busy} disabled={text.trim().length < 5} />
+          <Button label={mine ? "Update squad" : "Post squad"} onPress={post} busy={busy} disabled={text.trim().length < 5} />
           <Text onPress={() => setWriting(false)} style={{ textAlign: "center", color: color.muted, fontFamily: font.bold, paddingVertical: 4 }}>Cancel</Text>
         </Panel>
-      ) : (
-        <Button label={mine ? "Edit my squad post" : "Post a squad"} onPress={() => { setText(mine?.text ?? ""); setGame(mine?.game ?? ""); setSlots(mine?.slots ?? 2); setWriting(true); }} />
-      )}
+      ) : squads?.length ? (
+        <Button label={mine ? "Edit my squad" : "Start a squad"} onPress={() => openComposer(mine?.text ?? "", mine?.slots, mine?.game)} />
+      ) : null}
       {!writing ? <ErrorText text={error} /> : null}
-      {squads && !squads.length ? (
-        <Text style={{ textAlign: "center", color: color.muted, fontFamily: font.body, fontSize: 15, marginTop: 30 }}>No squads right now. Post one and players who want in will message you.</Text>
+      {squads && !squads.length && !writing ? (
+        <EmptyState art="chest" title="No squads up right now" text="Be first. Post what you need and players who want in will message you."
+          action={{ label: "Start a squad", onPress: () => openComposer("") }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, marginTop: 6 }}>
+            {QUICK.map((q) => (
+              <Pressable key={q.label} onPress={() => openComposer(q.text, q.slots)} style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: "#141d40", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" }}>
+                <Text style={{ fontFamily: font.bold, fontSize: 13.5, color: "#fff" }}>{q.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </EmptyState>
       ) : null}
       {(squads ?? []).map((squad) => (
         <Panel key={squad.id} style={{ padding: 14, gap: 10 }}>
@@ -96,10 +122,10 @@ export function Squads({ refreshKey, now }: { refreshKey: number; now: number })
           {squad.mine ? (
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontFamily: font.medium, color: color.soft }}>{squad.interested ? `${squad.interested} player${squad.interested === 1 ? "" : "s"} messaged you` : "Your post"}</Text>
-              <Text onPress={async () => { const r = await removeSquad(squad.id); if (r.ok) setSquads(r.squads); }} style={{ fontFamily: font.bold, color: color.red }}>Remove</Text>
+              <Text onPress={async () => { const r = await removeSquad(squad.id); if (r.ok) setSquads(r.squads); }} style={{ fontFamily: font.bold, color: color.red }}>Close squad</Text>
             </View>
           ) : (
-            <Button label={squad.joined ? "Open chat" : "Join"} kind={squad.joined ? "blue" : "green"} onPress={() => join(squad)} />
+            <Button label={squad.joined ? "Message" : "Ask to join"} kind={squad.joined ? "ghost" : "green"} onPress={() => join(squad)} />
           )}
         </Panel>
       ))}

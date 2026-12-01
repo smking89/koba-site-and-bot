@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, LayoutAnimation, Pressable, StyleSheet, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { TopBar } from "@/components/TopBar";
-import { EmptyDeck, SwipeDeck } from "@/components/SwipeDeck";
+import { SwipeDeck } from "@/components/SwipeDeck";
+import { EmptyState } from "@/components/EmptyState";
+import { useAuth } from "@/lib/auth";
 import { MAP_EASE, PlayerCard, ServerCard } from "@/components/cards";
-import { Button } from "@/components/ui";
 import { Squads } from "@/components/Squads";
 import { api } from "@/lib/api";
 import type { Player, Server } from "@/lib/types";
@@ -19,7 +20,16 @@ type Entry = { kind: "player"; player: Player } | { kind: "server"; server: Serv
 const SERVER_EVERY = 4;
 
 export default function Matchmaking() {
-  const [mode, setMode] = useState<Mode>("rivals");
+  // "Find a squad" buttons elsewhere open Matchmaking straight on Squads.
+  const params = useLocalSearchParams<{ mode?: string }>();
+  const [mode, setMode] = useState<Mode>(params.mode === "squads" ? "squads" : "rivals");
+  const [lastParam, setLastParam] = useState(params.mode);
+  if (params.mode !== lastParam) {
+    setLastParam(params.mode);
+    if (params.mode === "squads") setMode("squads");
+  }
+  const { state } = useAuth();
+  const needsPhoto = state.status === "signedIn" && (!state.me.account.avatar || !state.me.profile?.bio);
   const [players, setPlayers] = useState<Player[] | null>(null);
   const [servers, setServers] = useState<Server[] | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -50,9 +60,9 @@ export default function Matchmaking() {
     setPlayers((list) => (list ?? []).filter((p) => p.id !== player.id));
     const res = await api<{ matchId?: string }>("/api/rivals/swipe", { id: player.id, like });
     if (res.ok && res.matchId) {
-      Alert.alert("It's a match", `You and ${player.name} both want to run it. Say hi.`, [
+      Alert.alert(`You matched with ${player.name}`, "You both want to run it.", [
         { text: "Later" },
-        { text: "Send a message", onPress: () => router.push({ pathname: "/chat/[id]", params: { id: res.matchId!, name: player.name } }) },
+        { text: "Say hi", onPress: () => router.push({ pathname: "/chat/[id]", params: { id: res.matchId!, name: player.name } }) },
       ]);
     }
   };
@@ -117,7 +127,21 @@ export default function Matchmaking() {
               }}
               yesLabel="MATCH"
               noLabel="PASS"
-              empty={<EmptyDeck title="You've seen everyone for now" text="New players join all the time. Pull down to check again, or try Squads." action={<Button label="Check again" kind="ghost" onPress={load} style={{ marginTop: 14, paddingHorizontal: 28 }} />} />}
+              empty={
+                <EmptyState
+                  art="star"
+                  title="You're all caught up"
+                  text="New players join every day. While you wait, see who's forming a squad."
+                  action={{ label: "Find a squad", onPress: () => setMode("squads") }}
+                  link={{ label: "Refresh players", onPress: load }}
+                >
+                  {needsPhoto ? (
+                    <Text onPress={() => router.push("/setup")} style={{ fontFamily: font.body, fontSize: 14, color: color.soft, textAlign: "center", marginTop: 4 }}>
+                      Players with a photo and bio get more matches. <Text style={{ color: color.gold, fontFamily: font.bold }}>Finish your card</Text>
+                    </Text>
+                  ) : null}
+                </EmptyState>
+              }
             />
           )
         ) : (

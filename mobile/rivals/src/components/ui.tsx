@@ -14,31 +14,49 @@ export function Body({ children, muted, style }: { children: ReactNode; muted?: 
 }
 
 type ButtonKind = "red" | "white" | "ghost" | "blue" | "green" | "gold";
-const BUTTON_GLOSS: Record<ButtonKind, readonly [string, string]> = { red: gloss.red, white: gloss.blue, blue: gloss.blue, green: gloss.green, gold: gloss.gold, ghost: gloss.panelDark };
+/** Coloured buttons: gradient, soft shine, and a darker base underneath that the button presses into. */
+const BUTTON: Record<Exclude<ButtonKind, "ghost" | "white">, { colors: readonly [string, string]; base: string }> = {
+  red: { colors: gloss.red, base: "#8f0600" },
+  blue: { colors: gloss.blue, base: "#163f8f" },
+  green: { colors: gloss.green, base: "#0d6b3a" },
+  gold: { colors: gloss.gold, base: "#9a6200" },
+};
 
-/** A glossy pill button: gradient body, dark outline, a light shine across the top. */
+/**
+ * Buttons come in two weights: a coloured main button (one per screen: red, or green for "join / claim"), and a flat
+ * dark second button ("ghost"; "white" means the same) for everything else. Both sit on a base and press into it.
+ */
 export function Button({ label, onPress, kind = "red", busy, disabled, style }: { label: string; onPress: () => void; kind?: ButtonKind; busy?: boolean; disabled?: boolean; style?: ViewStyle }) {
   const off = disabled || busy;
+  const flat = kind === "ghost" || kind === "white";
+  const look = flat ? null : BUTTON[kind as keyof typeof BUTTON];
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled: off }}
-      onPress={off ? undefined : onPress}
-      style={({ pressed }) => [styles.button, off && { opacity: 0.55 }, pressed && { transform: [{ scale: 0.97 }] }, style]}
-    >
-      <LinearGradient colors={off ? gloss.grey : BUTTON_GLOSS[kind]} style={[StyleSheet.absoluteFill, { borderRadius: 999 }]} />
-      <View style={styles.shine} pointerEvents="none" />
-      <View style={{ position: "relative", zIndex: 1 }}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{label}</Text>}</View>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: off }} onPress={off ? undefined : onPress} style={[{ borderRadius: 999 }, off && { opacity: 0.5 }, style]}>
+      {({ pressed }) => (
+        <View style={[styles.base, { backgroundColor: flat ? "#060a1c" : off ? "#3a4058" : look!.base }]}>
+          <View style={[styles.button, flat && styles.flat, { transform: [{ translateY: pressed && !off ? 3 : 0 }] }]}>
+            {flat ? null : <LinearGradient colors={off ? gloss.grey : look!.colors} style={[StyleSheet.absoluteFill, { borderRadius: 999 }]} />}
+            {flat ? null : <View style={styles.shine} pointerEvents="none" />}
+            <View style={{ position: "relative", zIndex: 1 }}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={[styles.buttonText, flat && styles.flatText]}>{label}</Text>}</View>
+          </View>
+        </View>
+      )}
     </Pressable>
   );
 }
 
-/** The kit's panel: a blue gradient card. `highlight` gives it the gold rim (your card, the streak card). */
+/**
+ * The kit's panel: a blue gradient card that floats (soft shadow) with a light line along its top edge.
+ * `highlight` gives it the gold rim, kept for rewards: your card and the streak card.
+ */
 export function Panel({ children, style, dark, highlight }: { children: ReactNode; style?: ViewStyle | ViewStyle[]; dark?: boolean; highlight?: boolean }) {
   return (
-    <View style={[styles.panel, highlight && styles.panelGold, style]}>
-      <LinearGradient colors={dark ? gloss.panelDark : gloss.panel} style={[StyleSheet.absoluteFill, { borderRadius: 20 }]} />
-      {children}
+    <View style={styles.float}>
+      <View style={[styles.panel, highlight && styles.panelGold, style]}>
+        <LinearGradient colors={dark ? gloss.panelDark : gloss.panel} style={[StyleSheet.absoluteFill, { borderRadius: 20 }]} />
+        <View style={styles.topLine} pointerEvents="none" />
+        {children}
+      </View>
     </View>
   );
 }
@@ -71,10 +89,15 @@ export function Avatar({ src, size = 64 }: { src?: string; size?: number }) {
 export const LOGO = require("../../assets/koba-mark.png");
 
 export const styles = StyleSheet.create({
-  button: { minHeight: 54, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 22, borderWidth: 2.5, borderColor: "#0c1450", overflow: "hidden" },
-  shine: { position: "absolute", top: 3, left: 14, right: 14, height: "38%", borderRadius: 999, backgroundColor: "rgba(255,255,255,0.28)" },
-  buttonText: { color: "#fff", fontFamily: font.heading, fontSize: 17, letterSpacing: 0.4, textShadowColor: "rgba(10,16,60,0.7)", textShadowOffset: { width: 0, height: 1.5 }, textShadowRadius: 2 },
-  panel: { borderRadius: 20, borderWidth: 1, borderColor: "rgba(120,150,255,0.25)", overflow: "hidden" },
+  base: { borderRadius: 999, paddingBottom: 4 },
+  button: { minHeight: 52, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 22, overflow: "hidden" },
+  flat: { backgroundColor: "#141d40", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
+  shine: { position: "absolute", top: 3, left: 16, right: 16, height: "40%", borderRadius: 999, backgroundColor: "rgba(255,255,255,0.15)" },
+  buttonText: { color: "#fff", fontFamily: font.heading, fontSize: 17, letterSpacing: 0.3, textShadowColor: "rgba(0,0,0,0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
+  flatText: { textShadowRadius: 0, fontSize: 16 },
+  float: { borderRadius: 20, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
+  topLine: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: "rgba(255,255,255,0.22)" },
+  panel: { borderRadius: 20, borderWidth: 1, borderColor: "rgba(120,150,255,0.22)", overflow: "hidden" },
   panelGold: { borderWidth: 2.5, borderColor: color.gold },
   label: { color: color.soft, fontFamily: font.medium, fontSize: 13 },
   hint: { color: color.faint, fontFamily: font.body, fontSize: 12, lineHeight: 17 },

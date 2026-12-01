@@ -1,6 +1,6 @@
 // Your own card, as other players see it.
 import { useCallback, useState } from "react";
-import { Linking, Pressable, ScrollView, Share, Text, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, Share, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
@@ -12,12 +12,15 @@ import { siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
 import { PlayerCard, STREAK_ART } from "@/components/cards";
-import { useMe } from "@/lib/auth";
+import { useAuth, useMe } from "@/lib/auth";
+import { pickAndUploadPhoto } from "@/lib/photo";
+import { loadBadges, type BadgeInfo } from "@/lib/badges";
 import { REGION_LABEL, type Player } from "@/lib/types";
 import { color, font } from "@/theme";
 
 export default function Profile() {
   const { me } = useMe();
+  const { refresh } = useAuth();
   const p = me.profile!;
   const card: Player = {
     // The card shows the KOBA username (with the capitals typed), never a platform name.
@@ -27,22 +30,70 @@ export default function Profile() {
   const page = me.account.username ? siteUrl(`/@${me.account.username}`) : "";
   const [ach, setAch] = useState<Achievements | null>(null);
   const [streak, setStreak] = useState<StreakState | null>(null);
+  const [badges, setBadges] = useState<{ all: BadgeInfo[]; earned: Set<string> } | null>(null);
+  const [photoNote, setPhotoNote] = useState("");
   useFocusEffect(useCallback(() => {
     loadAchievements().then((res) => res.ok && setAch(res));
     loadStreak().then((res) => res.ok && setStreak(res));
+    loadBadges().then(setBadges);
   }, []));
+  const addPhoto = async () => {
+    setPhotoNote("Uploading…");
+    const res = await pickAndUploadPhoto();
+    if ("cancelled" in res) return setPhotoNote("");
+    if (!res.ok) return setPhotoNote(res.error);
+    setPhotoNote("");
+    await refresh();
+  };
+
+  // Profile completion: each step is something the player can tap to do now.
+  const steps = [
+    { done: Boolean(me.account.avatar), label: "Add a photo", onPress: addPhoto },
+    { done: Boolean(p.bio), label: "Add a bio", onPress: () => router.push("/setup") },
+    { done: Boolean(ach?.platforms.length), label: "Connect Xbox or Steam", onPress: () => router.push("/settings") },
+    { done: Boolean(streak?.checkedInToday), label: "Check in today", onPress: () => router.push("/checkin") },
+  ];
+  const doneCount = steps.filter((x) => x.done).length;
+  const weekDay = streak?.current ? ((streak.current - 1) % 7) + 1 : 0;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
       <TopBar title="Profile" right={<Pressable onPress={() => router.push("/settings")} accessibilityLabel="Settings" hitSlop={8}><Gear size={24} color="#fff" /></Pressable>} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 30 }}>
         <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} highlight />
+
+        {doneCount < steps.length ? (
+          <Panel style={{ padding: 14, gap: 10 }}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={{ fontFamily: font.heading, fontSize: 18, color: "#fff" }}>Finish your card</Text>
+              <Text style={{ fontFamily: font.bold, color: color.gold }}>{Math.round((doneCount / steps.length) * 100)}%</Text>
+            </View>
+            <View style={{ height: 8, borderRadius: 999, backgroundColor: "rgba(4,8,30,0.5)", overflow: "hidden" }}>
+              <View style={{ width: `${(doneCount / steps.length) * 100}%`, height: "100%", borderRadius: 999, backgroundColor: color.gold }} />
+            </View>
+            {steps.map((step) => (
+              <Pressable key={step.label} onPress={step.done ? undefined : step.onPress} disabled={step.done} accessibilityRole="button" style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 }}>
+                <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: step.done ? color.green : "transparent", borderWidth: step.done ? 0 : 2, borderColor: color.faint }}>
+                  {step.done ? <Text style={{ color: "#06210f", fontFamily: font.bold, fontSize: 13 }}>✓</Text> : null}
+                </View>
+                <Text style={{ flex: 1, fontFamily: font.medium, fontSize: 15, color: step.done ? color.muted : "#fff", textDecorationLine: step.done ? "line-through" : "none" }}>{step.label}</Text>
+                {step.done ? null : <Text style={{ fontFamily: font.bold, color: color.gold, fontSize: 13 }}>Do it</Text>}
+              </Pressable>
+            ))}
+            {photoNote ? <Text style={{ fontFamily: font.body, color: color.soft, fontSize: 13 }}>{photoNote}</Text> : null}
+          </Panel>
+        ) : null}
         <Pressable onPress={() => router.push("/checkin")} accessibilityRole="button" accessibilityLabel="Daily streak">
           <Panel highlight style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 14 }}>
             <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 64, height: 64 }} contentFit="contain" />
             <View style={{ flex: 1, gap: 6 }}>
               <Text style={{ fontFamily: font.heading, fontSize: 20, color: "#fff" }}>{streak?.current ? `${streak.current}-day streak` : "Start your streak"}</Text>
               <Text style={{ fontFamily: font.body, fontSize: 13, color: "#dbe4ff" }}>
-                {streak?.checkedInToday ? "Checked in today." : "Tap to check in today."} Longest: {streak?.longest ?? 0}
+                {streak?.current ? `Day ${weekDay} of 7. ` : ""}
+                {streak?.checkedInToday
+                  ? streak.nextMilestone
+                    ? `${streak.nextMilestone - streak.current} more day${streak.nextMilestone - streak.current === 1 ? "" : "s"}: ${MILESTONE_NAME[streak.nextMilestone]}`
+                    : "Every milestone reached."
+                  : "Tap to check in today."}
               </Text>
               <View style={{ flexDirection: "row", gap: 8 }}>
                 {MILESTONES.map((m) => (
@@ -53,6 +104,19 @@ export default function Profile() {
             </View>
           </Panel>
         </Pressable>
+        {badges ? (
+          <View style={{ gap: 8 }}>
+            <Text style={{ fontFamily: font.bold, fontSize: 13, color: color.muted, letterSpacing: 1 }}>BADGES · {badges.earned.size} OF {badges.all.length}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 4 }}>
+              {[...badges.all].sort((a, b) => Number(badges.earned.has(b.id)) - Number(badges.earned.has(a.id)) || a.tier - b.tier).map((b) => (
+                <Pressable key={b.id} onPress={() => Alert.alert(b.name, `${b.how}${badges.earned.has(b.id) ? "" : "\n\nNot earned yet."}`)} style={{ alignItems: "center", width: 64 }} accessibilityLabel={`${b.name}${badges.earned.has(b.id) ? "" : ", locked"}`}>
+                  <Image source={siteUrl(b.art)} style={{ width: 52, height: 52, opacity: badges.earned.has(b.id) ? 1 : 0.22 }} contentFit="contain" />
+                  <Text numberOfLines={1} style={{ fontFamily: font.medium, fontSize: 10.5, color: badges.earned.has(b.id) ? color.soft : color.faint, marginTop: 4 }}>{b.name}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
         {p.bio ? <Text style={{ fontFamily: font.body, fontSize: 15, color: color.soft, textAlign: "center" }}>{p.bio}</Text> : null}
         {ach && ach.recent.length ? (
           <View style={{ gap: 8 }}>
@@ -74,20 +138,20 @@ export default function Profile() {
           </View>
         ) : (
           <Text onPress={() => router.push("/settings")} accessibilityRole="link" style={{ textAlign: "center", fontFamily: font.medium, fontSize: 14, color: color.soft, paddingVertical: 4 }}>
-            Connect <Text style={{ color: color.gold, fontFamily: font.bold }}>Xbox</Text> or <Text style={{ color: color.gold, fontFamily: font.bold }}>Steam</Text> to build your KOBA Score
+            Connect <Text style={{ color: color.gold, fontFamily: font.bold }}>Xbox</Text> or <Text style={{ color: color.gold, fontFamily: font.bold }}>Steam</Text> to start your KOBA Score
           </Text>
         )}
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Button label="Edit profile" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/setup")} />
+          <Button label="Edit card" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/setup")} />
           <Button label="Settings" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/settings")} />
         </View>
         {page ? (
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <Button label="Open page" kind="ghost" style={{ flex: 1 }} onPress={() => Linking.openURL(page)} />
-            <Button label="Share page" style={{ flex: 1 }} onPress={() => Share.share({ message: page, url: page })} />
+            <Button label="View my page" kind="ghost" style={{ flex: 1 }} onPress={() => Linking.openURL(page)} />
+            <Button label="Share my page" kind="ghost" style={{ flex: 1 }} onPress={() => Share.share({ message: page, url: page })} />
           </View>
         ) : (
-          <Button label="Get your own page: pick a username" kind="ghost" onPress={() => router.push("/username")} />
+          <Button label="Pick a username for your page" kind="ghost" onPress={() => router.push("/username")} />
         )}
       </ScrollView>
     </SafeAreaView>

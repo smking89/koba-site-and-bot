@@ -4,7 +4,7 @@ import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useFocusEffect } from "expo-router";
 import { TopBar } from "@/components/TopBar";
-import { EmptyDeck } from "@/components/SwipeDeck";
+import { EmptyState } from "@/components/EmptyState";
 import { Avatar } from "@/components/ui";
 import { BrandIcon } from "@/components/brand";
 import { api } from "@/lib/api";
@@ -27,7 +27,7 @@ export default function Friends() {
         keyExtractor={(m) => m.id}
         contentContainerStyle={{ padding: 16, gap: 10 }}
         refreshControl={<RefreshControl refreshing={refreshing} tintColor="#fff" onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
-        ListEmptyComponent={data ? <EmptyDeck title="No matches yet" text="When you and another player both swipe right, they show up here." /> : undefined}
+        ListEmptyComponent={data ? <EmptyState art="gem" title="No teammates yet" text="Swipe right on players you'd run with. When they swipe right too, they show up here." action={{ label: "Start swiping", onPress: () => router.navigate("/(tabs)") }} /> : undefined}
         ListFooterComponent={data?.sent.length ? (
           <View style={{ marginTop: 18, gap: 10 }}>
             <Text style={{ fontFamily: font.bold, fontSize: 13, color: color.muted }}>YOU LIKED · WAITING FOR THEM</Text>

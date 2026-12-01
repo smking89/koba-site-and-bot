@@ -6,7 +6,8 @@
  * the data (a cancelled plan loses its badge, a chargeback hides Founder). Grant-only badges are given by
  * staff and stored in db.badgeGrants. Players pin up to six badges to the front of their badge row.
  *
- * Art: the flat "Koba Marks" set in public/assets/badges/<art>.svg (158 marks; catalog.json lists them all).
+ * Art: the v1 outline rank set (CC0, RhosGFX Vector Ranks) in public/assets/badges/ranks/<id>.svg —
+ * shields for loyalty (Wood to Master), hexagons for earned recognition, diamonds for plans and roles.
  */
 
 export type BadgeFamily = "role" | "founder" | "membership" | "verified" | "loyalty" | "recognition" | "streak";
@@ -54,31 +55,31 @@ const DAY = 86_400_000;
 
 /** The catalog, in display order within each family. */
 export const BADGES: BadgeDef[] = [
-  { id: "staff", family: "role", tier: 4, name: "KOBA Staff", how: "A member of the KOBA team.", art: "koba-staff" },
-  { id: "business", family: "role", tier: 3, name: "Business", how: "Runs a server with a KOBA Business account." },
-  { id: "founder", family: "founder", tier: 5, name: "Founder", how: "One of the first ten owners to take a Founder lifetime plan." },
-  { id: "lifetime-max", family: "membership", tier: 5, name: "Lifetime Max", how: "Owns KOBA Max for life." },
-  { id: "lifetime-pro", family: "membership", tier: 5, name: "Lifetime Pro", how: "Owns KOBA Pro for life." },
-  { id: "max", family: "membership", tier: 4, name: "Max", how: "Subscribed to KOBA Max." },
-  { id: "pro", family: "membership", tier: 3, name: "Pro", how: "Subscribed to KOBA Pro." },
-  { id: "console-verified", family: "verified", tier: 2, name: "Console Verified", how: "Linked and verified an Xbox or PlayStation account.", art: "verified" },
-  { id: "loyal-60", family: "loyalty", tier: 5, name: "Primordial", how: "A KOBA member for 5 years." },
-  { id: "loyal-48", family: "loyalty", tier: 5, name: "Stromatolite", how: "A KOBA member for 4 years." },
-  { id: "loyal-36", family: "loyalty", tier: 5, name: "Bristlecone", how: "A KOBA member for 3 years." },
-  { id: "loyal-24", family: "loyalty", tier: 4, name: "Sequoia", how: "A KOBA member for 2 years." },
-  { id: "loyal-12", family: "loyalty", tier: 4, name: "Redwood", how: "A KOBA member for 1 year." },
-  { id: "loyal-6", family: "loyalty", tier: 3, name: "Blossom", how: "A KOBA member for 6 months." },
-  { id: "loyal-3", family: "loyalty", tier: 2, name: "Sapling", how: "A KOBA member for 3 months." },
-  { id: "loyal-2", family: "loyalty", tier: 1, name: "Bud", how: "A KOBA member for 2 months." },
-  { id: "loyal-1", family: "loyalty", tier: 1, name: "Sprout", how: "A KOBA member for 1 month." },
-  { id: "loyal-0", family: "loyalty", tier: 0, name: "Seed", how: "Joined KOBA." },
+  { id: "staff", family: "role", tier: 4, name: "KOBA Staff", how: "A member of the KOBA team.", artUrl: "/assets/badges/ranks/staff.svg" },
+  { id: "business", family: "role", tier: 3, name: "Business", how: "Runs a server with a KOBA Business account.", artUrl: "/assets/badges/ranks/business.svg" },
+  { id: "founder", family: "founder", tier: 5, name: "Founder", how: "One of the first ten owners to take a Founder lifetime plan.", artUrl: "/assets/badges/ranks/founder.svg" },
+  { id: "lifetime-max", family: "membership", tier: 5, name: "Lifetime Max", how: "Owns KOBA Max for life.", artUrl: "/assets/badges/ranks/lifetime-max.svg" },
+  { id: "lifetime-pro", family: "membership", tier: 5, name: "Lifetime Pro", how: "Owns KOBA Pro for life.", artUrl: "/assets/badges/ranks/lifetime-pro.svg" },
+  { id: "max", family: "membership", tier: 4, name: "Max", how: "Subscribed to KOBA Max.", artUrl: "/assets/badges/ranks/max.svg" },
+  { id: "pro", family: "membership", tier: 3, name: "Pro", how: "Subscribed to KOBA Pro.", artUrl: "/assets/badges/ranks/pro.svg" },
+  { id: "console-verified", family: "verified", tier: 2, name: "Console Verified", how: "Linked and verified an Xbox or PlayStation account.", artUrl: "/assets/badges/ranks/console-verified.svg" },
+  { id: "loyal-60", family: "loyalty", tier: 5, name: "Primordial", how: "A KOBA member for 5 years.", artUrl: "/assets/badges/ranks/loyal-60.svg" },
+  { id: "loyal-48", family: "loyalty", tier: 5, name: "Stromatolite", how: "A KOBA member for 4 years.", artUrl: "/assets/badges/ranks/loyal-48.svg" },
+  { id: "loyal-36", family: "loyalty", tier: 5, name: "Bristlecone", how: "A KOBA member for 3 years.", artUrl: "/assets/badges/ranks/loyal-36.svg" },
+  { id: "loyal-24", family: "loyalty", tier: 4, name: "Sequoia", how: "A KOBA member for 2 years.", artUrl: "/assets/badges/ranks/loyal-24.svg" },
+  { id: "loyal-12", family: "loyalty", tier: 4, name: "Redwood", how: "A KOBA member for 1 year.", artUrl: "/assets/badges/ranks/loyal-12.svg" },
+  { id: "loyal-6", family: "loyalty", tier: 3, name: "Blossom", how: "A KOBA member for 6 months.", artUrl: "/assets/badges/ranks/loyal-6.svg" },
+  { id: "loyal-3", family: "loyalty", tier: 2, name: "Sapling", how: "A KOBA member for 3 months.", artUrl: "/assets/badges/ranks/loyal-3.svg" },
+  { id: "loyal-2", family: "loyalty", tier: 1, name: "Bud", how: "A KOBA member for 2 months.", artUrl: "/assets/badges/ranks/loyal-2.svg" },
+  { id: "loyal-1", family: "loyalty", tier: 1, name: "Sprout", how: "A KOBA member for 1 month.", artUrl: "/assets/badges/ranks/loyal-1.svg" },
+  { id: "loyal-0", family: "loyalty", tier: 0, name: "Seed", how: "Joined KOBA.", artUrl: "/assets/badges/ranks/loyal-0.svg" },
   { id: "streak-30", family: "streak", tier: 4, name: "Phoenix Streak", how: "Checked in to KOBA 30 days in a row.", artUrl: "/assets/streaks/streak-30.png" },
   { id: "streak-14", family: "streak", tier: 3, name: "Gold Streak", how: "Checked in to KOBA 14 days in a row.", artUrl: "/assets/streaks/streak-14.png" },
   { id: "streak-7", family: "streak", tier: 2, name: "Silver Streak", how: "Checked in to KOBA 7 days in a row.", artUrl: "/assets/streaks/streak-7.png" },
   { id: "streak-3", family: "streak", tier: 1, name: "Bronze Streak", how: "Checked in to KOBA 3 days in a row.", artUrl: "/assets/streaks/streak-3.png" },
-  { id: "partner", family: "recognition", tier: 4, name: "Partner", how: "A KOBA partner server or creator.", grantOnly: true },
-  { id: "bug-hunter", family: "recognition", tier: 3, name: "Bug Hunter", how: "Found and reported a bug that KOBA fixed.", grantOnly: true },
-  { id: "early-supporter", family: "recognition", tier: 3, name: "Early Supporter", how: "Supported KOBA in its first months.", grantOnly: true },
+  { id: "partner", family: "recognition", tier: 4, name: "Partner", how: "A KOBA partner server or creator.", grantOnly: true, artUrl: "/assets/badges/ranks/partner.svg" },
+  { id: "bug-hunter", family: "recognition", tier: 3, name: "Bug Hunter", how: "Found and reported a bug that KOBA fixed.", grantOnly: true, artUrl: "/assets/badges/ranks/bug-hunter.svg" },
+  { id: "early-supporter", family: "recognition", tier: 3, name: "Early Supporter", how: "Supported KOBA in its first months.", grantOnly: true, artUrl: "/assets/badges/ranks/early-supporter.svg" },
 ];
 
 export const BADGE_BY_ID = new Map(BADGES.map((badge) => [badge.id, badge]));

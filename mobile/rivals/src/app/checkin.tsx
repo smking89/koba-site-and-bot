@@ -81,11 +81,11 @@ export default function CheckIn() {
 
         {error ? <Text style={{ color: "#ff8fa0", textAlign: "center", fontFamily: font.medium }}>{error}</Text> : null}
         {claimedToday || reached ? (
-          <Button label="Continue" kind="blue" onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
+          <Button label="Let's Run It" kind="blue" onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} />
         ) : (
           <>
-            <Button label="Claim today" kind="green" busy={busy} disabled={!streak} onPress={claim} />
-            <Text style={st.later} onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}>Not now</Text>
+            <Button label={`Claim day ${tiles.find((t) => t.state === "today")?.day ?? 1}`} kind="green" busy={busy} disabled={!streak} onPress={claim} />
+            <Text style={st.later} onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}>Later</Text>
           </>
         )}
       </View>

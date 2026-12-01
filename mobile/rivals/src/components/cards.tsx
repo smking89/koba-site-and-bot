@@ -35,6 +35,15 @@ function Stat({ label, value, red }: { label: string; value: string | number; re
   );
 }
 
+function Mini({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={{ flex: 1, alignItems: "center" }}>
+      <Text style={s.miniValue}>{value}</Text>
+      <Text style={s.miniLabel}>{label}</Text>
+    </View>
+  );
+}
+
 export function SocialRow({ socials }: { socials: Socials }) {
   return (
     <View style={{ flexDirection: "row", gap: 14, alignItems: "center" }}>
@@ -79,19 +88,31 @@ export function PlayerCard({ player, onProfile, highlight }: { player: Player; o
           ) : null}
         </View>
         <Text style={s.meta}>LVL <Text style={s.metaB}>{player.level}</Text>   EXP <Text style={s.metaB}>{n(player.exp)}</Text>   {player.region} {flagOf(player.country)}</Text>
-        {player.tags.length ? <Text style={s.tags}>{[...player.tags, player.groupSize].join(" · ")}</Text> : null}
+        <Text style={s.tags}>{[...player.tags, player.groupSize].join(" · ")}</Text>
       </View>
       <View style={s.divider} />
-      <View style={s.stats}>
-        <Stat label="Kills" value={n(player.kills)} />
-        <Stat label="Deaths" value={n(player.deaths)} />
-        <Stat label="K/D" value={kd.toFixed(2)} red />
-        <Stat label="Rivals Score" value={n(player.score)} red />
-        <Stat label="Wipes Played" value={n(player.wipes)} />
-        <Stat label="Raids" value={n(player.raids)} />
-        <Stat label="Play Time" value={`${n(player.hours)}h`} />
-        <Stat label="Group" value={player.groupSize} />
+      {/* Two numbers that matter most, big; the rest small. */}
+      <View style={s.hero}>
+        <View style={s.heroCell}>
+          <Text style={s.heroLabel}>KOBA Score</Text>
+          <Text style={[s.heroValue, { color: color.gold }]}>{n(player.score)}</Text>
+        </View>
+        <View style={s.heroRule} />
+        <View style={s.heroCell}>
+          <Text style={s.heroLabel}>K/D</Text>
+          <Text style={[s.heroValue, { color: "#fff" }]}>{kd.toFixed(2)}</Text>
+        </View>
       </View>
+      {player.kills || player.deaths || player.wipes || player.raids || player.hours ? (
+        <View style={s.strip}>
+          <Mini label="Kills" value={n(player.kills)} />
+          <Mini label="Deaths" value={n(player.deaths)} />
+          <Mini label="Wipes" value={n(player.wipes)} />
+          <Mini label="Hours" value={n(player.hours)} />
+        </View>
+      ) : (
+        <Text style={s.noStats}>Stats show up as {player.id === "me" ? "you play" : "they play"}.</Text>
+      )}
     </Panel>
   );
 }
@@ -184,6 +205,15 @@ const s = StyleSheet.create({
   meta: { marginTop: 4, fontFamily: font.body, fontSize: 13, color: color.muted },
   metaB: { fontFamily: font.bold, color: "#fff" },
   tags: { marginTop: 6, fontFamily: font.body, fontSize: 13, color: color.soft, textAlign: "center" },
+  hero: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6 },
+  heroCell: { flex: 1, alignItems: "center" },
+  heroRule: { width: 1, height: 40, backgroundColor: "rgba(255,255,255,0.12)" },
+  heroLabel: { fontFamily: font.bold, fontSize: 11.5, letterSpacing: 1, color: color.muted, textTransform: "uppercase" },
+  heroValue: { marginTop: 2, fontFamily: font.heading, fontSize: 32, textShadowColor: "rgba(0,0,0,0.35)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 3 },
+  strip: { flexDirection: "row", marginHorizontal: 16, marginBottom: 16, marginTop: 8, paddingVertical: 10, borderRadius: 14, backgroundColor: "rgba(4,8,30,0.35)" },
+  miniValue: { fontFamily: font.bold, fontSize: 16, color: "#fff" },
+  miniLabel: { fontFamily: font.body, fontSize: 11.5, color: color.muted, marginTop: 1 },
+  noStats: { textAlign: "center", fontFamily: font.body, fontSize: 13, color: color.muted, marginTop: 6, marginBottom: 16 },
   divider: { height: 2, backgroundColor: "rgba(255,204,51,0.35)", marginHorizontal: 16, borderRadius: 1 },
   stats: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 20, paddingVertical: 8 },
   statsTight: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 4 },

@@ -48,5 +48,5 @@ assert.deepEqual(view.pins, ["lifetime-max"]);
 assert.equal(view.badges[0].id, "business");
 assert.equal(view.badges[0].fixed, true);
 assert.equal(view.badges[1].id, "lifetime-max");
-assert.equal(view.badges[1].art, "/assets/badges/lifetime-max.svg");
+assert.equal(view.badges[1].art, "/assets/badges/ranks/lifetime-max.svg");
 console.log("badge checks passed");
