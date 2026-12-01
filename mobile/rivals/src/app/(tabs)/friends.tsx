@@ -6,6 +6,7 @@ import { router, useFocusEffect } from "expo-router";
 import { TopBar } from "@/components/TopBar";
 import { EmptyDeck } from "@/components/SwipeDeck";
 import { Avatar } from "@/components/ui";
+import { BrandIcon } from "@/components/brand";
 import { api } from "@/lib/api";
 import type { Matches } from "@/lib/types";
 import { color, font } from "@/theme";
@@ -43,7 +44,10 @@ export default function Friends() {
             style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 14, backgroundColor: color.surface, borderWidth: 1, borderColor: color.border }}>
             <Avatar src={item.player.avatar} size={52} />
             <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: font.bold, fontSize: 16, color: "#fff" }}>{item.player.name}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <BrandIcon name={item.player.platform} size={14} />
+                <Text style={{ fontFamily: font.bold, fontSize: 16, color: "#fff" }}>{item.player.name}</Text>
+              </View>
               <Text style={{ fontFamily: font.body, fontSize: 13, color: color.muted }}>{item.player.region} · {item.player.groupSize}</Text>
             </View>
           </Pressable>

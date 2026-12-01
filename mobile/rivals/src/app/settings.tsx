@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { Alert, Linking, Pressable, Switch, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
+import { BrandIcon } from "@/components/brand";
 import { Screen } from "@/components/Screen";
 import { downloadMyData } from "@/lib/account";
 import { connectPlatform, disconnectPlatform, loadAchievements, refreshAchievements, type Achievements } from "@/lib/achievements";
@@ -19,9 +20,10 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Row({ label, value, onPress, danger, right }: { label: string; value?: string; onPress?: () => void; danger?: boolean; right?: ReactNode }) {
+function Row({ label, value, onPress, danger, right, icon }: { label: string; value?: string; onPress?: () => void; danger?: boolean; right?: ReactNode; icon?: ReactNode }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={{ minHeight: 52, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 10, borderBottomWidth: 1, borderBottomColor: color.border }}>
+      {icon}
       <Text style={{ flex: 1, fontFamily: font.body, fontSize: 16, color: danger ? color.red : "#fff" }}>{label}</Text>
       {value ? <Text numberOfLines={1} style={{ maxWidth: "55%", fontFamily: font.body, fontSize: 14, color: color.muted }}>{value}</Text> : null}
       {right ?? (onPress ? <ChevronRight size={20} color={color.faint} /> : null)}
@@ -51,7 +53,7 @@ export default function Settings() {
         { text: `Disconnect ${label}`, style: "destructive", onPress: async () => { const r = await disconnectPlatform(platform); if (r.ok) setAch(r); } },
         { text: "Cancel", style: "cancel" },
       ]);
-    return <Row key={platform} label={label} value={value} onPress={linked ? manage : connect} />;
+    return <Row key={platform} label={label} value={value} onPress={linked ? manage : connect} icon={<BrandIcon name={platform} size={20} />} />;
   };
   if (state.status !== "signedIn") return null;
   const { me } = state;
@@ -71,7 +73,7 @@ export default function Settings() {
       <Group label={`KOBA Score${ach ? ` · ${ach.score.toLocaleString("en-US")}` : ""}`}>
         {platformRow("xbox")}
         {platformRow("steam")}
-        <Row label="PlayStation" value="Coming soon" />
+        <Row label="PlayStation" value="Coming soon" icon={<BrandIcon name="playstation" size={20} />} />
       </Group>
       <Text style={{ fontFamily: font.body, fontSize: 12.5, color: color.faint, marginTop: -8 }}>
         {"Connect your accounts and every achievement you've unlocked adds to your KOBA Score. Rare ones count for more."}

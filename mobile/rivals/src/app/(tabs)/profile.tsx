@@ -7,6 +7,7 @@ import { router, useFocusEffect } from "expo-router";
 import { Settings as Gear } from "lucide-react-native";
 import { TopBar } from "@/components/TopBar";
 import { Button, Panel } from "@/components/ui";
+import { BrandIcon } from "@/components/brand";
 import { siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
@@ -38,7 +39,7 @@ export default function Profile() {
           <Panel style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 14 }}>
             <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 64, height: 64 }} contentFit="contain" />
             <View style={{ flex: 1, gap: 6 }}>
-              <Text style={{ fontFamily: font.heading, fontSize: 20, color: "#fff" }}>{streak?.current ?? 0}-day streak</Text>
+              <Text style={{ fontFamily: font.heading, fontSize: 20, color: "#fff" }}>{streak?.current ? `${streak.current}-day streak` : "Start your streak"}</Text>
               <Text style={{ fontFamily: font.body, fontSize: 13, color: "#dbe4ff" }}>
                 {streak?.checkedInToday ? "Checked in today." : "Tap to check in today."} Longest: {streak?.longest ?? 0}
               </Text>
@@ -57,17 +58,23 @@ export default function Profile() {
             <Text style={{ fontFamily: font.bold, fontSize: 13, color: color.muted, letterSpacing: 1 }}>RECENT ACHIEVEMENTS</Text>
             {ach.recent.slice(0, 8).map((a) => (
               <View key={`${a.platform}-${a.game}-${a.name}`} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 14, backgroundColor: color.surface }}>
-                {a.icon ? <Image source={a.icon} style={{ width: 40, height: 40, borderRadius: 10 }} /> : <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: color.surface2 }} />}
+                {a.icon ? <Image source={a.icon} style={{ width: 40, height: 40, borderRadius: 10 }} /> : (
+                  <View style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: color.surface2, alignItems: "center", justifyContent: "center" }}>
+                    <BrandIcon name={a.platform} size={22} />
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: 14.5, color: "#fff" }}>{a.name}</Text>
-                  <Text numberOfLines={1} style={{ fontFamily: font.body, fontSize: 12.5, color: color.muted }}>{a.game} · {PLATFORM_WORD[a.platform]}{a.rarity !== undefined && a.rarity < 10 ? ` · ${a.rarity < 1 ? "<1" : a.rarity.toFixed(1)}% of players` : ""}</Text>
+                  <Text numberOfLines={1} style={{ fontFamily: font.body, fontSize: 12.5, color: color.muted }}><BrandIcon name={a.platform} size={11} /> {a.game} · {PLATFORM_WORD[a.platform]}{a.rarity !== undefined && a.rarity < 10 ? ` · ${a.rarity < 1 ? "<1" : a.rarity.toFixed(1)}% of players` : ""}</Text>
                 </View>
                 <Text style={{ fontFamily: font.bold, color: color.red }}>+{a.points}</Text>
               </View>
             ))}
           </View>
         ) : (
-          <Button label="Connect Xbox or Steam" kind="purple" onPress={() => router.push("/settings")} />
+          <Text onPress={() => router.push("/settings")} accessibilityRole="link" style={{ textAlign: "center", fontFamily: font.medium, fontSize: 14, color: color.soft, paddingVertical: 4 }}>
+            Connect <Text style={{ color: color.gold, fontFamily: font.bold }}>Xbox</Text> or <Text style={{ color: color.gold, fontFamily: font.bold }}>Steam</Text> to build your KOBA Score
+          </Text>
         )}
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Button label="Edit profile" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/setup")} />
@@ -75,8 +82,8 @@ export default function Profile() {
         </View>
         {page ? (
           <View style={{ flexDirection: "row", gap: 10 }}>
-            <Button label="Open my page" kind="ghost" style={{ flex: 1 }} onPress={() => Linking.openURL(page)} />
-            <Button label="Share my page" style={{ flex: 1 }} onPress={() => Share.share({ message: page, url: page })} />
+            <Button label="Open page" kind="ghost" style={{ flex: 1 }} onPress={() => Linking.openURL(page)} />
+            <Button label="Share page" style={{ flex: 1 }} onPress={() => Share.share({ message: page, url: page })} />
           </View>
         ) : (
           <Button label="Get your own page: pick a username" kind="ghost" onPress={() => router.push("/username")} />

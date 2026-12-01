@@ -6,6 +6,7 @@ import { router, useFocusEffect } from "expo-router";
 import { TopBar } from "@/components/TopBar";
 import { EmptyDeck } from "@/components/SwipeDeck";
 import { Avatar } from "@/components/ui";
+import { BrandIcon } from "@/components/brand";
 import { api } from "@/lib/api";
 import type { Matches } from "@/lib/types";
 import { color, font } from "@/theme";
@@ -41,7 +42,10 @@ export default function Chats() {
             <Avatar src={item.player.avatar} size={54} />
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                <Text style={{ fontFamily: font.bold, fontSize: 16, color: "#fff" }}>{item.player.name}</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <BrandIcon name={item.player.platform} size={14} />
+                  <Text style={{ fontFamily: font.bold, fontSize: 16, color: "#fff" }}>{item.player.name}</Text>
+                </View>
                 <Text style={{ fontFamily: font.body, fontSize: 12, color: color.faint }}>{when(item.last!.at)}</Text>
               </View>
               <Text numberOfLines={1} style={{ fontFamily: item.unread ? font.bold : font.body, fontSize: 14, color: item.unread ? "#fff" : color.muted }}>

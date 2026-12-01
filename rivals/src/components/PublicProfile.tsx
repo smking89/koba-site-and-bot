@@ -159,15 +159,19 @@ function RecentAchievements({ list, platforms }: { list: NonNullable<PublicPlaye
     <section className="rv-pub__ach" aria-label="Recent achievements">
       <p className="rv-pub__label">Recent achievements</p>
       <p className="rv-pub__achsum">
-        {platforms.map((p) => `${PLATFORM_WORD[p.platform]} · ${n(p.unlocked)} unlocked`).join("   ")}
+        {platforms.map((p) => (
+          <span key={p.platform} className="rv-pub__achplat">
+            <PlatformIcon platform={p.platform} className="size-4 text-white" /> {PLATFORM_WORD[p.platform]} · {n(p.unlocked)} unlocked
+          </span>
+        ))}
       </p>
       <ul>
         {list.slice(0, 6).map((a) => (
           <li key={`${a.platform}-${a.game}-${a.name}`}>
-            {a.icon ? <img src={a.icon} alt="" width={40} height={40} loading="lazy" /> : <span className="rv-pub__achicon" aria-hidden>{PLATFORM_WORD[a.platform][0]}</span>}
+            {a.icon ? <img src={a.icon} alt="" width={40} height={40} loading="lazy" /> : <span className="rv-pub__achicon" aria-hidden><PlatformIcon platform={a.platform} className="size-5 text-white" /></span>}
             <div>
               <strong>{a.name}</strong>
-              <span>{a.game} · {PLATFORM_WORD[a.platform]}{a.rarity !== undefined && a.rarity < 10 ? ` · ${a.rarity < 1 ? "<1" : a.rarity.toFixed(1)}% of players` : ""}</span>
+              <span><PlatformIcon platform={a.platform} className="inline size-3 text-white align-[-1px]" /> {a.game} · {PLATFORM_WORD[a.platform]}{a.rarity !== undefined && a.rarity < 10 ? ` · ${a.rarity < 1 ? "<1" : a.rarity.toFixed(1)}% of players` : ""}</span>
             </div>
             <em>+{n(a.points)}</em>
           </li>
