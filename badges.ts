@@ -62,7 +62,7 @@ export const BADGES: BadgeDef[] = [
   { id: "lifetime-pro", family: "membership", tier: 5, name: "Lifetime Pro", how: "Owns KOBA Pro for life.", artUrl: "/assets/badges/ranks/lifetime-pro.svg" },
   { id: "max", family: "membership", tier: 4, name: "Max", how: "Subscribed to KOBA Max.", artUrl: "/assets/badges/ranks/max.svg" },
   { id: "pro", family: "membership", tier: 3, name: "Pro", how: "Subscribed to KOBA Pro.", artUrl: "/assets/badges/ranks/pro.svg" },
-  { id: "console-verified", family: "verified", tier: 2, name: "Console Verified", how: "Linked and verified an Xbox or PlayStation account.", artUrl: "/assets/badges/ranks/console-verified.svg" },
+  { id: "console-verified", family: "verified", tier: 2, name: "Console Verified", how: "Linked and verified an Xbox account.", artUrl: "/assets/badges/ranks/console-verified.svg" },
   { id: "loyal-60", family: "loyalty", tier: 5, name: "Primordial", how: "A KOBA member for 5 years.", artUrl: "/assets/badges/ranks/loyal-60.svg" },
   { id: "loyal-48", family: "loyalty", tier: 5, name: "Stromatolite", how: "A KOBA member for 4 years.", artUrl: "/assets/badges/ranks/loyal-48.svg" },
   { id: "loyal-36", family: "loyalty", tier: 5, name: "Bristlecone", how: "A KOBA member for 3 years.", artUrl: "/assets/badges/ranks/loyal-36.svg" },

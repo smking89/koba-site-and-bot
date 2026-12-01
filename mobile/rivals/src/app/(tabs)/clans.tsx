@@ -37,7 +37,7 @@ function NoGroup({ kind, mine, reload }: { kind: GroupKind; mine: Mine; reload: 
           ))}
         </Panel>
       ) : null}
-      <EmptyState art="chest" title={`No ${word.one} yet`} text={kind === "clan" ? "Start a clan, or join one with its 4-digit code. Clans have ranks, a tag and up to 50 players." : "Start a team for the players you run with, or join one with its code."}
+      <EmptyState art={kind === "clan" ? "leader" : "captain"} title={`No ${word.one} yet`} text={kind === "clan" ? "Start a clan, or join one with its 4-digit code. Clans have ranks, a tag and up to 50 players." : "Start a team for the players you run with, or join one with its code."}
         action={{ label: `Start a ${word.one}`, onPress: () => router.push({ pathname: "/group/edit", params: { kind } }) }} />
       <Panel style={{ padding: 16, gap: 10 }}>
         <Text style={{ fontFamily: font.heading, fontSize: 17, color: "#fff", textAlign: "center" }}>Have a code?</Text>

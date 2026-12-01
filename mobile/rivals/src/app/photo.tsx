@@ -1,4 +1,4 @@
-// Choose your picture: the one from a connected account (Discord, Steam, Xbox; PlayStation soon) or your own upload.
+// Choose your picture: the one from a connected account (Discord, Steam, Xbox) or your own upload.
 import { useCallback, useState } from "react";
 import { router, useFocusEffect } from "expo-router";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
@@ -12,7 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { loadPictures, pickAndUploadPhoto, choosePicture, type PictureSource } from "@/lib/photo";
 import { color, font } from "@/theme";
 
-const SOURCES: { source: Exclude<PictureSource, "playstation">; label: string; how: string }[] = [
+const SOURCES: { source: PictureSource; label: string; how: string }[] = [
   { source: "discord", label: "Discord", how: "Sign in with Discord once to use it" },
   { source: "xbox", label: "Xbox", how: "Connect Xbox in Settings" },
   { source: "steam", label: "Steam", how: "Connect Steam in Settings" },
@@ -74,14 +74,6 @@ export default function Photo() {
             </Pressable>
           );
         })}
-        <View style={[st.tile, st.tileOff]} accessibilityLabel="PlayStation, coming soon">
-          <View style={st.thumb}><BrandIcon name="playstation" size={34} tint={color.faint} /></View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <BrandIcon name="playstation" size={14} tint={color.faint} />
-            <Text style={[st.label, { color: color.faint }]}>PlayStation</Text>
-          </View>
-          <Text style={st.how}>Coming soon</Text>
-        </View>
       </View>
       <Pressable onPress={upload} style={({ pressed }) => [st.upload, pressed && { transform: [{ scale: 0.97 }] }]} accessibilityRole="button">
         {busy === "upload" ? <ActivityIndicator color="#fff" /> : <ImagePlus size={22} color="#fff" />}

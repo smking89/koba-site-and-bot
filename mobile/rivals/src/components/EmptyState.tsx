@@ -10,6 +10,9 @@ export const EMPTY_ART = {
   chest: require("../../assets/kit/chest-milestone.png"),
   gift: require("../../assets/kit/chest-streak.png"),
   gem: require("../../assets/kit/icon-gem.png"),
+  /** The clan Leader and team Captain rank badges. */
+  leader: require("../../assets/ranks/rank-25.png"),
+  captain: require("../../assets/ranks/rank-24.png"),
 };
 
 export function EmptyState({ art, title, text, action, link, children }: {

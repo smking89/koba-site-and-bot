@@ -9,7 +9,7 @@ import { flagOf } from "../card/Card";
 import { Picker } from "../Picker";
 import { ErrorText, Field, Screen } from "./Screen";
 
-const PLATFORMS: Platform[] = ["playstation", "xbox", "steam"];
+const PLATFORMS: Platform[] = ["xbox", "steam"];
 const REGIONS: Region[] = ["na", "eu", "oce", "asia-sa"];
 const GROUPS: Group[] = ["Solo", "Duo", "Trio", "Quad", "Zerg"];
 // Same order and logos as the five slots on a card.
@@ -25,7 +25,7 @@ const SOCIALS = [
 export function ProfileForm({ me, onSaved, onBack, first = false }: { me: Me; onSaved: (me: Me) => void; onBack?: () => void; first?: boolean }) {
   const start: RivalsProfile = me.profile ?? {
     gamertag: me.account.name.replace(/[^A-Za-z0-9 _.-]/g, "").slice(0, 24),
-    platform: "playstation", region: "na", country: "", groupSize: "Duo", bio: "", tags: [], socials: {}, discoverable: true, showOnline: true,
+    platform: "xbox", region: "na", country: "", groupSize: "Duo", bio: "", tags: [], socials: {}, discoverable: true, showOnline: true,
   };
   const [form, setForm] = useState(start);
   const [avatar, setAvatar] = useState(me.account.avatar);

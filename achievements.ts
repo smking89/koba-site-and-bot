@@ -1,7 +1,7 @@
 /**
  * Achievements and the KOBA Score.
  *
- * Players link Xbox and Steam (PlayStation later) to their KOBA account. KOBA pulls every achievement they have
+ * Players link Xbox and Steam to their KOBA account. KOBA pulls every achievement they have
  * ever unlocked (history sync on link), checks for new unlocks in the background, and adds them to one KOBA Score
  * together with the KOBA badges they've earned. The score is written to PlayFab as the player-wide "score"
  * statistic (playfab.ts), so it is one number across every game and platform.

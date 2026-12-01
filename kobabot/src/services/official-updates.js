@@ -20,7 +20,7 @@ export const APP_PREVIEWS_CHANNEL = 'app-previews';
  * The KOBA Rivals app store pictures, posted once in #app-previews. Change APP_PREVIEWS_VERSION when the pictures change: the
  * bot posts the new set and removes its older previews post.
  */
-export const APP_PREVIEWS_VERSION = '2026-12-01c';
+export const APP_PREVIEWS_VERSION = '2026-12-01d';
 const APP_PREVIEWS_PREFIX = 'KOBA Rivals app previews · ';
 const APP_PREVIEWS_MARKER = `${APP_PREVIEWS_PREFIX}${APP_PREVIEWS_VERSION}`;
 const APP_PREVIEW_FILES = ['1-deck.png', '2-match.png', '3-squads.png', '4-reward.png', '5-profile.png'];
@@ -136,7 +136,7 @@ export function appPreviewsPayload() {
           '**Match and chat** when you both swipe right.',
           '**Join a squad**, or start your own.',
           '**Daily streaks** earn badges.',
-          '**One KOBA Score** across PlayStation, Xbox and Steam.',
+          '**One KOBA Score** across Xbox and Steam.',
           '',
           'Coming soon to the App Store and Google Play.',
         ].join('\n'),

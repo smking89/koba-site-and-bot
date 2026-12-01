@@ -20,7 +20,7 @@ export default function Setup() {
   // Discord, so it starts from that name, cleaned up to letters, numbers and underscores.
   const suggested = (me?.profile?.gamertag || me?.account.name || "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 20);
   const [username, setUsername] = useState(me?.account.username ? (me.profile?.gamertag && me.profile.gamertag.toLowerCase() === me.account.username ? me.profile.gamertag : me.account.username) : suggested);
-  const [platform, setPlatform] = useState<Platform>(me?.profile?.platform ?? "playstation");
+  const [platform, setPlatform] = useState<Platform>(me?.profile?.platform === "steam" ? "steam" : "xbox");
   const [region, setRegion] = useState<Region>(me?.profile?.region ?? "na");
   const [groupSize, setGroup] = useState<Group>(me?.profile?.groupSize ?? "Duo");
   const [bio, setBio] = useState(me?.profile?.bio ?? "");
@@ -60,7 +60,7 @@ export default function Setup() {
       {first ? <Title size={30}>Set up your card</Title> : null}
       {first ? <Body muted>This is what other players see when they swipe. You can change it any time.</Body> : null}
       <Field label="Username" hint={`3 to 20 letters, numbers or underscores. Your page: koba.games/@${username.trim().replace(/^@/, "").toLowerCase() || "username"}`} value={username} onChangeText={(t) => { setUsername(t); setError(""); }} autoCapitalize="none" autoCorrect={false} maxLength={21} />
-      <Choice label="Platform" value={platform} onChange={setPlatform} options={[{ value: "playstation", label: "PlayStation" }, { value: "xbox", label: "Xbox" }, { value: "steam", label: "Steam (PC)" }]} />
+      <Choice label="Platform" value={platform} onChange={setPlatform} options={[{ value: "xbox", label: "Xbox" }, { value: "steam", label: "Steam (PC)" }]} />
       <Choice label="Region" value={region} onChange={setRegion} options={[{ value: "na", label: "NA" }, { value: "eu", label: "EU" }, { value: "oce", label: "OCE" }, { value: "asia-sa", label: "Asia / SA" }]} />
       <Choice label="Group size" value={groupSize} onChange={setGroup} options={(["Solo", "Duo", "Trio", "Quad", "Zerg"] as Group[]).map((g) => ({ value: g, label: g }))} />
       <Field label="About you" hint="A line or two: how you play, when you're on." value={bio} onChangeText={setBio} multiline maxLength={160} style={{ minHeight: 80, textAlignVertical: "top", paddingTop: 12, borderRadius: 12, backgroundColor: "#18181b", borderWidth: 1, borderColor: "#27272a", color: "#fff", paddingHorizontal: 14, fontSize: 16 }} />

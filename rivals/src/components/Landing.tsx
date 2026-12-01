@@ -53,7 +53,7 @@ export function Landing() {
             <Big tone="white">CHAT.</Big>
             <Big>PLAY.</Big>
           </h1>
-          <p className="rv-land__lead">Find teammates and squads for Rust PC and Rust Console Edition, on PlayStation, Xbox and Steam. Let&apos;s Run It!</p>
+          <p className="rv-land__lead">Find teammates and squads for Rust PC and Rust Console Edition, on Xbox and Steam. Let&apos;s Run It!</p>
           <div className="rv-land__cta">
             <p className="rv-store__label rv-store__label--left">Coming soon to the App Store and Google Play</p>
             <Waitlist source="desktop" />
@@ -78,7 +78,7 @@ export function Landing() {
               "Swipe through players near your skill",
               "Match, then chat and run it together",
               "Join a squad, or start your own",
-              "PlayStation, Xbox and Steam",
+              "Xbox and Steam",
             ].map((line) => (
               <li key={line}>
                 <Check className="size-4" strokeWidth={3} aria-hidden />

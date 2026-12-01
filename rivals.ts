@@ -9,7 +9,8 @@
 import { kobaStats } from "./playfab.ts";
 import { streakView } from "./streaks.ts";
 
-export const RIVALS_PLATFORMS = ["playstation", "xbox", "steam"] as const;
+/** KOBA supports Xbox and Steam (PC). PlayStation is not supported. */
+export const RIVALS_PLATFORMS = ["xbox", "steam"] as const;
 export const RIVALS_REGIONS = ["na", "eu", "oce", "asia-sa"] as const;
 export const RIVALS_GROUPS = ["Solo", "Duo", "Trio", "Quad", "Zerg"] as const;
 /** Playstyle tags a player can pick (up to three). */
@@ -65,7 +66,7 @@ function cleanUrl(raw: unknown, label: string): string | { error: string } {
 /** Checks and cleans a profile from the app. Unknown fields are ignored; missing ones keep their old value. */
 export function normalizeRivalsProfile(body: Record<string, any>, existing?: RivalsProfile | null): Result {
   const base: RivalsProfile = existing ?? {
-    gamertag: "", platform: "playstation", region: "na", country: "", groupSize: "Duo", bio: "", tags: [], socials: {}, discoverable: true, showOnline: true, allowFollows: true, leaderboard: true, groupInvites: "everyone", updatedAt: 0,
+    gamertag: "", platform: "xbox", region: "na", country: "", groupSize: "Duo", bio: "", tags: [], socials: {}, discoverable: true, showOnline: true, allowFollows: true, leaderboard: true, groupInvites: "everyone", updatedAt: 0,
   };
   const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
 
@@ -185,7 +186,7 @@ const familyOf = (platform: string) => (platform === "steam" ? "pc" : "console")
 
 /** A player's public card: only what they chose to show. Stats are zero until servers report them. */
 /**
- * The name on a player's card: their KOBA username, never an Xbox, PlayStation, Steam or Discord name. The capitals
+ * The name on a player's card: their KOBA username, never an Xbox, Steam or Discord name. The capitals
  * they typed are kept (stored in the card's gamertag field when it matches the username). Players who haven't picked
  * a username yet fall back to the card name until they do.
  */
@@ -440,7 +441,7 @@ export function rivalsServers(pages: PageLike[], now: number) {
         id: p.id,
         name: page.name,
         family: l.family,
-        platforms: l.family === "pc" ? ["steam"] : ["xbox", "playstation"],
+        platforms: l.family === "pc" ? ["steam"] : ["xbox"],
         region: REGION_LABEL[l.region] ?? l.region,
         mapSize: l.mapSize,
         mapSeed: seed % 100000,

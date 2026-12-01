@@ -13,7 +13,7 @@ export async function pickAndUploadPhoto(): Promise<{ ok: true; avatar: string }
   return { ok: true, avatar: res.avatar ?? res.profile?.avatar ?? "" };
 }
 
-export type PictureSource = "discord" | "steam" | "xbox" | "playstation";
+export type PictureSource = "discord" | "steam" | "xbox";
 export const loadPictures = () => api<{ options: { source: PictureSource; url: string }[]; current: string }>("/api/profile/pictures");
 /** Uses the picture from a connected account (KOBA saves its own copy). */
 export const choosePicture = (source: PictureSource) => api<{ profile: { avatar?: string } }>("/api/profile/picture", { source });

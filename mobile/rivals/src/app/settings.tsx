@@ -79,7 +79,6 @@ export default function Settings() {
       <Group label={`KOBA Score${ach ? ` · ${ach.score.toLocaleString("en-US")}` : ""}`}>
         {platformRow("xbox")}
         {platformRow("steam")}
-        <Row label="PlayStation" value="Coming soon" icon={<BrandIcon name="playstation" size={20} />} />
       </Group>
       <Text style={{ fontFamily: font.body, fontSize: 12.5, color: color.faint, marginTop: -8 }}>
         {"Connect your accounts and every achievement you've unlocked adds to your KOBA Score. Rare ones count for more."}

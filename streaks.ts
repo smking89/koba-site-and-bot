@@ -1,6 +1,6 @@
 /**
  * Daily streaks. A player checks in once a day (UTC) in the app. Checking in the day after the last check-in grows
- * the streak; missing exactly one day is forgiven once per streak (the grace day, for work, school or an Xbox/PSN
+ * the streak; missing exactly one day is forgiven once per streak (the grace day, for work, school or an Xbox
  * outage); missing more starts again at 1. Reaching 3, 7, 14 and 30 days unlocks streak badges (badges.ts), which
  * add to the KOBA Score. The current and longest streak also go to PlayFab as statistics.
  */
