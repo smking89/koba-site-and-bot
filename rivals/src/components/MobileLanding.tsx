@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Big } from "./Big";
 
-const POINTS = ["Swipe through players near your skill", "Match, then chat and run it together", "Servers with live players, queue and wipe timers"];
+const POINTS = ["Swipe through players near your skill", "Match, then chat and run it together", "Join a squad, or start your own"];
 
 /**
  * What phones see at koba.games: KOBA Rivals is an app, so players get it from the App Store or Google Play and
@@ -24,7 +24,7 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
           <Big tone="white">CHAT.</Big>
           <Big>PLAY.</Big>
         </h1>
-        <p className="rv-welcome__lead">Find teammates and servers for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
+        <p className="rv-welcome__lead">Find teammates for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
         <ul className="rv-land__list">
           {POINTS.map((point) => (
             <li key={point}>

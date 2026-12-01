@@ -76,7 +76,7 @@ button:disabled { cursor: default; }
 .rv-switch button { position: relative; z-index: 1; height: 36px; font-family: var(--font-pixel); font-size: 14px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--rv-label); transition: color 0.2s; }
 .rv-switch button[aria-selected="true"] { color: #fff; }
 .rv-switch__thumb { position: absolute; inset: 4px auto 4px 4px; width: calc(50% - 4px); border-radius: 999px; background: linear-gradient(180deg, #ff4b3e, #d40800); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.rv-switch[data-mode="servers"] .rv-switch__thumb { transform: translateX(100%); }
+.rv-switch[data-mode="squads"] .rv-switch__thumb { transform: translateX(100%); }
 
 /* ── Swipe deck ── */
 .rv-deck { position: relative; margin: 22px 18px 0; }
@@ -145,27 +145,16 @@ button.rv-mini:hover { color: #fff; }
 .rv-fbtn--sm { min-height: 40px; padding: 0 16px; font-size: 14px; box-shadow: 0 3px 0 var(--base); }
 .rv-fbtn--inline { display: inline-flex; width: auto; }
 
-/* Servers */
-.rv-servers { display: grid; gap: 14px; padding: 0 16px 20px; }
-.rv-server { animation: rv-in 0.3s ease-out both; }
-.rv-server__map { position: relative; height: 124px; overflow: hidden; transition: height 0.9s cubic-bezier(0.4, 0, 0.2, 1); }
-.rv-server__map > :not(img):not(:has(.rv-maplink)) { transition: opacity 0.6s ease; }
-/* Open: the whole square map, with the labels faded out of its way. */
-.rv-server__map.is-open > :not(img):not(:has(.rv-maplink)) { opacity: 0; pointer-events: none; }
-.rv-server__map h3, .rv-server__map p { transition: opacity 0.6s ease; }
-.rv-server__map.is-open h3, .rv-server__map.is-open p { opacity: 0; }
-.rv-server .rv-stats { padding: 4px 6px 4px; }
-.rv-maplink { flex: none; display: inline-flex; align-items: center; gap: 4px; padding-bottom: 2px; font-size: 12.5px; font-weight: 600; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
-.rv-maplink:hover { text-decoration: underline; text-underline-offset: 2px; }
-.rv-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
-.rv-chip--live { font-variant-numeric: tabular-nums; }
-.rv-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--rv-green); }
-.rv-wipe { font-size: 12.5px; color: var(--rv-label); }
-.rv-wipe b { font-size: 16px; font-weight: 700; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
-.rv-wipe[data-soon] b { color: var(--rv-red); }
-.rv-bar { position: relative; height: 3px; margin-top: 8px; border-radius: 99px; background: var(--rv-border); overflow: hidden; }
-.rv-bar span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: #d4d4d8; transition: width 0.6s ease; }
-.rv-wipe[data-soon] .rv-bar span { background: var(--rv-red); }
+/* Squads: like the app's squad posts */
+.rv-squads { display: grid; gap: 14px; padding: 0 16px 20px; }
+.rv-squad { animation: rv-in 0.3s ease-out both; }
+.rv-squad > .hud__in { display: grid; gap: 12px; padding: 14px; }
+.rv-squad__head { display: flex; align-items: center; gap: 12px; }
+.rv-squad__photo { flex: none; overflow: hidden; border-radius: 999px; }
+.rv-squad__name { display: flex; align-items: center; gap: 6px; font-family: var(--font-pixel); font-size: 16px; font-weight: 700; color: #fff; }
+.rv-squad__meta { margin-top: 1px; font-size: 12.5px; color: var(--rv-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-squad__needs { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 700; color: var(--rv-green); background: rgba(47, 209, 107, 0.14); }
+.rv-squad__text { font-size: 15px; line-height: 1.45; color: #fff; }
 .rv-tag { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: #d4d4d8; background: var(--rv-surface-2); transition: color 0.15s, background-color 0.15s; }
 .rv-tag.is-active { color: #3b1d00; background: var(--rv-gold); }
 .rv-social { display: grid; place-items: center; width: 30px; height: 30px; color: #fff; transition: transform 0.15s, opacity 0.15s; }
@@ -265,16 +254,21 @@ a.rv-social:hover { transform: translateY(-1px); }
 .rv-toggle input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* ── Phone welcome (signed out) ── */
-.rv-welcome { display: flex; flex-direction: column; width: min(100%, 480px); min-height: 100dvh; margin-inline: auto; padding: calc(14px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom)); }
+.rv-welcome { display: flex; flex-direction: column; width: min(100%, 480px); height: 100dvh; margin-inline: auto; overflow: hidden; padding: calc(12px + env(safe-area-inset-top)) 22px calc(16px + env(safe-area-inset-bottom)); }
 .rv-welcome__top { display: flex; align-items: center; justify-content: space-between; }
 .rv-welcome__login { padding: 8px 4px; font-size: 15px; font-weight: 600; color: #fff; }
-.rv-welcome__hero { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 28px 0; }
-.rv-welcome__big { display: grid; justify-items: start; gap: 2px; font-size: clamp(58px, 19vw, 88px); line-height: 1; }
-.rv-welcome__lead { margin-top: 18px; font-size: 16px; line-height: 1.55; color: var(--rv-soft); }
+.rv-welcome__hero { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding: 2dvh 0; }
+/* Sized to the screen's height as well as its width, so the whole page fits without scrolling. */
+.rv-welcome__big { display: grid; justify-items: start; gap: 2px; font-size: clamp(40px, min(19vw, 9.2dvh), 88px); line-height: 1; }
+.rv-welcome__lead { margin-top: 1.8dvh; font-size: clamp(14px, 2dvh, 16px); line-height: 1.5; color: var(--rv-soft); }
+.rv-welcome .rv-land__list { gap: 0.9dvh; margin-top: 1.8dvh; }
+.rv-welcome .rv-land__list li { font-size: clamp(13px, 1.85dvh, 15px); }
 .rv-welcome__list { display: grid; gap: 8px; margin-top: 18px; font-size: 14.5px; color: #d4d4d8; }
 .rv-welcome__list li { display: flex; gap: 10px; }
 .rv-welcome__list li::before { content: ""; flex: none; width: 10px; height: 5px; margin-top: 7px; border-left: 2px solid #d4d4d8; border-bottom: 2px solid #d4d4d8; transform: rotate(-45deg); }
-.rv-welcome__actions { display: grid; gap: 12px; }
+.rv-welcome__actions { display: grid; gap: clamp(8px, 1.4dvh, 12px); }
+/* Very short phones: the three bullets go so the buttons stay on screen. */
+@media (max-height: 620px) { .rv-welcome .rv-land__list { display: none; } }
 .rv-welcome__fine { margin-top: 4px; text-align: center; font-size: 13px; color: var(--rv-label); }
 .rv-welcome__fine a { font-weight: 600; color: #fff; }
 

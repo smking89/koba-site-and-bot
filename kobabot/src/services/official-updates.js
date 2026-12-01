@@ -1,4 +1,5 @@
-import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import { fileURLToPath } from 'node:url';
+import { AttachmentBuilder, ChannelType, PermissionFlagsBits } from 'discord.js';
 import { env } from '../config/env.js';
 import { COLORS } from '../config/constants.js';
 import { OFFICIAL_UPDATES } from '../config/updates.js';
@@ -13,6 +14,16 @@ const keyOf = normalizeStructureName;
 
 export const UPDATES_CHANNEL = 'koba-updates';
 export const RECOMMENDATIONS_CHANNEL = 'recommendations';
+export const APP_PREVIEWS_CHANNEL = 'app-previews';
+
+/**
+ * The KOBA Rivals app store pictures, posted once in #app-previews. Change APP_PREVIEWS_VERSION when the pictures change and
+ * the bot posts the new set (the old post stays above it).
+ */
+export const APP_PREVIEWS_VERSION = '2026-12-01';
+const APP_PREVIEWS_MARKER = `KOBA Rivals app previews · ${APP_PREVIEWS_VERSION}`;
+const APP_PREVIEW_FILES = ['1-deck.png', '2-match.png', '3-squads.png', '4-reward.png', '5-profile.png'];
+const APP_PREVIEWS_DIR = fileURLToPath(new URL('../../assets/app-previews/', import.meta.url));
 const INFO_CATEGORY = 'info';
 const MAX_CATCH_UP = 5;
 
@@ -87,7 +98,69 @@ export async function ensureOfficialChannels(guild) {
       reason: 'KOBA official recommendations forum',
     });
   }
-  return { updates, recommendations };
+  // App previews: everyone reads, only the bot posts. Optional: if it can't be made, updates and recommendations still work.
+  let previews = findByName(pool, APP_PREVIEWS_CHANNEL, [ChannelType.GuildText, ChannelType.GuildAnnouncement]);
+  if (!previews && typeof guild.channels.create === 'function') {
+    previews = await guild.channels.create({
+      name: APP_PREVIEWS_CHANNEL,
+      type: ChannelType.GuildText,
+      parent,
+      topic: 'A first look at the KOBA Rivals app: find teammates, match, chat, join squads and earn badges.',
+      permissionOverwrites: [
+        {
+          id: guild.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AddReactions],
+          deny: [PermissionFlagsBits.SendMessages],
+        },
+      ],
+      reason: 'KOBA Rivals app previews',
+    }).catch((error) => {
+      log.warn(`App previews channel not created: ${error.message}`);
+      return null;
+    });
+  }
+  return { updates, recommendations, previews };
+}
+
+/** The app previews post: a short intro and the five app store pictures. */
+export function appPreviewsPayload() {
+  return {
+    embeds: [
+      buildEmbed({
+        title: 'KOBA Rivals: the app',
+        description: [
+          'A first look at KOBA Rivals on iPhone and Android.',
+          '',
+          '**Find teammates** by swiping through players.',
+          '**Match and chat** when you both swipe right.',
+          '**Join a squad**, or start your own.',
+          '**Daily streaks** earn badges.',
+          '**One KOBA Score** across PlayStation, Xbox and Steam.',
+          '',
+          'Coming soon to the App Store and Google Play.',
+        ].join('\n'),
+        color: COLORS.brand,
+        footer: APP_PREVIEWS_MARKER,
+      }),
+    ],
+    files: APP_PREVIEW_FILES.map((name) => new AttachmentBuilder(`${APP_PREVIEWS_DIR}${name}`, { name })),
+    allowedMentions: { parse: [] },
+  };
+}
+
+/** Posts the app previews once per APP_PREVIEWS_VERSION. Looks at the channel itself, so a deleted post is put back. */
+export async function syncAppPreviews(client, guild) {
+  const channel = (await ensureOfficialChannels(guild))?.previews;
+  if (!channel?.send) return { posted: false };
+  const recent = await channel.messages?.fetch?.({ limit: 50 }).catch(() => null);
+  if (!recent) return { posted: false };
+  const botId = client.user?.id;
+  const shown = [...recent.values()].some(
+    (message) => message.author?.id === botId && (message.embeds ?? []).some((embed) => String(embed.footer?.text ?? embed.data?.footer?.text ?? '').includes(APP_PREVIEWS_MARKER)),
+  );
+  if (shown) return { posted: false };
+  await channel.send(appPreviewsPayload());
+  return { posted: true };
 }
 
 export function updateEmbed(entry) {
@@ -164,6 +237,7 @@ export async function syncOfficialUpdates(client) {
   const guild = env.discord.officialGuildId ? client.guilds.cache.get(env.discord.officialGuildId) : null;
   if (!guild) return { posted: 0 };
   await ensureOfficialChannels(guild);
+  await syncAppPreviews(client, guild).catch((error) => log.warn(`App previews not posted: ${error.message}`));
   const { syncOfficialLayout } = await import('./official-layout.js');
   await syncOfficialLayout(guild).catch((error) => log.warn(`Layout sync failed: ${error.message}`));
   const pending = OFFICIAL_UPDATES.filter((entry) => !alreadyPosted(entry.id)).sort((a, b) => a.date.localeCompare(b.date)).slice(-MAX_CATCH_UP);

@@ -10,8 +10,8 @@ const big = Lilita_One({ variable: "--font-big", subsets: ["latin"], weight: ["4
 const mono = Roboto_Mono({ variable: "--font-mono", subsets: ["latin"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
-  title: "KOBA Rivals · Find Rust teammates and servers",
-  description: "KOBA Rivals: find teammates and servers for Rust PC and Rust Console Edition. Match. Chat. Play.",
+  title: "KOBA Rivals · Find Rust teammates",
+  description: "KOBA Rivals: find teammates for Rust PC and Rust Console Edition. Match. Chat. Play.",
   icons: {
     icon: [
       { url: "/favicon.ico?v=20261127", sizes: "any" },
@@ -22,8 +22,8 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: "KOBA",
-    title: "KOBA Rivals · Find Rust teammates and servers",
-    description: "Find teammates and servers for Rust PC and Rust Console Edition. Match. Chat. Play.",
+    title: "KOBA Rivals · Find Rust teammates",
+    description: "Find teammates for Rust PC and Rust Console Edition. Match. Chat. Play.",
     url: "https://koba.games/",
     images: [{ url: "https://koba.games/assets/og-koba.png?v=20261127", width: 1200, height: 630, alt: "KOBA" }],
   },

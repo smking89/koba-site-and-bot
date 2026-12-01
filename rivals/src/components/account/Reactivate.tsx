@@ -36,8 +36,8 @@ export function Reactivate({ lifecycle, onDone, onSignedOut }: { lifecycle: Excl
         <h1 className="font-pixel text-[28px] leading-tight text-white">{deleted ? "Restore your account?" : "Welcome back"}</h1>
         <p className="rv-welcome__lead">
           {deleted
-            ? `You deleted this account${lifecycle.closedAt ? ` on ${day(lifecycle.closedAt)}` : ""}. It's kept until ${lifecycle.purgeAt ? day(lifecycle.purgeAt) : "30 days after that"}, then removed for good. Restore it to get your card, chats and server pages back.`
-            : "Your account is deactivated, so your card, chats and server pages are hidden. Reactivate to pick up where you left off."}
+            ? `You deleted this account${lifecycle.closedAt ? ` on ${day(lifecycle.closedAt)}` : ""}. It's kept until ${lifecycle.purgeAt ? day(lifecycle.purgeAt) : "30 days after that"}, then removed for good. Restore it to get your card and chats back.`
+            : "Your account is deactivated, so your card and chats are hidden. Reactivate to pick up where you left off."}
         </p>
       </div>
       <div className="rv-welcome__actions">

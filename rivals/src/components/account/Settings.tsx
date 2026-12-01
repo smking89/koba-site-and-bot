@@ -160,14 +160,14 @@ const CLOSE_COPY = {
     word: "DEACTIVATE",
     button: "Deactivate my account",
     busy: "Deactivating…",
-    note: "Your card, chats and server pages are hidden until you come back. Sign in any time to reactivate; nothing is deleted.",
+    note: "Your card and chats are hidden until you come back. Sign in any time to reactivate; nothing is deleted.",
   },
   delete: {
     title: "Delete account",
     word: "DELETE",
     button: "Delete my account",
     busy: "Deleting…",
-    note: "Your account is hidden now and deleted for good after 30 days, with your card, photo, chats and server pages. Sign in before then to restore it. Download your data first if you want a copy.",
+    note: "Your account is hidden now and deleted for good after 30 days, with your card, photo and chats. Sign in before then to restore it. Download your data first if you want a copy.",
   },
 } as const;
 

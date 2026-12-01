@@ -103,9 +103,8 @@ export const env = Object.freeze({
     // KOBA mark (DEFAULT_BRAND_LOGO in branding.js). Upload the favicon as
     // the application icon in the Developer Portal to brand the bot avatar too.
     logoUrl: str('BRAND_LOGO_URL'),
-    // Beta mode: every embed footer carries a green BETA tag. Set BETA_MODE=false to remove it.
-    beta: bool('BETA_MODE', true),
-    copyright: str('BRAND_COPYRIGHT', `© ${new Date().getFullYear()} KOBAbot. All rights reserved.`),
+    // The company name, not the bot's: every footer reads "© <year> KOBA. All rights reserved."
+    copyright: str('BRAND_COPYRIGHT', `© ${new Date().getFullYear()} KOBA. All rights reserved.`),
   }),
 
   economy: Object.freeze({

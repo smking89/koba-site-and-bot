@@ -22,6 +22,7 @@
     "test:schedules": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/schedules.test.mjs",
     "test:boosts": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/boosts.test.mjs",
     "test:official": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/official-posts.test.mjs",
+    "test:app-previews": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/app-previews.test.mjs",
     "check": "node --experimental-sqlite scripts/check.js",
     "smoke": "node --experimental-sqlite scripts/smoke.js",
     "dashboard": "node --experimental-sqlite dashboard/server.js",

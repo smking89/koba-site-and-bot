@@ -6,7 +6,7 @@ import { MobileLanding } from "./MobileLanding";
 
 /**
  * Phones get the app landing page: players sign up and sign in in the KOBA Rivals app, not on the website.
- * "See how it works" opens the app preview with sample players and servers. The desktop landing page embeds the
+ * "See how it works" opens the app preview with sample players and squads. The desktop landing page embeds the
  * same preview in a phone with `?preview=1`.
  */
 export function Root() {

@@ -4,7 +4,7 @@ export type Platform = "steam" | "xbox" | "playstation";
 /** Rust PC or Rust Console Edition. */
 export type Family = "pc" | "console";
 export type FamilyFilter = Family | "all";
-export type Mode = "rivals" | "servers";
+export type Mode = "rivals" | "squads";
 
 /** The five social slots every card shows, in this order. A missing link shows a grey, disabled icon. */
 export type SocialKey = "discord" | "kick" | "twitch" | "youtube" | "website";

@@ -65,20 +65,17 @@ export function getBrandColor() {
 export function getCopyright() {
   const branding = getBranding();
   const base = env.branding.copyright;
-  if (branding.name !== 'KOBAbot' && base.includes('KOBAbot')) {
-    return base.replaceAll('KOBAbot', branding.name);
+  // A white-label server shows its own name in the copyright line instead of KOBA (or an older KOBAbot line).
+  if (branding.name !== 'KOBAbot' && /\bKOBA(bot)?\b/.test(base)) {
+    return base.replace(/\bKOBA(bot)?\b/g, branding.name);
   }
-  return base;
+  return base.replaceAll('KOBAbot', 'KOBA');
 }
 
-/** The green BETA tag. Discord footers are plain text, so the colour comes from the green circle. */
-export const BETA_TAG = 'BETA';
-const withBeta = (text) => (env.branding.beta && !String(text).includes(BETA_TAG) ? `${text} · ${BETA_TAG}` : text);
-
-/** Footer text: an optional note followed by the copyright line, then the BETA tag while beta mode is on. */
+/** Footer text: an optional note followed by the copyright line. */
 export function brandFooter(note = null) {
   const copyright = getCopyright();
-  if (!note) return withBeta(copyright);
+  if (!note) return copyright;
 
   const brandName = getBrandName();
   // Footers are plain text: Discord shows markdown stars and custom emoji codes as they are.
@@ -89,7 +86,7 @@ export function brandFooter(note = null) {
     .replaceAll(/([–-])\s+(?=\d)/g, '$1')
     .trim()
     .replaceAll('KOBAbot', brandName);
-  if (!text) return withBeta(copyright);
-  if (text.includes('©')) return withBeta(text);
-  return withBeta(`${text} · ${copyright}`);
+  if (!text) return copyright;
+  if (text.includes('©')) return text;
+  return `${text} · ${copyright}`;
 }

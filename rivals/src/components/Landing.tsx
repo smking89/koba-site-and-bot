@@ -44,7 +44,6 @@ export function Landing() {
           <img className="rv-logo-word" src="/assets/koba-wordmark.png" alt="KOBA" width={96} height={48} />
         </Link>
         <nav className="rv-land__links" aria-label="Main">
-          <a href="/business">For server owners</a>
           <a href="/business/app/" className="rv-fbtn rv-fbtn--white rv-fbtn--sm rv-fbtn--inline">
             <span className="rv-fbtn__in">Business sign in</span>
           </a>
@@ -58,7 +57,7 @@ export function Landing() {
             <Big tone="white">CHAT.</Big>
             <Big>PLAY.</Big>
           </h1>
-          <p className="rv-land__lead">KOBA Rivals finds you teammates and servers for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
+          <p className="rv-land__lead">KOBA Rivals finds you teammates for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
         </section>
 
         <div className="rv-phone" aria-label="KOBA Rivals running on a phone">
@@ -77,7 +76,7 @@ export function Landing() {
             {[
               "Swipe through players near your skill",
               "Match, then chat and run it together",
-              "Servers with live players, queue and wipe timers",
+              "Join a squad, or start your own",
               "PlayStation, Xbox and Steam",
             ].map((line) => (
               <li key={line}>
@@ -92,7 +91,6 @@ export function Landing() {
       <footer className="rv-land__foot">
         <span>© 2026 KOBA · Not affiliated with Facepunch Studios or Double Eleven.</span>
         <nav aria-label="Legal">
-          <a href="/business">Server owners</a>
           <a href="/terms">Terms</a>
           <a href="/privacy">Privacy</a>
           <a href="/coc">Code of Conduct</a>

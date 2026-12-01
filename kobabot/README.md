@@ -58,7 +58,7 @@ registers commands to that guild instantly; otherwise global registration can ta
 | `PLAYTIME_COIN_*`, `NITRO_BOOSTER_MULTIPLIER`, `DEATH_PENALTY_PERCENT` | no | Starting values for a new server only. Each owner sets their own on the dashboard's Economy page (or `/settings`). |
 | `WEB_BASE_URL` | no | Dashboard origin linked from `/dev directory setup` |
 | `BRAND_LOGO_URL` | no | Public https image used as the embed footer icon (default: hosted KOBA favicon) |
-| `BRAND_COPYRIGHT` | no | Footer copyright line (default `© <year> KOBAbot. All rights reserved.`) |
+| `BRAND_COPYRIGHT` | no | Footer copyright line (default `© <year> KOBA. All rights reserved.`) |
 
 Without `BOT_ENCRYPTION_KEY`, RCON passwords are stored with a `plain:` prefix and a warning is
 logged at boot. Set the key before connecting real servers.
