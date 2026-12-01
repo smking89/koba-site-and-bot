@@ -64,7 +64,12 @@ export function accountExport(store: any, account: AccountLike, now: number) {
   for (const [key, value] of Object.entries(account)) if (!SECRET_KEYS.has(key)) own[key] = value;
   const matches = (store.rivalsMatches ?? []).filter((m: any) => m.a === id || m.b === id);
   const matchIds = new Set(matches.map((m: any) => m.id));
-  const nameOf = (other: string) => store.accounts.find((a: any) => a.id === other)?.rivals?.gamertag ?? "Deleted player";
+  const nameOf = (other: string) => {
+    const a = store.accounts.find((x: any) => x.id === other);
+    if (!a?.rivals) return "Deleted player";
+    const typed = a.rivals.gamertag ?? "";
+    return a.username ? (typed.toLowerCase() === a.username ? typed : a.username) : typed;
+  };
   return {
     exportedAt: new Date(now).toISOString(),
     about: "Your KOBA account data. Times are milliseconds since 1 January 1970 (UTC).",

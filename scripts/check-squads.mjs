@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { squadJoin, squadList, squadPost, squadRemove } from "../squads.ts";
+import { cardName } from "../rivals.ts";
 
 const now = Date.parse("2026-12-01T18:00:00Z");
 let n = 0;
@@ -74,6 +75,15 @@ check("deactivated players' posts are hidden; posters can remove their own", () 
   delete me(s, "a").status;
   assert.equal(squadRemove(s, me(s, "b"), post.id), false, "others can't remove it");
   assert.equal(squadRemove(s, me(s, "a"), post.id), true);
+});
+
+check("cards show the KOBA username, never a platform name", () => {
+  assert.equal(cardName({ username: "nightowl", rivals: card("PilotOak9385") }), "nightowl");
+  assert.equal(cardName({ username: "nightowl_us", rivals: card("NightOwl_US") }), "NightOwl_US", "typed capitals are kept");
+  const s = store();
+  me(s, "a").username = "alpha_main";
+  squadPost(s, me(s, "a"), { text: "Need a duo tonight", slots: 1 }, now, newId);
+  assert.equal(squadList(s, me(s, "b"), () => undefined, now)[0].poster.name, "alpha_main");
 });
 
 console.log(failures ? `\n${failures} check(s) failed.` : "\nSquads: all checks passed.");

@@ -9,6 +9,7 @@ export default function Start() {
   if (state.status === "loading") return <View style={{ flex: 1, backgroundColor: color.bg, alignItems: "center", justifyContent: "center" }}><ActivityIndicator color="#fff" /></View>;
   if (state.status === "signedOut") return <Redirect href="/welcome" />;
   if (state.status === "inactive") return <Redirect href="/reactivate" />;
-  if (!state.me.profile) return <Redirect href="/setup" />;
+  // No card yet, or no username yet (players from before usernames): set them up first.
+  if (!state.me.profile || !state.me.account.username) return <Redirect href="/setup" />;
   return <Redirect href="/(tabs)" />;
 }

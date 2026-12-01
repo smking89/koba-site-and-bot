@@ -11,7 +11,8 @@ import type { Group, Me, Platform, Region } from "@/lib/types";
 export default function Setup() {
   const { state, setMe } = useAuth();
   const me = state.status === "signedIn" ? state.me : null;
-  const first = !me?.profile;
+  // First setup, or a player from before usernames who still needs to pick one.
+  const first = !me?.profile || !me?.account.username;
   // The username is the name on the card and the player's page (koba.games/@username). Players sign in with Xbox or
   // Discord, so it starts from that name, cleaned up to letters, numbers and underscores.
   const suggested = (me?.profile?.gamertag || me?.account.name || "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 20);

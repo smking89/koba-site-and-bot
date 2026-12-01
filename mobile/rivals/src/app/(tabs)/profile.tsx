@@ -20,7 +20,8 @@ export default function Profile() {
   const { me } = useMe();
   const p = me.profile!;
   const card: Player = {
-    id: "me", name: p.gamertag, platform: p.platform, online: p.showOnline, bio: p.bio, country: p.country, groupSize: p.groupSize,
+    // The card shows the KOBA username (with the capitals typed), never a platform name.
+    id: "me", name: me.account.username ? (p.gamertag.toLowerCase() === me.account.username ? p.gamertag : me.account.username) : p.gamertag, platform: p.platform, online: p.showOnline, bio: p.bio, country: p.country, groupSize: p.groupSize,
     region: REGION_LABEL[p.region], tags: p.tags, socials: p.socials, avatar: me.account.avatar || undefined, ...me.stats,
   };
   const page = me.account.username ? siteUrl(`/@${me.account.username}`) : "";

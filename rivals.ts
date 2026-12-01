@@ -173,11 +173,22 @@ export function rivalsTables(db: Store) {
 const familyOf = (platform: string) => (platform === "steam" ? "pc" : "console");
 
 /** A player's public card: only what they chose to show. Stats are zero until servers report them. */
+/**
+ * The name on a player's card: their KOBA username, never an Xbox, PlayStation, Steam or Discord name. The capitals
+ * they typed are kept (stored in the card's gamertag field when it matches the username). Players who haven't picked
+ * a username yet fall back to the card name until they do.
+ */
+export function cardName(account: { username?: string; rivals?: { gamertag?: string } | null }) {
+  const typed = account.rivals?.gamertag ?? "";
+  if (!account.username) return typed;
+  return typed.toLowerCase() === account.username ? typed : account.username;
+}
+
 export function publicCard(account: AccountLike, avatar: string | undefined, now: number) {
   const p = account.rivals!;
   return {
     id: account.id,
-    name: p.gamertag,
+    name: cardName(account as any),
     platform: p.platform,
     online: p.showOnline && now - (account.rivalsSeenAt ?? 0) < ONLINE_MS,
     bio: p.bio,
