@@ -4814,7 +4814,10 @@ async function handleRequest(req: any, res: any) {
         if (tokens.refreshToken) (account as any).xblRefresh = seal(tokens.refreshToken, SECRET_KEY_FILE);
         save();
         syncAchievements(account, { full: true }).catch(() => undefined);
-        return linkPage(res, true, "Xbox", "KOBA is loading your achievements. Tap the button, or close this page, to go back to KOBA Rivals.", pending?.backTo);
+        // Say which gamertag and Microsoft account connected, so a wrong account is obvious right away.
+        const who = identity.gamertag ? `Connected gamertag ${identity.gamertag}${tokens.email ? ` (Microsoft account ${tokens.email})` : ""}. ` : "";
+        const wrong = identity.gamertag ? `Not your gamertag? Disconnect Xbox, connect again, and sign in with the email your Xbox uses (on your Xbox: Settings > Account). ` : "";
+        return linkPage(res, true, "Xbox", `${who}${wrong}KOBA is loading your achievements. Tap the button, or close this page, to go back to KOBA Rivals.`, pending?.backTo);
       } catch (err) {
         return linkPage(res, false, "Xbox", err instanceof Error ? err.message : "Xbox didn't connect. Please try again.", pending?.backTo);
       }

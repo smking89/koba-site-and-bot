@@ -3,7 +3,7 @@ import { CountUp } from "./fx";
 import { useState } from "react";
 import { LayoutAnimation, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
-import { Map as MapIcon, Play, Timer, X } from "lucide-react-native";
+import { Camera, Map as MapIcon, Play, Timer, X } from "lucide-react-native";
 import type { Player, Server, SocialKey, Socials } from "@/lib/types";
 import { color, font, gloss } from "@/theme";
 import { BrandIcon, SocialIcon } from "./brand";
@@ -64,7 +64,8 @@ export function SocialRow({ socials }: { socials: Socials }) {
 export const STREAK_ART = (days: number) =>
   days >= 30 ? require("../../assets/kit/streak-30.png") : days >= 14 ? require("../../assets/kit/streak-14.png") : days >= 7 ? require("../../assets/kit/streak-7.png") : require("../../assets/kit/streak-3.png");
 
-export function PlayerCard({ player, onProfile, highlight }: { player: Player; onProfile?: () => void; highlight?: boolean }) {
+/** `onPhoto` (your own card) makes the photo tappable, with a camera badge, to change your picture. */
+export function PlayerCard({ player, onProfile, onPhoto, highlight }: { player: Player; onProfile?: () => void; onPhoto?: () => void; highlight?: boolean }) {
   const kd = player.deaths ? player.kills / player.deaths : player.kills;
   return (
     <Panel highlight={highlight}>
@@ -75,10 +76,12 @@ export function PlayerCard({ player, onProfile, highlight }: { player: Player; o
             <Play size={18} color="#fff" fill="#fff" />
           </Pressable>
         ) : null}
-        <View>
+        <Pressable disabled={!onPhoto} onPress={onPhoto} accessibilityRole={onPhoto ? "button" : undefined} accessibilityLabel={onPhoto ? "Change your picture" : undefined} hitSlop={6}>
           <Avatar src={player.avatar} size={76} />
-          {player.online ? <View style={s.online} /> : null}
-        </View>
+          {onPhoto ? (
+            <View style={s.camera}><Camera size={14} color="#3b1d00" strokeWidth={2.5} /></View>
+          ) : player.online ? <View style={s.online} /> : null}
+        </Pressable>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
           <Text style={[s.name, { marginTop: 0 }]}>{player.name}</Text>
           {player.streak ? (
@@ -201,6 +204,7 @@ export function ServerCard({ server, now, onJoin, scrollTick = 0 }: { server: Se
 
 const s = StyleSheet.create({
   head: { alignItems: "center", paddingTop: 22, paddingBottom: 14, paddingHorizontal: 16 },
+  camera: { position: "absolute", right: -2, bottom: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: color.gold, borderWidth: 2.5, borderColor: "#13235f", alignItems: "center", justifyContent: "center" },
   online: { position: "absolute", right: 2, bottom: 2, width: 16, height: 16, borderRadius: 8, backgroundColor: color.green, borderWidth: 2.5, borderColor: "#162a86" },
   name: { marginTop: 10, fontFamily: font.heading, fontSize: 22, color: "#fff", textShadowColor: "rgba(10,16,60,0.7)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 2 },
   meta: { marginTop: 4, fontFamily: font.body, fontSize: 13, color: color.muted },

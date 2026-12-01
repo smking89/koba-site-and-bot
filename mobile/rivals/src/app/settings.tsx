@@ -3,6 +3,7 @@ import { Alert, Linking, Pressable, Switch, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { BrandIcon } from "@/components/brand";
+import { Avatar } from "@/components/ui";
 import { Screen } from "@/components/Screen";
 import { downloadMyData } from "@/lib/account";
 import { connectPlatform, disconnectPlatform, loadAchievements, refreshAchievements, type Achievements } from "@/lib/achievements";
@@ -69,7 +70,8 @@ export default function Settings() {
   return (
     <Screen title="Settings">
       <Group label="Account">
-        <Row label="Edit profile" onPress={() => router.push("/setup")} />
+        <Row label="Your picture" value={me.account.avatar ? "Change" : "Add"} onPress={() => router.push("/photo")} icon={<Avatar src={me.account.avatar} size={28} />} />
+        <Row label="Edit card" onPress={() => router.push("/setup")} />
         <Row label="Username" value={me.account.username ? `@${me.account.username}` : "Not set"} onPress={() => router.push("/username")} />
         <Row label="Email" value={me.account.email || "Not set"} />
         <Row label="KOBA ID" value={me.account.kobaId} />

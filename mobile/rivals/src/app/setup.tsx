@@ -1,9 +1,12 @@
 // Card setup: what other players see when they swipe. Also used to edit the card later.
 import { useState } from "react";
 import { router } from "expo-router";
+import { Pressable, Text, View } from "react-native";
+import { Camera } from "lucide-react-native";
 import { Screen } from "@/components/Screen";
 import { Choice } from "@/components/Choice";
-import { Body, Button, ErrorText, Field, Title } from "@/components/ui";
+import { Avatar, Body, Button, ErrorText, Field, Title } from "@/components/ui";
+import { color, font } from "@/theme";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { Group, Me, Platform, Region } from "@/lib/types";
@@ -42,7 +45,18 @@ export default function Setup() {
     else router.back();
   };
   return (
-    <Screen back={!first} title={first ? undefined : "Edit profile"}>
+    <Screen back={!first} title={first ? undefined : "Edit card"}>
+      {first ? null : (
+        <Pressable onPress={() => router.push("/photo")} accessibilityRole="button" accessibilityLabel="Change your picture" style={{ alignItems: "center", gap: 8 }}>
+          <View>
+            <Avatar src={me?.account.avatar} size={96} />
+            <View style={{ position: "absolute", right: -2, bottom: -2, width: 32, height: 32, borderRadius: 16, backgroundColor: color.gold, borderWidth: 3, borderColor: color.bg, alignItems: "center", justifyContent: "center" }}>
+              <Camera size={16} color="#3b1d00" strokeWidth={2.5} />
+            </View>
+          </View>
+          <Text style={{ fontFamily: font.bold, fontSize: 15, color: color.gold }}>Change picture</Text>
+        </Pressable>
+      )}
       {first ? <Title size={30}>Set up your card</Title> : null}
       {first ? <Body muted>This is what other players see when they swipe. You can change it any time.</Body> : null}
       <Field label="Username" hint={`3 to 20 letters, numbers or underscores. Your page: koba.games/@${username.trim().replace(/^@/, "").toLowerCase() || "username"}`} value={username} onChangeText={(t) => { setUsername(t); setError(""); }} autoCapitalize="none" autoCorrect={false} maxLength={21} />

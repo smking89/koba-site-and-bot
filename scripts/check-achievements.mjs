@@ -118,7 +118,7 @@ try {
   const t2 = (await j(await call("/api/link/ticket", { body: {}, key }))).data;
   const xStart = await fetch(`${t2.xbox}&return=${encodeURIComponent("https://evil.example/auth")}`, { redirect: "manual" });
   const toMs = new URL(xStart.headers.get("location"));
-  check("connect Xbox asks Microsoft for Xbox access", toMs.searchParams.get("scope") === "XboxLive.signin offline_access" && toMs.searchParams.get("state").startsWith("xbl."));
+  check("connect Xbox asks Microsoft for Xbox access", toMs.searchParams.get("scope") === "XboxLive.signin offline_access openid email" && toMs.searchParams.get("state").startsWith("xbl."));
   const cb = new URL(toMs.searchParams.get("redirect_uri"));
   cb.searchParams.set("code", "ms-code"); cb.searchParams.set("state", toMs.searchParams.get("state"));
   const xDone = await fetch(cb);

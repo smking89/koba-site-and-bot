@@ -21,7 +21,8 @@ const USER_AUTH = () => process.env.XBL_USER_AUTH_URL || "https://user.auth.xbox
 const XSTS = () => process.env.XBL_XSTS_URL || "https://xsts.auth.xboxlive.com/xsts/authorize";
 const TITLEHUB = () => (process.env.XBL_TITLEHUB_BASE || "https://titlehub.xboxlive.com").replace(/\/$/, "");
 const ACHIEVEMENTS = () => (process.env.XBL_ACHIEVEMENTS_BASE || "https://achievements.xboxlive.com").replace(/\/$/, "");
-const SCOPE = "XboxLive.signin offline_access";
+// openid + email: Microsoft also says which account signed in, so the player can see if it's the one on their Xbox.
+const SCOPE = "XboxLive.signin offline_access openid email";
 
 const clientId = () => process.env.XBOX_CLIENT_ID || "";
 const clientSecret = () => process.env.XBOX_CLIENT_SECRET || "";
@@ -50,7 +51,19 @@ async function microsoftToken(params: Record<string, string>) {
   });
   const data = (await res.json().catch(() => ({}))) as any;
   if (!data.access_token) throw new Error(data.error_description || "Microsoft didn't allow Xbox access.");
-  return { accessToken: String(data.access_token), refreshToken: data.refresh_token ? String(data.refresh_token) : undefined };
+  return { accessToken: String(data.access_token), refreshToken: data.refresh_token ? String(data.refresh_token) : undefined, email: emailFromIdToken(data.id_token) };
+}
+
+/** The signed-in Microsoft account's email, read from the sign-in token Microsoft just sent us (only shown, never kept). */
+function emailFromIdToken(idToken: unknown) {
+  if (typeof idToken !== "string") return undefined;
+  try {
+    const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8"));
+    const email = claims.email || claims.preferred_username;
+    return typeof email === "string" && email.includes("@") ? email : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export const xblFromCode = (code: string, redirectUri: string) => microsoftToken({ grant_type: "authorization_code", code, redirect_uri: redirectUri });
@@ -95,9 +108,11 @@ export async function xblPicture(identity: { xuid: string; auth: string }) {
   const base = (process.env.XBL_PROFILE_BASE || "https://profile.xboxlive.com").replace(/\/$/, "");
   const data = await xblGet(`${base}/users/xuid(${identity.xuid})/profile/settings?settings=GameDisplayPicRaw`, identity.auth, "2");
   const value = data?.profileUsers?.[0]?.settings?.find((s: { id?: string }) => s.id === "GameDisplayPicRaw")?.value;
-  if (typeof value !== "string" || !value.startsWith("https://")) return undefined;
+  if (typeof value !== "string" || !/^https?:\/\//.test(value)) return undefined;
+  // Xbox hands out plain http addresses; the same picture is served securely from images-eds-ssl.
+  const secure = value.replace(/^http:\/\/images-eds\.xboxlive\.com/, "https://images-eds-ssl.xboxlive.com").replace(/^http:/, "https:");
   // Ask for a 512px picture instead of the small default.
-  return value.includes("?") ? `${value}&w=512&h=512` : `${value}?w=512&h=512`;
+  return secure.includes("?") ? `${secure}&w=512&h=512` : `${secure}?w=512&h=512`;
 }
 
 /** Every game the player has achievements in (with its Gamerscore), and their most recent unlocks. */

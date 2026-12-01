@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Backdrop } from "@/components/fx";
 import { router, useFocusEffect } from "expo-router";
 import { Settings as Gear } from "lucide-react-native";
 import { TopBar } from "@/components/TopBar";
@@ -45,10 +46,11 @@ export default function Profile() {
   const doneCount = steps.filter((x) => x.done).length;
   const weekDay = streak?.current ? ((streak.current - 1) % 7) + 1 : 0;
   return (
-    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
+      <Backdrop />
       <TopBar title="Profile" right={<Pressable onPress={() => router.push("/settings")} accessibilityLabel="Settings" hitSlop={8}><Gear size={24} color="#fff" /></Pressable>} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 30 }}>
-        <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} highlight />
+        <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} highlight onPhoto={() => router.push("/photo")} />
 
         {doneCount < steps.length ? (
           <Panel style={{ padding: 14, gap: 10 }}>
@@ -129,6 +131,7 @@ export default function Profile() {
             Connect <Text style={{ color: color.gold, fontFamily: font.bold }}>Xbox</Text> or <Text style={{ color: color.gold, fontFamily: font.bold }}>Steam</Text> to start your KOBA Score
           </Text>
         )}
+        <Button label={me.account.avatar ? "Change picture" : "Add a picture"} kind="ghost" onPress={() => router.push("/photo")} />
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Button label="Edit card" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/setup")} />
           <Button label="Settings" kind="ghost" style={{ flex: 1 }} onPress={() => router.push("/settings")} />

@@ -4,6 +4,7 @@ import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, Vi
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { color, font, gloss } from "@/theme";
+import { siteUrl } from "@/lib/api";
 import { buzz } from "./fx";
 
 export function Title({ children, size = 26 }: { children: ReactNode; size?: number }) {
@@ -90,7 +91,8 @@ export function ErrorText({ text }: { text: string }) {
 
 /** A player's photo in a circle, or a plain silhouette. */
 export function Avatar({ src, size = 64 }: { src?: string; size?: number }) {
-  if (src) return <Image source={src} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" transition={200} />;
+  // Uploaded pictures come back as site paths (/uploads/…); the phone needs the full koba.games address.
+  if (src) return <Image source={src.startsWith("/") ? siteUrl(src) : src} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" transition={200} />;
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color.surface2, alignItems: "center", justifyContent: "center" }}>
       <View style={{ width: size * 0.34, height: size * 0.34, borderRadius: size, backgroundColor: color.faint, marginBottom: size * 0.04 }} />

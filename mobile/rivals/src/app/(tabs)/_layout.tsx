@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { View } from "react-native";
 import { Redirect, Tabs, router } from "expo-router";
-import { Backdrop } from "@/components/fx";
 import { loadStreak } from "@/lib/streak";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BAR, NavIcon, type NavIconName } from "@/components/NavIcon";
@@ -39,8 +38,6 @@ export default function TabLayout() {
   }, [signedIn]);
   if (state.status !== "signedIn") return <Redirect href="/" />;
   return (
-    <View style={{ flex: 1, backgroundColor: color.bg }}>
-    <Backdrop />
     <Tabs
       screenOptions={{
         headerShown: false,
@@ -48,7 +45,7 @@ export default function TabLayout() {
         tabBarInactiveTintColor: color.gold,
         tabBarStyle: { backgroundColor: BAR.fill, borderTopColor: BAR.line, borderTopWidth: 1, height: 62 + insets.bottom, paddingTop: 6, paddingBottom: insets.bottom + 4 },
         tabBarLabelStyle: { fontFamily: font.heading, fontSize: 11, lineHeight: 15, paddingBottom: 2 },
-        sceneStyle: { backgroundColor: "transparent" },
+        sceneStyle: { backgroundColor: color.bg },
       }}
     >
       <Tabs.Screen name="friends" options={{ title: "Friends", tabBarIcon: tabIcon("friends") }} />
@@ -56,7 +53,6 @@ export default function TabLayout() {
       <Tabs.Screen name="chats" options={{ title: "Chats", tabBarIcon: tabIcon("chats") }} />
       <Tabs.Screen name="profile" options={{ title: "Profile", tabBarIcon: tabIcon("profile") }} />
     </Tabs>
-    </View>
   );
 }
 

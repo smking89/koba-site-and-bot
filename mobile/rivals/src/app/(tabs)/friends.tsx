@@ -2,6 +2,7 @@
 import { useCallback, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Backdrop } from "@/components/fx";
 import { router, useFocusEffect } from "expo-router";
 import { TopBar } from "@/components/TopBar";
 import { EmptyState } from "@/components/EmptyState";
@@ -20,7 +21,8 @@ export default function Friends() {
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
   return (
-    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
+      <Backdrop />
       <TopBar title="Friends" />
       <FlatList
         data={data?.matches ?? []}

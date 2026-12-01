@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, LayoutAnimation, Pressable, StyleSheet, RefreshControl, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Backdrop } from "@/components/fx";
 import { router, useLocalSearchParams } from "expo-router";
 import { TopBar } from "@/components/TopBar";
 import { SwipeDeck } from "@/components/SwipeDeck";
@@ -80,7 +81,8 @@ export default function Matchmaking() {
   });
   const [squadKey, setSquadKey] = useState(0);
   return (
-    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
+      <Backdrop />
       <TopBar title="Matchmaking" />
       <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 999, backgroundColor: "#0c1230", borderWidth: 1, borderColor: color.border }}>
         {(["rivals", "squads"] as Mode[]).map((m) => (
