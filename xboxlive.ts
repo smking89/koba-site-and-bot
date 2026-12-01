@@ -35,8 +35,9 @@ export function xblAuthorizeUrl(redirectUri: string, state: string) {
   url.searchParams.set("response_mode", "query");
   url.searchParams.set("scope", SCOPE);
   url.searchParams.set("state", state);
-  // Always let the player pick the Microsoft account: the browser is often signed in to a different one.
-  url.searchParams.set("prompt", "select_account");
+  // Always show Microsoft's full sign-in: phone browsers stay signed in to one Microsoft account and the account
+  // picker only offers that one, which is often not the account on the player's Xbox.
+  url.searchParams.set("prompt", "login");
   return url.toString();
 }
 

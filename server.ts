@@ -828,7 +828,7 @@ const SECRET_KEY_FILE = join(DB_DIR, "secret.key");
 /** One-time tickets that let the phone app open a "connect Steam/Xbox" page in the browser for its account. */
 const linkTickets = new Map<string, { accountId: string; at: number }>();
 /** Steam and Xbox connect flows in progress, by state. */
-const linkStates = new Map<string, { accountId: string; platform: "steam" | "xbox"; at: number }>();
+const linkStates = new Map<string, { accountId: string; platform: "steam" | "xbox"; at: number; backTo?: string }>();
 const achievementsBusy = new Set<string>();
 
 function achievementsOf(account: Account): Achievements {
@@ -895,8 +895,8 @@ async function syncAchievements(account: Account, opts: { full?: boolean } = {})
 }
 
 /** A connect page for the browser: "Steam connected", or what went wrong. */
-const linkPage = (res: any, ok: boolean, platform: string, message: string) =>
-  appSignedInPage(res, ok, message, ok ? `${platform} connected` : `${platform} didn't connect`);
+const linkPage = (res: any, ok: boolean, platform: string, message: string, backTo?: string) =>
+  appSignedInPage(res, ok, message, ok ? `${platform} connected` : `${platform} didn't connect`, backTo);
 
 /** Links the account to PlayFab and refreshes its scores in the background; saves if anything changed. */
 const playfabBusy = new Set<string>();
@@ -1076,14 +1076,17 @@ const APP_RETURN = /^(kobarivals|kobaplay):\/\/auth$|^exp:\/\/[A-Za-z0-9.:-]+\/-
 const appClaims = new Map<string, { at: number; accountId?: string; error?: string }>();
 const APP_CLAIM_MS = 5 * 60_000;
 
-function appSignedInPage(res: any, ok: boolean, message: string, heading?: string) {
+function appSignedInPage(res: any, ok: boolean, message: string, heading?: string, backTo?: string) {
   const title = heading ?? (ok ? "You're signed in" : "Sign-in didn't work");
   const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // A button straight back into the app (only the app's own addresses are ever used).
+  const back = backTo && APP_RETURN.test(backTo) ? `<a class="back" href="${esc(backTo)}">Back to KOBA Rivals</a>` : "";
   res.writeHead(ok ? 200 : 400, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · KOBA</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-content:center;gap:14px;padding:28px;background:#08080a;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center}
-img{width:64px;height:64px;margin:0 auto}h1{margin:6px 0 0;font-size:26px}p{margin:0;color:#a1a1aa}</style></head>
-<body><img src="/assets/koba-mark.png" alt="KOBA"><h1>${esc(title)}</h1><p>${esc(message)}</p></body></html>`);
+img{width:64px;height:64px;margin:0 auto}h1{margin:6px 0 0;font-size:26px}p{margin:0;color:#a1a1aa}
+.back{display:block;margin-top:14px;padding:16px 24px;border-radius:999px;background:#f80801;color:#fff;font-weight:700;text-decoration:none}</style></head>
+<body><img src="/assets/koba-mark.png" alt="KOBA"><h1>${esc(title)}</h1><p>${esc(message)}</p>${back}</body></html>`);
 }
 const providerReady = (provider: Provider) => Boolean(OAUTH[provider].clientId && OAUTH[provider].clientSecret);
 
@@ -4744,7 +4747,7 @@ async function handleRequest(req: any, res: any) {
     if (fromApp && !providerReady(provider)) {
       const message = `${provider === "discord" ? "Discord" : "Xbox"} sign-in isn't available right now.`;
       appClaims.set(appChallenge, { at: Date.now(), error: message });
-      return appSignedInPage(res, false, `${message} Close this page to go back to KOBA Rivals.`);
+      return appSignedInPage(res, false, `${message} Close this page to go back to KOBA Rivals.`, undefined, appReturn);
     }
     const active = linkMode ? sessionOf(req) : null;
     const account = active ? accountForSession(active) : undefined;
@@ -4797,9 +4800,9 @@ async function handleRequest(req: any, res: any) {
         if (tokens.refreshToken) (account as any).xblRefresh = seal(tokens.refreshToken, SECRET_KEY_FILE);
         save();
         syncAchievements(account, { full: true }).catch(() => undefined);
-        return linkPage(res, true, "Xbox", "KOBA is loading your achievements. Close this page to go back to KOBA Rivals.");
+        return linkPage(res, true, "Xbox", "KOBA is loading your achievements. Tap the button, or close this page, to go back to KOBA Rivals.", pending?.backTo);
       } catch (err) {
-        return linkPage(res, false, "Xbox", err instanceof Error ? err.message : "Xbox didn't connect. Please try again.");
+        return linkPage(res, false, "Xbox", err instanceof Error ? err.message : "Xbox didn't connect. Please try again.", pending?.backTo);
       }
     }
     const pending = oauthStates.get(state);
@@ -4807,7 +4810,7 @@ async function handleRequest(req: any, res: any) {
       if (pending?.from === "app" && pending.appChallenge) {
         appClaims.set(pending.appChallenge, { at: Date.now(), error: message });
         res.setHeader("Set-Cookie", oauthStateCookie(req, "", 0));
-        return appSignedInPage(res, false, `${message} Close this page to go back to KOBA Rivals.`);
+        return appSignedInPage(res, false, `${message} Close this page to go back to KOBA Rivals.`, undefined, pending.appReturn);
       }
       const linkMode = Boolean(pending?.mode === "link" || sessionOf(req));
       const rivals = pending?.from === "rivals";
@@ -4859,7 +4862,7 @@ async function handleRequest(req: any, res: any) {
         for (const [key, entry] of appClaims) if (Date.now() - entry.at > APP_CLAIM_MS) appClaims.delete(key);
         appClaims.set(pending.appChallenge, { at: Date.now(), accountId: account.id });
         res.setHeader("Set-Cookie", oauthStateCookie(req, "", 0));
-        return appSignedInPage(res, true, "Close this page to go back to KOBA Rivals.");
+        return appSignedInPage(res, true, "Tap the button, or close this page, to go back to KOBA Rivals.", undefined, pending.appReturn);
       }
       const token = startSession(sessionFor(account));
       // Back to where sign-in started: KOBA Rivals, or the Business dashboard (which asks a new account what it is,
@@ -4894,7 +4897,8 @@ async function handleRequest(req: any, res: any) {
     if (platform === "xbox" && !xblReady()) return linkPage(res, false, label, "Xbox achievements aren't available yet. Try again later.");
     for (const [key, entry] of linkStates) if (Date.now() - entry.at > 15 * 60_000) linkStates.delete(key);
     const state = randomUUID();
-    linkStates.set(state, { accountId, platform, at: Date.now() });
+    const backTo = url.searchParams.get("return") ?? "";
+    linkStates.set(state, { accountId, platform, at: Date.now(), ...(APP_RETURN.test(backTo) ? { backTo } : {}) });
     const location = platform === "steam"
       ? steamLoginUrl(`${requestOrigin(req)}/api/link/steam/callback?state=${state}`, requestOrigin(req))
       : xblAuthorizeUrl(oauthRedirect("xbox", req), `xbl.${state}`);
@@ -4916,7 +4920,7 @@ async function handleRequest(req: any, res: any) {
     store.links.steam = { id: steamId, linkedAt: Date.now(), games: {} };
     save();
     syncAchievements(account, { full: true }).catch(() => undefined);
-    return linkPage(res, true, "Steam", "KOBA is loading your achievements. Close this page to go back to KOBA Rivals.");
+    return linkPage(res, true, "Steam", "KOBA is loading your achievements. Tap the button, or close this page, to go back to KOBA Rivals.", pending.backTo);
   }
 
   if (path === "/api/achievements/me" && req.method === "GET") {

@@ -99,7 +99,7 @@ try {
 
   // Steam: the app gets a ticket, the browser goes to Steam and back.
   const ticket = (await j(await call("/api/link/ticket", { body: {}, key }))).data;
-  const steamStart = await fetch(ticket.steam, { redirect: "manual" });
+  const steamStart = await fetch(`${ticket.steam}&return=${encodeURIComponent("kobarivals://auth")}`, { redirect: "manual" });
   const toSteam = new URL(steamStart.headers.get("location"));
   check("connect Steam sends the player to Steam's sign-in", toSteam.pathname === "/openid/login" && toSteam.searchParams.get("openid.mode") === "checkid_setup");
   const back = new URL(toSteam.searchParams.get("openid.return_to"));
@@ -108,19 +108,24 @@ try {
   back.searchParams.set("openid.identity", `https://steamcommunity.com/openid/id/${STEAM_ID}`);
   back.searchParams.set("openid.return_to", toSteam.searchParams.get("openid.return_to"));
   const steamDone = await fetch(back);
-  check("Steam's answer is checked and the page says Steam connected", steamDone.status === 200 && (await steamDone.text()).includes("Steam connected"));
+  const steamPage = await steamDone.text();
+  check("Steam's answer is checked and the page says Steam connected", steamDone.status === 200 && steamPage.includes("Steam connected"));
+  check("…with a Back to KOBA Rivals button that opens the app", steamPage.includes('href="kobarivals://auth"') && steamPage.includes("Back to KOBA Rivals"));
   const afterSteam = await until(async () => { const r = await j(await call("/api/achievements/me", { key })); return r.data?.parts?.steam ? r.data : null; });
   check("Steam history loads with the rarity bonus (10 + 30 + 50 = 90)", afterSteam?.parts?.steam === 90, JSON.stringify(afterSteam?.parts));
 
   // Xbox: through the same Microsoft return address.
   const t2 = (await j(await call("/api/link/ticket", { body: {}, key }))).data;
-  const xStart = await fetch(t2.xbox, { redirect: "manual" });
+  const xStart = await fetch(`${t2.xbox}&return=${encodeURIComponent("https://evil.example/auth")}`, { redirect: "manual" });
   const toMs = new URL(xStart.headers.get("location"));
   check("connect Xbox asks Microsoft for Xbox access", toMs.searchParams.get("scope") === "XboxLive.signin offline_access" && toMs.searchParams.get("state").startsWith("xbl."));
   const cb = new URL(toMs.searchParams.get("redirect_uri"));
   cb.searchParams.set("code", "ms-code"); cb.searchParams.set("state", toMs.searchParams.get("state"));
   const xDone = await fetch(cb);
-  check("the page says Xbox connected", xDone.status === 200 && (await xDone.text()).includes("Xbox connected"));
+  const xPage = await xDone.text();
+  check("the page says Xbox connected", xDone.status === 200 && xPage.includes("Xbox connected"));
+  check("…and never links back to an address that isn't the app", !xPage.includes("evil.example") && !xPage.includes('class="back"'));
+  check("connecting Xbox always shows Microsoft's full sign-in", toMs.searchParams.get("prompt") === "login");
   const all = await until(async () => { const r = await j(await call("/api/achievements/me", { key })); return r.data?.parts?.xbox ? r.data : null; });
   check("Xbox Gamerscore counts (250 + 1000)", all?.parts?.xbox === 1250, JSON.stringify(all?.parts));
   check("the KOBA Score adds Steam, Xbox and KOBA badges", all?.score === 90 + 1250 + all?.parts?.koba, JSON.stringify(all));

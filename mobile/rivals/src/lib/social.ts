@@ -1,7 +1,6 @@
 // "Continue with Discord / Xbox": the normal koba.games sign-in, opened in a secure browser inside the app.
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Crypto from "expo-crypto";
-import * as Linking from "expo-linking";
 import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
@@ -48,10 +47,11 @@ const base64url = (base64: string) => base64.replace(/\+/g, "-").replace(/\//g, 
  * Where koba.games sends the browser back to. The installed app owns kobarivals://auth; inside Expo Go (testing)
  * that address doesn't exist, so use Expo Go's own address for this project: exp://<computer>:<port>/--/auth.
  */
-function returnAddress() {
+export function returnAddress() {
+  // Expo Go fills in expoGoConfig; the installed app (and test builds) don't, and own kobarivals://.
   const host = Constants.expoConfig?.hostUri;
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient && host) return `exp://${host}/--/auth`;
-  return Linking.createURL("auth");
+  if ((Constants.expoGoConfig || Constants.executionEnvironment === ExecutionEnvironment.StoreClient) && host) return `exp://${host}/--/auth`;
+  return "kobarivals://auth";
 }
 
 /**

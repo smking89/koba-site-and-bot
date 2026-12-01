@@ -142,6 +142,7 @@ async function appOauth(providerName) {
   const page = await callbackRes.text();
   expect(callbackRes.status === 200 && (page.includes("You're signed in") || page.includes("You&#39;re signed in")), `app ${providerName} callback did not show the signed-in page (${callbackRes.status})`);
   expect(!cookieNamed(callbackRes.headers, "koba_session"), `app ${providerName} callback also set a browser session`);
+  expect(page.includes('href="kobarivals://auth"') && page.includes("Back to KOBA Rivals"), `app ${providerName} signed-in page has no Back to KOBA Rivals button`);
   const claim = (v) => fetch(`${appBase}/api/auth/app/claim`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ verifier: v }) }).then(async (r) => ({ status: r.status, data: await r.json() }));
   return { claim: (v = verifier) => claim(v) };
 }
