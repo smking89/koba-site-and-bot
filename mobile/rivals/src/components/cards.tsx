@@ -1,4 +1,5 @@
 // The player card and the server card, matching the KOBA Rivals website.
+import { CountUp } from "./fx";
 import { useState } from "react";
 import { LayoutAnimation, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
@@ -95,7 +96,7 @@ export function PlayerCard({ player, onProfile, highlight }: { player: Player; o
       <View style={s.hero}>
         <View style={s.heroCell}>
           <Text style={s.heroLabel}>KOBA Score</Text>
-          <Text style={[s.heroValue, { color: color.gold }]}>{n(player.score)}</Text>
+          <CountUp to={player.score ?? 0} format={n} duration={800} style={[s.heroValue, { color: color.gold }]} />
         </View>
         <View style={s.heroRule} />
         <View style={s.heroCell}>

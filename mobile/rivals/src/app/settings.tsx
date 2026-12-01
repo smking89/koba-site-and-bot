@@ -40,7 +40,11 @@ export default function Settings() {
   const platformRow = (platform: "steam" | "xbox") => {
     const linked = ach?.platforms.find((p) => p.platform === platform);
     const label = platform === "steam" ? "Steam" : "Xbox";
-    const value = connecting === platform ? "Opening…" : linked ? (linked.problem ? "Needs attention" : `${linked.unlocked.toLocaleString("en-US")} unlocked`) : "Connect";
+    // Show which account is connected (the gamertag or Steam name), so a wrong account is easy to spot.
+    const value = connecting === platform ? "Opening…" : linked ? `${linked.name ? `${linked.name} · ` : ""}${linked.problem ? "Check this" : `${linked.unlocked.toLocaleString("en-US")} unlocked`}` : "Connect";
+    const wrongAccountHelp = platform === "xbox"
+      ? "\n\nWrong gamertag? Disconnect, connect again, and on Microsoft's page choose \"Use another account\". Sign in with the email your Xbox uses (on your Xbox: Settings > Account)."
+      : "";
     const connect = async () => {
       setConnecting(platform);
       const res = await connectPlatform(platform);
@@ -48,7 +52,7 @@ export default function Settings() {
       if (res.ok) setAch(res);
     };
     const manage = () =>
-      Alert.alert(`${label}${linked?.name ? ` · ${linked.name}` : ""}`, linked?.problem ?? `${linked?.games ?? 0} games, ${linked?.unlocked ?? 0} achievements, ${linked?.points ?? 0} points in your KOBA Score.`, [
+      Alert.alert(`${label}${linked?.name ? ` · ${linked.name}` : ""}`, `${linked?.problem ?? `${linked?.games ?? 0} games, ${linked?.unlocked ?? 0} achievements, ${linked?.points ?? 0} points in your KOBA Score.`}${wrongAccountHelp}`, [
         { text: "Check for new achievements", onPress: async () => { await refreshAchievements(); setTimeout(() => loadAchievements().then((r) => r.ok && setAch(r)), 2500); } },
         { text: `Disconnect ${label}`, style: "destructive", onPress: async () => { const r = await disconnectPlatform(platform); if (r.ok) setAch(r); } },
         { text: "Cancel", style: "cancel" },

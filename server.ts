@@ -35,7 +35,8 @@ import { createSessionStore } from "./session-store.ts";
 import { playfabLogin, playfabReady, playfabSetStats, syncPlayfab } from "./playfab.ts";
 import { achievementsView, applySync, emptyAchievements, kobaScore, unlinkPlatform, type Achievements } from "./achievements.ts";
 import { steamLoginUrl, steamReady, steamSync, steamVerify } from "./steam.ts";
-import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblReady, xblSync } from "./xboxlive.ts";
+import { xblAuthorizeUrl, xblFromCode, xblFromRefresh, xblIdentity, xblPicture, xblReady, xblSync } from "./xboxlive.ts";
+import { discordPicture, fetchPicture, pictureOptions, type PictureSource } from "./pictures.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
 import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
@@ -863,6 +864,7 @@ async function syncAchievements(account: Account, opts: { full?: boolean } = {})
       try {
         const result = await steamSync(steam.id, { onlyRecent: !opts.full && Boolean(steam.syncedAt) });
         if (result.name) steam.name = result.name;
+        if (result.picture) steam.picture = result.picture;
         if (result.problem) steam.problem = result.problem;
         else applySync(store, "steam", result.games, result.unlocks, now);
       } catch (err) {
@@ -880,6 +882,7 @@ async function syncAchievements(account: Account, opts: { full?: boolean } = {})
         if (tokens.refreshToken) (account as any).xblRefresh = seal(tokens.refreshToken, SECRET_KEY_FILE);
         const identity = await xblIdentity(tokens.accessToken);
         if (identity.gamertag) xbox.name = identity.gamertag;
+        xbox.picture = (await xblPicture(identity).catch(() => undefined)) ?? xbox.picture;
         const result = await xblSync(identity);
         applySync(store, "xbox", result.games, result.unlocks, now);
         // A profile with nothing on it is almost always the wrong Microsoft account.
@@ -1043,7 +1046,7 @@ const OAUTH = {
       const res = await fetch(process.env.DISCORD_OAUTH_PROFILE_URL || "https://discord.com/api/users/@me", { headers: { authorization: `Bearer ${accessToken}` } });
       if (!res.ok) throw new Error("Discord did not return your profile.");
       const user = (await res.json()) as any;
-      return { id: String(user.id ?? ""), name: user.global_name || user.username || "Discord user", email: user.verified ? user.email : undefined };
+      return { id: String(user.id ?? ""), name: user.global_name || user.username || "Discord user", email: user.verified ? user.email : undefined, picture: discordPicture(String(user.id ?? ""), user.avatar) };
     },
   },
   xbox: {
@@ -1062,6 +1065,15 @@ const OAUTH = {
 } as const;
 
 type Provider = keyof typeof OAUTH;
+
+/** Keeps the Discord profile picture address so the player can pick it as their KOBA picture. */
+function rememberPicture(account: object, provider: Provider, profile: { picture?: string }) {
+  if (provider !== "discord") return;
+  const a = account as { pictures?: Partial<Record<PictureSource, string>> };
+  a.pictures = { ...(a.pictures ?? {}), discord: profile.picture };
+  if (!profile.picture) delete a.pictures.discord;
+  save();
+}
 type OAuthMode = "login" | "link";
 /** `from: "rivals"` sends the browser back to KOBA Rivals (Settings or log in) instead of the Business dashboard. */
 const oauthStates = new Map<string, { provider: Provider; at: number; mode: OAuthMode; accountId?: string; accountType?: string; requestedPlan?: "pro" | "max"; from?: "rivals" | "app"; appReturn?: string; appChallenge?: string }>();
@@ -4798,7 +4810,7 @@ async function handleRequest(req: any, res: any) {
         const taken = db.accounts.find((a) => a.id !== account.id && (a as any).achievements?.links?.xbox?.id === identity.xuid);
         if (taken) return linkPage(res, false, "Xbox", "That Xbox profile is already connected to another KOBA account.");
         const store = achievementsOf(account);
-        store.links.xbox = { id: identity.xuid, name: identity.gamertag, linkedAt: Date.now(), games: {} };
+        store.links.xbox = { id: identity.xuid, name: identity.gamertag, picture: await xblPicture(identity).catch(() => undefined), linkedAt: Date.now(), games: {} };
         if (tokens.refreshToken) (account as any).xblRefresh = seal(tokens.refreshToken, SECRET_KEY_FILE);
         save();
         syncAchievements(account, { full: true }).catch(() => undefined);
@@ -4855,11 +4867,13 @@ async function handleRequest(req: any, res: any) {
         const account = active?.accountId ? db.accounts.find((a) => a.id === active.accountId) : undefined;
         if (!active || !account || account.id !== pending.accountId) throw new Error("Your KOBA session changed. Sign in again and retry the link.");
         linkOAuthAccount(account, provider, profile);
+        rememberPicture(account, provider, profile);
         Object.assign(active, sessionFor(account));
         res.writeHead(302, { "Set-Cookie": oauthStateCookie(req, "", 0), Location: pending.from === "rivals" ? `/?linked=${provider}#settings` : `/business/app/?linked=${provider}#/link` });
         return res.end();
       }
       const account = upsertOAuthAccount(provider, profile, pending.accountType, pending.requestedPlan);
+      rememberPicture(account, provider, profile);
       if (pending.from === "app" && pending.appReturn && pending.appChallenge) {
         for (const [key, entry] of appClaims) if (Date.now() - entry.at > APP_CLAIM_MS) appClaims.delete(key);
         appClaims.set(pending.appChallenge, { at: Date.now(), accountId: account.id });
@@ -6242,6 +6256,32 @@ async function handleRequest(req: any, res: any) {
   if (path === "/me/settings" && req.method === "GET") {
     res.writeHead(302, { Location: "/#settings" });
     return res.end();
+  }
+
+  // Pictures from connected accounts the player can use as their profile picture, and picking one.
+  if (path === "/api/profile/pictures" && req.method === "GET") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    return json(res, 200, { ok: true, options: pictureOptions(account as any), current: profileFor(session).avatar ?? "" });
+  }
+  if (path === "/api/profile/picture" && req.method === "POST") {
+    const session = sessionOf(req);
+    const account = accountForSession(session);
+    if (!session || !account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const body = await readBody(req);
+    const option = pictureOptions(account as any).find((o) => o.source === body?.source);
+    if (!option) return json(res, 400, { ok: false, error: "Connect that account first, then pick its picture." });
+    try {
+      const avatar = saveImageDataUrl(await fetchPicture(option.url));
+      const key = profileKey(session);
+      db.profileImages[key] = { ...(db.profileImages[key] ?? {}), avatar };
+      save();
+      pruneUploads();
+      return json(res, 200, { ok: true, profile: db.profileImages[key] });
+    } catch (err) {
+      return json(res, 400, { ok: false, error: err instanceof Error ? err.message : "That picture didn't save. Try again." });
+    }
   }
 
   if (path === "/api/profile" && (req.method === "GET" || req.method === "POST")) {

@@ -1,11 +1,12 @@
 // The daily check-in: a week of day tiles, today's Claim button, and the badge when a milestone is reached.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { router } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Button, Panel } from "@/components/ui";
+import { Backdrop, BigTitle, Confetti, CountUp, PopIn, Rays, buzz } from "@/components/fx";
 import { STREAK_ART } from "@/components/cards";
 import { checkInToday, loadStreak, MILESTONE_NAME, type StreakState } from "@/lib/streak";
 import { color, font, gloss } from "@/theme";
@@ -22,6 +23,8 @@ export default function CheckIn() {
   const [streak, setStreak] = useState<StreakState | null>(null);
   const [busy, setBusy] = useState(false);
   const [reached, setReached] = useState<number | null>(null);
+  /** Set right after a successful claim: shows the reward screen. */
+  const [won, setWon] = useState<{ day: number; reached: number | null; usedGrace: boolean } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     loadStreak().then((res) => (res.ok ? setStreak(res) : setError(res.error)));
@@ -34,7 +37,11 @@ export default function CheckIn() {
     if (!res.ok) return setError(res.error);
     setStreak(res);
     if (res.reached) setReached(res.reached);
+    buzz.win();
+    setWon({ day: res.current, reached: res.reached, usedGrace: res.usedGrace });
   };
+  const leave = () => (router.canGoBack() ? router.back() : router.replace("/(tabs)"));
+  if (won) return <Reward {...won} onDone={leave} />;
 
   // Seven tiles for the current week of the streak: days already claimed, today, and the days still to come.
   const claimedToday = streak?.checkedInToday ?? false;
@@ -48,7 +55,7 @@ export default function CheckIn() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }}>
-      <LinearGradient colors={["#14215a", "#070a18"]} style={StyleSheet.absoluteFill} />
+      <Backdrop colors={["#14215a", "#070a18"]} />
       <View style={{ flex: 1, padding: 20, gap: 18, justifyContent: "center" }}>
         <View style={{ alignItems: "center", gap: 6 }}>
           <Image source={STREAK_ART(Math.max(1, streak?.current ?? 1))} style={{ width: 120, height: 120 }} contentFit="contain" />
@@ -93,7 +100,62 @@ export default function CheckIn() {
   );
 }
 
+/** KOBA Score points for each streak badge (its badge tier: 3 days = tier 1 … 30 days = tier 4). */
+const STREAK_POINTS: Record<number, number> = { 3: 20, 7: 40, 14: 80, 30: 150 };
+
+/** The results screen after claiming: big DAY N!, what you got (one row each, numbers counting up), confetti. */
+function Reward({ day, reached, usedGrace, onDone }: { day: number; reached: number | null; usedGrace: boolean; onDone: () => void }) {
+  const rows: { key: string; art: number; label: string; value: ReactNode }[] = [
+    { key: "in", art: TILE.claimed, label: `Day ${day} check-in`, value: <Text style={st.rowValue}>Done</Text> },
+    { key: "streak", art: STREAK_ART(Math.max(1, day)), label: "Streak", value: <CountUp from={Math.max(0, day - 1)} to={day} delay={700} style={st.rowValue} /> },
+  ];
+  if (usedGrace) rows.push({ key: "grace", art: TILE.grace, label: "Grace day saved your streak", value: <Text style={st.rowValue}>Saved</Text> });
+  if (reached) {
+    rows.push({ key: "badge", art: STREAK_ART(reached), label: `${MILESTONE_NAME[reached]} badge`, value: <Text style={[st.rowValue, { color: color.gold }]}>New</Text> });
+    rows.push({ key: "score", art: STREAK_ART(reached), label: "KOBA Score", value: <CountUp prefix="+" to={STREAK_POINTS[reached] ?? 0} delay={1200} style={[st.rowValue, { color: color.gold }]} /> });
+  }
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }}>
+      <Backdrop colors={["#2a1670", "#0b1250", "#070a18"]} />
+      <Confetti />
+      <View style={{ flex: 1, padding: 20, gap: 14, justifyContent: "center" }}>
+        <View style={{ alignItems: "center", justifyContent: "center", height: 170 }}>
+          <Rays size={340} />
+          <PopIn from={0.3}>
+            <Image source={STREAK_ART(reached ?? Math.max(1, day))} style={{ width: 150, height: 150 }} contentFit="contain" />
+          </PopIn>
+        </View>
+        <PopIn delay={200} from={0.4}>
+          <BigTitle size={62}>{reached ? "BADGE UNLOCKED!" : `DAY ${day}!`}</BigTitle>
+        </PopIn>
+        <Text style={st.sub}>{reached ? `${reached} days in a row. Your new badge adds to your KOBA Score.` : "Come back tomorrow to keep it going."}</Text>
+        <View style={{ gap: 10, marginTop: 6 }}>
+          {rows.map((row, i) => (
+            <PopIn key={row.key} delay={450 + i * 160} from={0.85}>
+              <View style={st.row}>
+                <LinearGradient colors={["#2f6bff", "#1a3fae"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[StyleSheet.absoluteFill, { borderRadius: 16 }]} />
+                <View style={st.rowShine} />
+                <Image source={row.art} style={st.rowArt} contentFit="contain" />
+                <Text style={st.rowLabel}>{row.label}</Text>
+                {row.value}
+              </View>
+            </PopIn>
+          ))}
+        </View>
+        <PopIn delay={450 + rows.length * 160 + 200} from={0.9} style={{ marginTop: 10 }}>
+          <Button label="Let's Run It" kind="gold" onPress={onDone} />
+        </PopIn>
+      </View>
+    </SafeAreaView>
+  );
+}
+
 const st = StyleSheet.create({
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 58, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 2, borderColor: "#0a1240", overflow: "hidden" },
+  rowShine: { position: "absolute", top: 0, left: 0, right: 0, height: "45%", backgroundColor: "rgba(255,255,255,0.10)" },
+  rowArt: { width: 44, height: 44 },
+  rowLabel: { flex: 1, fontFamily: font.display, fontSize: 18, color: "#fff", textShadowColor: "rgba(0,0,20,0.6)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 1 },
+  rowValue: { fontFamily: font.display, fontSize: 24, color: "#fff", textShadowColor: "rgba(0,0,20,0.6)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 1 },
   title: { fontFamily: font.heading, fontSize: 30, color: "#fff", textAlign: "center", textShadowColor: "rgba(10,16,60,0.8)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 3 },
   sub: { fontFamily: font.body, fontSize: 15, lineHeight: 22, color: color.soft, textAlign: "center", maxWidth: 320 },
   tiles: { flexDirection: "row", justifyContent: "space-between" },

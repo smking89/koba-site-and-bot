@@ -1,9 +1,10 @@
 // Small building blocks shared by every screen.
-import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
+import { useState, type ReactNode } from "react";
+import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { color, font, gloss } from "@/theme";
+import { buzz } from "./fx";
 
 export function Title({ children, size = 26 }: { children: ReactNode; size?: number }) {
   return <Text style={{ fontFamily: font.heading, fontSize: size, color: color.text, lineHeight: size * 1.1 }}>{children}</Text>;
@@ -30,16 +31,28 @@ export function Button({ label, onPress, kind = "red", busy, disabled, style }: 
   const off = disabled || busy;
   const flat = kind === "ghost" || kind === "white";
   const look = flat ? null : BUTTON[kind as keyof typeof BUTTON];
+  // Pressing squashes the button a little; letting go springs it back with a small bounce.
+  const [squash] = useState(() => new Animated.Value(1));
+  const springTo = (toValue: number) => Animated.spring(squash, { toValue, friction: toValue < 1 ? 8 : 3, tension: 300, useNativeDriver: true }).start();
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled: off }} onPress={off ? undefined : onPress} style={[{ borderRadius: 999 }, off && { opacity: 0.5 }, style]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: off }}
+      onPressIn={off ? undefined : () => springTo(0.95)}
+      onPressOut={off ? undefined : () => springTo(1)}
+      onPress={off ? undefined : () => { buzz.tap(); onPress(); }}
+      style={[{ borderRadius: 999 }, off && { opacity: 0.5 }, style]}
+    >
       {({ pressed }) => (
+        <Animated.View style={{ transform: [{ scale: squash }] }}>
         <View style={[styles.base, { backgroundColor: flat ? "#060a1c" : off ? "#3a4058" : look!.base }]}>
           <View style={[styles.button, flat && styles.flat, { transform: [{ translateY: pressed && !off ? 3 : 0 }] }]}>
             {flat ? null : <LinearGradient colors={off ? gloss.grey : look!.colors} style={[StyleSheet.absoluteFill, { borderRadius: 999 }]} />}
             {flat ? null : <View style={styles.shine} pointerEvents="none" />}
-            <View style={{ position: "relative", zIndex: 1 }}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={[styles.buttonText, flat && styles.flatText]}>{label}</Text>}</View>
+            <View style={{ position: "relative", zIndex: 1 }}>{busy ? <ActivityIndicator color="#fff" /> : <Text style={[styles.buttonText, flat && styles.flatText, kind === "gold" && !off && styles.goldText]}>{label}</Text>}</View>
           </View>
         </View>
+        </Animated.View>
       )}
     </Pressable>
   );
@@ -95,6 +108,7 @@ export const styles = StyleSheet.create({
   shine: { position: "absolute", top: 3, left: 16, right: 16, height: "40%", borderRadius: 999, backgroundColor: "rgba(255,255,255,0.15)" },
   buttonText: { color: "#fff", fontFamily: font.heading, fontSize: 17, letterSpacing: 0.3, textShadowColor: "rgba(0,0,0,0.35)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
   flatText: { textShadowRadius: 0, fontSize: 16 },
+  goldText: { color: "#3b1d00", textShadowColor: "rgba(255,255,255,0.4)" },
   float: { borderRadius: 20, shadowColor: "#000", shadowOpacity: 0.4, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
   topLine: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: "rgba(255,255,255,0.22)" },
   panel: { borderRadius: 20, borderWidth: 1, borderColor: "rgba(120,150,255,0.22)", overflow: "hidden" },

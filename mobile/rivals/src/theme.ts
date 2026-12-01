@@ -29,6 +29,8 @@ export const gloss = {
 
 export const font = {
   heading: "ChakraPetch_700Bold",
+  /** Chunky lettering for big moments only (MATCH!, DAY 3!, badge unlocks). */
+  display: "LilitaOne_400Regular",
   body: "Roboto_400Regular",
   medium: "Roboto_500Medium",
   bold: "Roboto_700Bold",

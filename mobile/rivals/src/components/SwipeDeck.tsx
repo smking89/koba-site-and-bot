@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Check, X } from "lucide-react-native";
+import { PopIn } from "./fx";
 import { LinearGradient } from "expo-linear-gradient";
 import { color, font, gloss } from "@/theme";
 
@@ -65,7 +66,7 @@ export function SwipeDeck<T>({ entries, keyOf, render, onDecide, yesLabel, noLab
           <View style={[StyleSheet.absoluteFill, { transform: [{ scale: 0.96 }], opacity: 0.6 }]} pointerEvents="none">{render(next)}</View>
         ) : null}
         <Animated.View key={keyOf(top)} {...pan.panHandlers} style={{ transform: [{ translateX: pos.x }, { translateY: pos.y }, { rotate }] }}>
-          {render(top)}
+          <PopIn from={0.94}>{render(top)}</PopIn>
           <Animated.Text style={[styles.stamp, styles.yes, { opacity: yesOpacity }]}>{yesLabel}</Animated.Text>
           <Animated.Text style={[styles.stamp, styles.no, { opacity: noOpacity }]}>{noLabel}</Animated.Text>
         </Animated.View>

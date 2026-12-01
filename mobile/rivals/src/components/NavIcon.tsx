@@ -1,7 +1,5 @@
-// Tab bar icons, the same drawings as the koba.games website: a 2px grey outline when inactive, a solid red glyph
-// when active, with details (d-pad, buttons, the plane's fold) cut out so the solid icon still reads clearly.
-import Svg, { Circle, Path } from "react-native-svg";
-import { color } from "@/theme";
+// Tab bar icons: the same drawings as the koba.games website, as shiny solid shapes (gold, or red for the open tab).
+import Svg, { Circle, ClipPath, Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 
 export type NavIconName = "friends" | "match" | "chats" | "profile";
 
@@ -24,15 +22,62 @@ const ICONS: Record<NavIconName, { body: string; lines?: string; dots?: [number,
   },
 };
 
-export function NavIcon({ name, active, size = 26 }: { name: NavIconName; active: boolean; size?: number }) {
+/** Gold fill for tabs you're not on, KOBA red for the one you're on: light at the top, deeper at the bottom. */
+const FILL = {
+  idle: { stops: ["#ffe68f", "#ffc531", "#e98b00"], cut: "#5a2a00" },
+  active: { stops: ["#ff8a7e", "#f80801", "#a30400"], cut: "#4a0000" },
+};
+
+/** The tab bar's own colours, so the outline around each icon looks like part of the bar. */
+export const BAR = { fill: "#0a0f26", line: "#25336b" };
+/** Extra room around the icon for its outline, in drawing units (the icon itself is 24 units). */
+const PAD = 4.5;
+const VIEW = 24 + PAD * 2;
+/** Space between the icon and the line that traces it, in drawing units. */
+const GAP = 2.8;
+
+/**
+ * A tab icon drawn as a shiny solid shape: the icon's own outline filled with a gradient, a dark edge, a soft shine
+ * across the top, and its details (d-pad, buttons, the plane's fold) cut in.
+ *
+ * `edge` is where the top of the tab bar crosses the icon (pixels from the icon's top). Above it, the icon gets a
+ * band in the bar's colour with the bar's line around it, so the bar's top line rises up and traces each icon's shape.
+ */
+export function NavIcon({ name, active, size = 52, edge }: { name: NavIconName; active: boolean; size?: number; edge?: number }) {
   const icon = ICONS[name];
-  const ink = active ? color.red : color.faint;
-  const cut = "#0a0f26";
+  const look = active ? FILL.active : FILL.idle;
+  const id = `${name}-${active ? "on" : "off"}`;
+  const unit = VIEW / size;
+  // The line part of the outline stops where the bar begins, so no ring shows inside the bar.
+  const cut = edge === undefined ? 0 : Math.min(1, Math.max(0, (edge * unit) / VIEW));
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d={icon.body} fill={active ? ink : "none"} stroke={ink} strokeWidth={active ? 0 : 2} strokeLinecap="round" strokeLinejoin="round" />
-      {icon.lines ? <Path d={icon.lines} fill="none" stroke={active ? cut : ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> : null}
-      {icon.dots?.map(([cx, cy, r]) => <Circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={active ? cut : ink} />)}
+    <Svg width={size} height={size} viewBox={`${-PAD} ${-PAD} ${VIEW} ${VIEW}`}>
+      <Defs>
+        <LinearGradient id={`fill-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={look.stops[0]} />
+          <Stop offset="0.5" stopColor={look.stops[1]} />
+          <Stop offset="1" stopColor={look.stops[2]} />
+        </LinearGradient>
+        <LinearGradient id={`ring-${id}`} gradientUnits="userSpaceOnUse" x1="0" y1={-PAD} x2="0" y2={24 + PAD}>
+          <Stop offset="0" stopColor={BAR.line} stopOpacity={1} />
+          <Stop offset={cut} stopColor={BAR.line} stopOpacity={1} />
+          <Stop offset={cut} stopColor={BAR.line} stopOpacity={0} />
+          <Stop offset="1" stopColor={BAR.line} stopOpacity={0} />
+        </LinearGradient>
+        <ClipPath id={`clip-${id}`}>
+          <Path d={icon.body} />
+        </ClipPath>
+      </Defs>
+      {edge !== undefined ? (
+        <>
+          <Path d={icon.body} fill={`url(#ring-${id})`} stroke={`url(#ring-${id})`} strokeWidth={GAP * 2 + 2.2 * unit} strokeLinejoin="round" />
+          <Path d={icon.body} fill={BAR.fill} stroke={BAR.fill} strokeWidth={GAP * 2} strokeLinejoin="round" />
+        </>
+      ) : null}
+      <Path d={icon.body} fill={`url(#fill-${id})`} stroke="#160a24" strokeWidth={1.6} strokeLinejoin="round" />
+      <Rect x="-1" y="-1" width="26" height="10" fill="rgba(255,255,255,0.28)" clipPath={`url(#clip-${id})`} />
+      {icon.lines ? <Path d={icon.lines} fill="none" stroke={look.cut} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {icon.dots?.map(([cx, cy, r]) => <Circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={look.cut} />)}
     </Svg>
   );
 }

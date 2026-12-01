@@ -12,15 +12,13 @@ import { siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
 import { PlayerCard, STREAK_ART } from "@/components/cards";
-import { useAuth, useMe } from "@/lib/auth";
-import { pickAndUploadPhoto } from "@/lib/photo";
+import { useMe } from "@/lib/auth";
 import { loadBadges, type BadgeInfo } from "@/lib/badges";
 import { REGION_LABEL, type Player } from "@/lib/types";
 import { color, font } from "@/theme";
 
 export default function Profile() {
   const { me } = useMe();
-  const { refresh } = useAuth();
   const p = me.profile!;
   const card: Player = {
     // The card shows the KOBA username (with the capitals typed), never a platform name.
@@ -31,24 +29,15 @@ export default function Profile() {
   const [ach, setAch] = useState<Achievements | null>(null);
   const [streak, setStreak] = useState<StreakState | null>(null);
   const [badges, setBadges] = useState<{ all: BadgeInfo[]; earned: Set<string> } | null>(null);
-  const [photoNote, setPhotoNote] = useState("");
   useFocusEffect(useCallback(() => {
     loadAchievements().then((res) => res.ok && setAch(res));
     loadStreak().then((res) => res.ok && setStreak(res));
     loadBadges().then(setBadges);
   }, []));
-  const addPhoto = async () => {
-    setPhotoNote("Uploading…");
-    const res = await pickAndUploadPhoto();
-    if ("cancelled" in res) return setPhotoNote("");
-    if (!res.ok) return setPhotoNote(res.error);
-    setPhotoNote("");
-    await refresh();
-  };
 
   // Profile completion: each step is something the player can tap to do now.
   const steps = [
-    { done: Boolean(me.account.avatar), label: "Add a photo", onPress: addPhoto },
+    { done: Boolean(me.account.avatar), label: "Add a photo", onPress: () => router.push("/photo") },
     { done: Boolean(p.bio), label: "Add a bio", onPress: () => router.push("/setup") },
     { done: Boolean(ach?.platforms.length), label: "Connect Xbox or Steam", onPress: () => router.push("/settings") },
     { done: Boolean(streak?.checkedInToday), label: "Check in today", onPress: () => router.push("/checkin") },
@@ -56,7 +45,7 @@ export default function Profile() {
   const doneCount = steps.filter((x) => x.done).length;
   const weekDay = streak?.current ? ((streak.current - 1) % 7) + 1 : 0;
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
       <TopBar title="Profile" right={<Pressable onPress={() => router.push("/settings")} accessibilityLabel="Settings" hitSlop={8}><Gear size={24} color="#fff" /></Pressable>} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 30 }}>
         <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} highlight />
@@ -79,7 +68,6 @@ export default function Profile() {
                 {step.done ? null : <Text style={{ fontFamily: font.bold, color: color.gold, fontSize: 13 }}>Do it</Text>}
               </Pressable>
             ))}
-            {photoNote ? <Text style={{ fontFamily: font.body, color: color.soft, fontSize: 13 }}>{photoNote}</Text> : null}
           </Panel>
         ) : null}
         <Pressable onPress={() => router.push("/checkin")} accessibilityRole="button" accessibilityLabel="Daily streak">

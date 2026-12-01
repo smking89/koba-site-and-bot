@@ -43,6 +43,8 @@ export type PlatformLink = {
   id: string;
   /** Gamertag / persona name, shown on the profile. */
   name?: string;
+  /** The account's profile picture address, offered as a KOBA profile picture. */
+  picture?: string;
   linkedAt: number;
   syncedAt?: number;
   /** Last sync problem, in plain words, shown to the player (e.g. "Your Steam game details are private."). */

@@ -90,6 +90,16 @@ async function xblGet(url: string, auth: string, contract: string) {
   return (await res.json()) as any;
 }
 
+/** The player's Xbox profile picture (gamerpic) address, or undefined if Xbox doesn't share it. */
+export async function xblPicture(identity: { xuid: string; auth: string }) {
+  const base = (process.env.XBL_PROFILE_BASE || "https://profile.xboxlive.com").replace(/\/$/, "");
+  const data = await xblGet(`${base}/users/xuid(${identity.xuid})/profile/settings?settings=GameDisplayPicRaw`, identity.auth, "2");
+  const value = data?.profileUsers?.[0]?.settings?.find((s: { id?: string }) => s.id === "GameDisplayPicRaw")?.value;
+  if (typeof value !== "string" || !value.startsWith("https://")) return undefined;
+  // Ask for a 512px picture instead of the small default.
+  return value.includes("?") ? `${value}&w=512&h=512` : `${value}?w=512&h=512`;
+}
+
 /** Every game the player has achievements in (with its Gamerscore), and their most recent unlocks. */
 export async function xblSync(identity: { xuid: string; auth: string }) {
   const history = await xblGet(`${TITLEHUB()}/users/xuid(${identity.xuid})/titles/titlehistory/decoration/achievement,image`, identity.auth, "2");

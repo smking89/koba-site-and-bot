@@ -60,10 +60,7 @@ export default function Matchmaking() {
     setPlayers((list) => (list ?? []).filter((p) => p.id !== player.id));
     const res = await api<{ matchId?: string }>("/api/rivals/swipe", { id: player.id, like });
     if (res.ok && res.matchId) {
-      Alert.alert(`You matched with ${player.name}`, "You both want to run it.", [
-        { text: "Later" },
-        { text: "Say hi", onPress: () => router.push({ pathname: "/chat/[id]", params: { id: res.matchId!, name: player.name } }) },
-      ]);
+      router.push({ pathname: "/match", params: { id: res.matchId, name: player.name, avatar: player.avatar ?? "", platform: player.platform, score: String(player.score ?? 0) } });
     }
   };
 
@@ -83,7 +80,7 @@ export default function Matchmaking() {
   });
   const [squadKey, setSquadKey] = useState(0);
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
       <TopBar title="Matchmaking" />
       <View style={{ flexDirection: "row", marginHorizontal: 16, padding: 4, borderRadius: 999, backgroundColor: "#0c1230", borderWidth: 1, borderColor: color.border }}>
         {(["rivals", "squads"] as Mode[]).map((m) => (

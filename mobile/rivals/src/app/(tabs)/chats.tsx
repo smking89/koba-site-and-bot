@@ -29,7 +29,7 @@ export default function Chats() {
   useFocusEffect(useCallback(() => { load(); const t = setInterval(load, 15_000); return () => clearInterval(t); }, [load]));
   const list = (data?.matches ?? []).filter((m) => m.last).sort((a, b) => (b.last!.at - a.last!.at));
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top"]}>
+    <SafeAreaView style={{ flex: 1 }} edges={["top"]}>
       <TopBar title="Chats" />
       <FlatList
         data={list}

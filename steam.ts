@@ -58,14 +58,15 @@ type OwnedGame = { appid: number; name?: string; playtime_forever?: number; img_
  * background check); otherwise every game they've played (the history sync on link).
  */
 export async function steamSync(steamId: string, opts: { onlyRecent?: boolean } = {}) {
-  const summary = await get<{ response?: { players?: { personaname?: string }[] } }>("/ISteamUser/GetPlayerSummaries/v2/", { steamids: steamId });
+  const summary = await get<{ response?: { players?: { personaname?: string; avatarfull?: string }[] } }>("/ISteamUser/GetPlayerSummaries/v2/", { steamids: steamId });
   const name = summary?.response?.players?.[0]?.personaname;
+  const picture = summary?.response?.players?.[0]?.avatarfull;
   const owned = opts.onlyRecent
     ? await get<{ response?: { games?: OwnedGame[] } }>("/IPlayerService/GetRecentlyPlayedGames/v1/", { steamid: steamId })
     : await get<{ response?: { games?: OwnedGame[] } }>("/IPlayerService/GetOwnedGames/v1/", { steamid: steamId, include_appinfo: 1, include_played_free_games: 1 });
   const games = (owned?.response?.games ?? []).filter((g) => opts.onlyRecent || (g.playtime_forever ?? 0) > 0);
   if (!owned?.response?.games && !opts.onlyRecent) {
-    return { name, games: [] as GameSummary[], unlocks: [] as Unlock[], problem: "Your Steam game details are private. Set them to Public in Steam, then refresh." };
+    return { name, picture, games: [] as GameSummary[], unlocks: [] as Unlock[], problem: "Your Steam game details are private. Set them to Public in Steam, then refresh." };
   }
 
   const summaries: GameSummary[] = [];
@@ -101,5 +102,5 @@ export async function steamSync(steamId: string, opts: { onlyRecent?: boolean } 
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  return { name, games: summaries, unlocks, problem: undefined as string | undefined };
+  return { name, picture, games: summaries, unlocks, problem: undefined as string | undefined };
 }
