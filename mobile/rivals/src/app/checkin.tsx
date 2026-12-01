@@ -8,7 +8,9 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Button, Panel } from "@/components/ui";
 import { Backdrop, BigTitle, Confetti, CountUp, PopIn, Rays, buzz } from "@/components/fx";
 import { STREAK_ART, STREAK_ICON } from "@/components/cards";
-import { checkInToday, loadStreak, MILESTONE_NAME, type StreakState } from "@/lib/streak";
+import { checkInToday, loadStreak, MILESTONE_NAME, type CheckInReward, type StreakState } from "@/lib/streak";
+import { n, PRIZE_ICON } from "@/lib/rewards";
+import { play } from "@/lib/sound";
 import { color, font, gloss } from "@/theme";
 
 const TILE = {
@@ -24,7 +26,7 @@ export default function CheckIn() {
   const [busy, setBusy] = useState(false);
   const [reached, setReached] = useState<number | null>(null);
   /** Set right after a successful claim: shows the reward screen. */
-  const [won, setWon] = useState<{ day: number; reached: number | null; usedGrace: boolean } | null>(null);
+  const [won, setWon] = useState<{ day: number; reached: number | null; usedGrace: boolean; usedShields: number; reward: CheckInReward | null } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     loadStreak().then((res) => (res.ok ? setStreak(res) : setError(res.error)));
@@ -38,7 +40,9 @@ export default function CheckIn() {
     setStreak(res);
     if (res.reached) setReached(res.reached);
     buzz.win();
-    setWon({ day: res.current, reached: res.reached, usedGrace: res.usedGrace });
+    play(res.reached ? "big-win" : "claim");
+    setTimeout(() => play("streak"), 350);
+    setWon({ day: res.current, reached: res.reached, usedGrace: res.usedGrace, usedShields: res.usedShields ?? 0, reward: res.reward });
   };
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/(tabs)"));
   if (won) return <Reward {...won} onDone={leave} />;
@@ -65,6 +69,8 @@ export default function CheckIn() {
               ? `You checked in ${reached} days in a row. Your new badge adds to your KOBA Score.`
               : claimedToday
                 ? `Come back tomorrow to keep it going.${streak?.nextMilestone ? ` ${streak.nextMilestone - (streak.current ?? 0)} more day${streak.nextMilestone - (streak.current ?? 0) === 1 ? "" : "s"} to the ${MILESTONE_NAME[streak.nextMilestone]}.` : ""}`
+                : streak?.shieldsNeededToday
+                  ? `You missed ${streak.shieldsNeededToday + (streak.usingGraceToday ? 1 : 0)} day${streak.shieldsNeededToday + (streak.usingGraceToday ? 1 : 0) === 1 ? "" : "s"}, but ${streak.usingGraceToday ? "your grace day and " : ""}${streak.shieldsNeededToday} streak shield${streak.shieldsNeededToday === 1 ? "" : "s"} save your streak. Check in now.`
                 : streak?.usingGraceToday
                   ? "You missed yesterday, but your grace day saves your streak. Check in now."
                   : "Check in every day to build your streak and earn streak badges."}
@@ -107,12 +113,15 @@ const SCORE_ICON = require("../../assets/kit/icon-star.png");
 const STREAK_POINTS: Record<number, number> = { 3: 20, 7: 40, 14: 80, 30: 150 };
 
 /** The results screen after claiming: big DAY N!, what you got (one row each, numbers counting up), confetti. */
-function Reward({ day, reached, usedGrace, onDone }: { day: number; reached: number | null; usedGrace: boolean; onDone: () => void }) {
+function Reward({ day, reached, usedGrace, usedShields, reward, onDone }: { day: number; reached: number | null; usedGrace: boolean; usedShields: number; reward: CheckInReward | null; onDone: () => void }) {
   const rows: { key: string; art: number; label: string; value: ReactNode }[] = [
     { key: "in", art: TILE.claimed, label: `Day ${day} check-in`, value: <Text style={st.rowValue}>Done</Text> },
     { key: "streak", art: STREAK_ICON, label: "Streak", value: <CountUp from={Math.max(0, day - 1)} to={day} delay={700} style={st.rowValue} /> },
   ];
   if (usedGrace) rows.push({ key: "grace", art: TILE.grace, label: "Grace day saved your streak", value: <Text style={st.rowValue}>Saved</Text> });
+  if (usedShields) rows.push({ key: "shield", art: PRIZE_ICON.shield, label: `Streak shield${usedShields === 1 ? "" : "s"} used`, value: <Text style={st.rowValue}>{usedShields}</Text> });
+  if (reward) rows.push({ key: "points", art: PRIZE_ICON.coin, label: "KOBA Points", value: <CountUp prefix="+" to={reward.points + reward.bonus} format={n} delay={900} style={[st.rowValue, { color: color.gold }]} /> });
+  if (reward?.spin) rows.push({ key: "spin", art: PRIZE_ICON.star, label: "Free spin", value: <Text style={[st.rowValue, { color: color.gold }]}>+1</Text> });
   if (reached) {
     rows.push({ key: "badge", art: STREAK_ART(reached), label: `${MILESTONE_NAME[reached]} badge`, value: <Text style={[st.rowValue, { color: color.gold }]}>New</Text> });
     rows.push({ key: "score", art: SCORE_ICON, label: "KOBA Score", value: <CountUp prefix="+" to={STREAK_POINTS[reached] ?? 0} delay={1200} style={[st.rowValue, { color: color.gold }]} /> });
@@ -146,7 +155,14 @@ function Reward({ day, reached, usedGrace, onDone }: { day: number; reached: num
           ))}
         </View>
         <PopIn delay={450 + rows.length * 160 + 200} from={0.9} style={{ marginTop: 10 }}>
-          <Button label="Let's Run It" kind="gold" onPress={onDone} />
+          {reward?.spin ? (
+            <View style={{ gap: 10 }}>
+              <Button label="Spin the wheel" kind="gold" onPress={() => router.replace("/spin")} />
+              <Button label="Later" kind="ghost" onPress={onDone} />
+            </View>
+          ) : (
+            <Button label="Let's Run It" kind="gold" onPress={onDone} />
+          )}
         </PopIn>
       </View>
     </SafeAreaView>

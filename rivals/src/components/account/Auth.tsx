@@ -29,7 +29,7 @@ export function Welcome({ onLogIn, onRegister, onTour }: { onLogIn: () => void; 
           <br />
           <span className="text-rv-red">PLAY.</span>
         </h1>
-        <p className="rv-welcome__lead">Find teammates for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
+        <p className="rv-welcome__lead">Find teammates for your games, on PC and console. Let&apos;s Run It!</p>
         <ul className="rv-welcome__list">
           <li>Swipe through players near your skill</li>
           <li>Match, then chat and run it together</li>

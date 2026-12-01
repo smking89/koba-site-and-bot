@@ -1,4 +1,5 @@
 // Small building blocks shared by every screen.
+import { play } from "@/lib/sound";
 import { useState, type ReactNode } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from "react-native";
 import { Image } from "expo-image";
@@ -41,7 +42,7 @@ export function Button({ label, onPress, kind = "red", busy, disabled, style }: 
       accessibilityState={{ disabled: off }}
       onPressIn={off ? undefined : () => springTo(0.95)}
       onPressOut={off ? undefined : () => springTo(1)}
-      onPress={off ? undefined : () => { buzz.tap(); onPress(); }}
+      onPress={off ? undefined : () => { buzz.tap(); play("tap"); onPress(); }}
       style={[{ borderRadius: 999 }, off && { opacity: 0.5 }, style]}
     >
       {({ pressed }) => (

@@ -48,7 +48,6 @@ export function SiteFooter() {
       </div>
       <div className="rv-foot__bottom">
         <span>© {year} KOBA. All rights reserved.</span>
-        <span>Not affiliated with Facepunch Studios or Double Eleven.</span>
       </div>
     </footer>
   );

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { initSound } from "@/lib/sound";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -19,6 +20,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (loaded || error) SplashScreen.hideAsync();
   }, [loaded, error]);
+  useEffect(() => { initSound(); }, []);
   if (!loaded && !error) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg }}>

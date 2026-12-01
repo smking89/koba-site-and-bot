@@ -26,6 +26,8 @@ export type Player = {
   avatar?: string;
   /** Days in a row the player has checked in. */
   streak?: number;
+  /** Card looks the player won and wears (colours). */
+  look?: import("./rewards").CardLook;
 };
 
 export type Server = {

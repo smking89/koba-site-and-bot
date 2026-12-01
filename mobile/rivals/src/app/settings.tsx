@@ -1,4 +1,5 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { onSoundPrefs, setSoundPrefs, soundPrefs } from "@/lib/sound";
 import { Alert, Linking, Pressable, Switch, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
@@ -35,6 +36,8 @@ function Row({ label, value, onPress, danger, right, icon }: { label: string; va
 export default function Settings() {
   const { state, setMe, signOut } = useAuth();
   const [dataNote, setDataNote] = useState("");
+  const [sound, setSound] = useState(soundPrefs);
+  useEffect(() => onSoundPrefs(setSound), []);
   const [ach, setAch] = useState<Achievements | null>(null);
   const [connecting, setConnecting] = useState<"steam" | "xbox" | null>(null);
   useFocusEffect(useCallback(() => { loadAchievements().then((res) => res.ok && setAch(res)); }, []));
@@ -94,6 +97,10 @@ export default function Settings() {
           <Row label="Blocked players" onPress={() => router.push("/blocked")} />
         </Group>
       ) : null}
+      <Group label="Sound">
+        <Row label="Music" right={<Switch value={sound.music} onValueChange={(v) => setSoundPrefs({ music: v })} trackColor={{ true: color.green }} />} />
+        <Row label="Sound effects" right={<Switch value={sound.effects} onValueChange={(v) => setSoundPrefs({ effects: v })} trackColor={{ true: color.green }} />} />
+      </Group>
       <Group label="Your data">
         <Row label="Download my data" value={dataNote} onPress={async () => { setDataNote("Preparing…"); setDataNote((await downloadMyData()) ?? ""); }} />
         <Row label="Deactivate account" onPress={() => router.push({ pathname: "/close-account", params: { kind: "deactivate" } })} />

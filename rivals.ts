@@ -8,6 +8,7 @@
 
 import { kobaStats } from "./playfab.ts";
 import { streakView } from "./streaks.ts";
+import { cardLook, isBoosted } from "./rewards.ts";
 
 /** KOBA supports Xbox and Steam (PC). PlayStation is not supported. */
 export const RIVALS_PLATFORMS = ["xbox", "steam"] as const;
@@ -206,7 +207,9 @@ export function publicCard(account: AccountLike, avatar: string | undefined, now
     bio: p.bio,
     ...kobaStats(account as any),
     /** Days in a row the player has checked in (shown as a flame on the card). */
-    streak: streakView((account as any).streak, now).current,
+    streak: streakView((account as any).streak, now, undefined, Number((account as any).rewards?.shields) || 0).current,
+    /** Card looks won on the rewards wheel (frame, name colour, avatar ring, background), as colours. */
+    look: cardLook(account),
     country: p.country,
     groupSize: p.groupSize,
     region: REGION_LABEL[p.region] ?? p.region,
@@ -230,8 +233,10 @@ export function rivalsDeck(store: Store, me: AccountLike, opts: { family?: strin
     .filter((a) => a.id !== me.id && !a.status && a.rivals?.discoverable && !swiped.has(a.id) && !matched.has(a.id) && !blocked(db, me.id, a.id))
     .filter((a) => !opts.family || opts.family === "all" || familyOf(a.rivals!.platform) === opts.family)
     .sort((x, y) => {
+      // Players using a profile boost come first, then players in my region, then the most recently active.
+      const bx = Number(isBoosted(x, now)), by = Number(isBoosted(y, now));
       const rx = Number(x.rivals!.region === mine?.region), ry = Number(y.rivals!.region === mine?.region);
-      return ry - rx || (y.rivalsSeenAt ?? 0) - (x.rivalsSeenAt ?? 0);
+      return by - bx || ry - rx || (y.rivalsSeenAt ?? 0) - (x.rivalsSeenAt ?? 0);
     })
     .slice(0, 50)
     .map((a) => publicCard(a, avatarOf(a.id), now));

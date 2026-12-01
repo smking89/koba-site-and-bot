@@ -12,11 +12,20 @@ import { BrandIcon } from "@/components/brand";
 import { assetUrl, siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
+import { loadRewards, n, PRIZE_ICON, type CardLook, type RewardsState } from "@/lib/rewards";
 import { PlayerCard, STREAK_ART, STREAK_ICON } from "@/components/cards";
 import { useMe } from "@/lib/auth";
 import { loadBadges, type BadgeInfo } from "@/lib/badges";
 import { REGION_LABEL, type Player } from "@/lib/types";
 import { color, font } from "@/theme";
+
+/** The looks I'm wearing, as colours for my own card. */
+function myLook(r: RewardsState | null): CardLook | undefined {
+  if (!r) return undefined;
+  const colors = (kind: keyof RewardsState["equipped"]) => r.looks.find((l) => l.id === r.equipped[kind])?.colors;
+  const look = { frame: colors("frame"), name: colors("name")?.[0], ring: colors("ring"), background: colors("background") };
+  return look.frame || look.name || look.ring || look.background ? look : undefined;
+}
 
 export default function Profile() {
   const { me } = useMe();
@@ -29,10 +38,12 @@ export default function Profile() {
   const page = me.account.username ? siteUrl(`/@${me.account.username}`) : "";
   const [ach, setAch] = useState<Achievements | null>(null);
   const [streak, setStreak] = useState<StreakState | null>(null);
+  const [rewards, setRewards] = useState<RewardsState | null>(null);
   const [badges, setBadges] = useState<{ all: BadgeInfo[]; earned: Set<string> } | null>(null);
   useFocusEffect(useCallback(() => {
     loadAchievements().then((res) => res.ok && setAch(res));
     loadStreak().then((res) => res.ok && setStreak(res));
+    loadRewards().then((res) => res.ok && setRewards(res));
     loadBadges().then(setBadges);
   }, []));
 
@@ -50,7 +61,7 @@ export default function Profile() {
       <Backdrop />
       <TopBar title="Profile" right={<Pressable onPress={() => router.push("/settings")} accessibilityLabel="Settings" hitSlop={8}><Gear size={24} color="#fff" /></Pressable>} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 30 }}>
-        <PlayerCard player={{ ...card, streak: streak?.current ?? 0 }} highlight onPhoto={() => router.push("/photo")} />
+        <PlayerCard player={{ ...card, streak: streak?.current ?? 0, look: myLook(rewards) }} highlight onPhoto={() => router.push("/photo")} />
 
         {doneCount < steps.length ? (
           <Panel style={{ padding: 14, gap: 10 }}>
@@ -92,6 +103,18 @@ export default function Profile() {
                 ))}
               </View>
             </View>
+          </Panel>
+        </Pressable>
+        <Pressable onPress={() => router.push("/rewards")} accessibilityRole="button" accessibilityLabel="Rewards">
+          <Panel style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Image source={PRIZE_ICON.coin} style={{ width: 52, height: 52 }} contentFit="contain" />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontFamily: font.heading, fontSize: 20, color: color.gold }}>{n(rewards?.points ?? 0)} KOBA Points</Text>
+              <Text style={{ fontFamily: font.body, fontSize: 13, color: "#dbe4ff" }}>
+                {[rewards?.spins ? `${rewards.spins} free spin${rewards.spins === 1 ? "" : "s"}` : "", rewards?.boosts ? `${rewards.boosts} boost${rewards.boosts === 1 ? "" : "s"}` : "", rewards?.shields ? `${rewards.shields} shield${rewards.shields === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") || "Rewards, card looks and the wheel"}
+              </Text>
+            </View>
+            {rewards?.spins ? <Button label="Spin" kind="gold" style={{ minWidth: 84 }} onPress={() => router.push("/spin")} /> : <Text style={{ fontFamily: font.bold, color: color.gold, fontSize: 13 }}>Open</Text>}
           </Panel>
         </Pressable>
         {badges ? (

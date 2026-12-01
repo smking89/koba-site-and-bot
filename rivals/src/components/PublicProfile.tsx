@@ -25,6 +25,8 @@ type PublicPlayer = {
   avatar?: string;
   /** One set across every game and platform, from PlayFab: score (the KOBA Score), level, kills, wins, hours… */
   stats: Record<string, number>;
+  /** Card looks won on the KOBA rewards wheel: avatar ring and name colour show here. */
+  look?: { frame?: string[]; name?: string; ring?: string[]; background?: string[] };
   /** Days in a row they've checked in to KOBA, and their best. */
   streak?: { current: number; longest: number };
   achievements?: {
@@ -89,11 +91,11 @@ export function PublicProfile() {
 
       <div className="rv-pub__grid">
         <section className="rv-pub__who">
-          <div className="rv-pub__photo">
+          <div className="rv-pub__photo" style={player.look?.ring ? { border: "none", padding: 10, background: `linear-gradient(160deg, ${player.look.ring.join(", ")})` } : undefined}>
             <Avatar name={player.name} src={player.avatar} size={148} />
             {player.online ? <span className="rv-pub__online" title="Online" /> : null}
           </div>
-          <h1 className="rv-pub__name" aria-label={player.name}><Big tone="white">{player.name}</Big></h1>
+          <h1 className="rv-pub__name" aria-label={player.name}><Big tone="white" fill={player.look?.name}>{player.name}</Big></h1>
           <p className="rv-pub__handle">@{player.username}</p>
           <p className="rv-pub__line">
             <PlatformIcon platform={player.platform} className="size-4 text-white" />

@@ -1,4 +1,5 @@
 // The player card and the server card, matching the KOBA Rivals website.
+import { CardBackground, Frame, Ring } from "./Looks";
 import { CountUp } from "./fx";
 import { useState } from "react";
 import { LayoutAnimation, Linking, Pressable, StyleSheet, Text, View } from "react-native";
@@ -73,8 +74,12 @@ export const STREAK_ART = (days: number) =>
 /** `onPhoto` (your own card) makes the photo tappable, with a camera badge, to change your picture. */
 export function PlayerCard({ player, onProfile, onPhoto, highlight }: { player: Player; onProfile?: () => void; onPhoto?: () => void; highlight?: boolean }) {
   const kd = player.deaths ? player.kills / player.deaths : player.kills;
+  const look = player.look;
   return (
-    <Panel highlight={highlight}>
+    // Card looks won on the rewards wheel: a frame around the card, its background, an avatar ring, the name colour.
+    <Frame colors={look?.frame}>
+    <Panel highlight={highlight && !look?.frame}>
+      <CardBackground colors={look?.background} />
       <View style={s.head}>
         <View style={{ position: "absolute", left: 14, top: 14 }}><BrandIcon name={player.platform} size={18} /></View>
         {onProfile ? (
@@ -83,13 +88,13 @@ export function PlayerCard({ player, onProfile, onPhoto, highlight }: { player: 
           </Pressable>
         ) : null}
         <Pressable disabled={!onPhoto} onPress={onPhoto} accessibilityRole={onPhoto ? "button" : undefined} accessibilityLabel={onPhoto ? "Change your picture" : undefined} hitSlop={6}>
-          <Avatar src={player.avatar} size={76} />
+          <Ring colors={look?.ring} size={76}><Avatar src={player.avatar} size={76} /></Ring>
           {onPhoto ? (
             <View style={s.camera}><Camera size={14} color="#3b1d00" strokeWidth={2.5} /></View>
           ) : player.online ? <View style={s.online} /> : null}
         </Pressable>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
-          <Text style={[s.name, { marginTop: 0 }]}>{player.name}</Text>
+          <Text style={[s.name, { marginTop: 0 }, look?.name ? { color: look.name } : null]}>{player.name}</Text>
           {player.streak ? (
             <View style={s.streak} accessibilityLabel={`${player.streak}-day streak`}>
               <Image source={STREAK_ICON} style={{ width: 22, height: 22 }} contentFit="contain" />
@@ -124,6 +129,7 @@ export function PlayerCard({ player, onProfile, onPhoto, highlight }: { player: 
         <Text style={s.noStats}>Stats show up as {player.id === "me" ? "you play" : "they play"}.</Text>
       )}
     </Panel>
+    </Frame>
   );
 }
 

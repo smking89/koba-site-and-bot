@@ -28,7 +28,7 @@ export function MobileLanding({ onTour }: { onTour: () => void }) {
           <Big tone="white">CHAT.</Big>
           <Big>PLAY.</Big>
         </h1>
-        <p className="rv-welcome__lead">Find teammates and squads for Rust PC and Rust Console Edition. Let&apos;s Run It!</p>
+        <p className="rv-welcome__lead">Find teammates and squads for your games, on PC and console. Let&apos;s Run It!</p>
         <ul className="rv-land__list">
           {POINTS.map((point) => (
             <li key={point}>

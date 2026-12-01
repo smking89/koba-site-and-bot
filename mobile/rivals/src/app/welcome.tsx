@@ -17,7 +17,7 @@ export default function Welcome() {
           <Text style={big}>CHAT.</Text>
           <Text style={[big, { color: color.red }]}>PLAY.</Text>
         </View>
-        <Text style={{ fontFamily: font.body, fontSize: 16, lineHeight: 24, color: color.muted }}>Find teammates and servers for Rust PC and Rust Console Edition. Let&apos;s Run It!</Text>
+        <Text style={{ fontFamily: font.body, fontSize: 16, lineHeight: 24, color: color.muted }}>Find teammates and squads for your games, on PC and console. Let&apos;s Run It!</Text>
         <View style={{ gap: 8 }}>
           {POINTS.map((point) => (
             <Text key={point} style={{ fontFamily: font.body, fontSize: 15, color: color.soft }}>✓  {point}</Text>

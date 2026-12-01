@@ -55,7 +55,7 @@ export function Landing() {
             <Big tone="white">CHAT.</Big>
             <Big>PLAY.</Big>
           </h1>
-          <p className="rv-land__lead">Find teammates and squads for Rust PC and Rust Console Edition, on Xbox and Steam. Let&apos;s Run It!</p>
+          <p className="rv-land__lead">Find teammates and squads for your games, on PC and console. Let&apos;s Run It!</p>
           <div className="rv-land__cta">
             <p className="rv-store__label rv-store__label--left">Coming soon to the App Store and Google Play</p>
             <Waitlist source="desktop" />

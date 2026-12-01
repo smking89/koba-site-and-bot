@@ -42,6 +42,7 @@ import { allowGifSearch, cleanSentGif, klipyCustomerId, klipyGifs, klipyReady, k
 import { answerInvite, answerRequest, answerTeamRequest, blockedList, blockPlayer, closeGroup, createGroup, follow, followingView, groupsForget, groupTables, groupView, invitePlayer, joinWithCode, leaderboard, leaveGroup, manageMember, myGroups, newCode, requestToJoin, searchGroups, removeTeam, setRanks, teamJoinClan, teamLeaveClan, transferLeader, updateGroup } from "./clans.ts";
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
+import { equip, rewardCheckIn, rewardsOf, rewardsView, spin, useBoost } from "./rewards.ts";
 import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
@@ -4908,7 +4909,7 @@ async function handleRequest(req: any, res: any) {
   if (path === "/api/streak" && req.method === "GET") {
     const account = accountForSession(sessionOf(req));
     if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
-    return json(res, 200, { ok: true, ...streakView((account as any).streak, Date.now(), url.searchParams.get("tz")) });
+    return json(res, 200, { ok: true, ...streakView((account as any).streak, Date.now(), url.searchParams.get("tz"), rewardsOf(account).shields) });
   }
 
   if (path === "/api/streak/checkin" && req.method === "POST") {
@@ -4917,9 +4918,14 @@ async function handleRequest(req: any, res: any) {
     const now = Date.now();
     // Days are counted on the player's phone: the app sends its time zone.
     const tz = (await readBody(req).catch(() => ({})))?.tz;
-    const result = checkIn((account as any).streak as Streak | undefined, now, tz);
+    const rewards = rewardsOf(account);
+    const result = checkIn((account as any).streak as Streak | undefined, now, tz, rewards.shields);
+    let reward: ReturnType<typeof rewardCheckIn> | null = null;
     if (result.counted) {
       (account as any).streak = result.streak;
+      rewards.shields -= result.usedShields;
+      // Every counted check-in pays KOBA Points, a milestone bonus and on every 7th day a free spin (rewards.ts).
+      reward = rewardCheckIn(account, result.streak.current, result.reached, now);
       if (result.reached) audit(account.email || account.name, "Streak milestone", `${result.reached}-day streak`);
       save();
       // The new badge changes the KOBA Score; PlayFab also keeps the streak itself.
@@ -4931,7 +4937,26 @@ async function handleRequest(req: any, res: any) {
         .then(() => save())
         .catch(() => undefined);
     }
-    return json(res, 200, { ok: true, counted: result.counted, reached: result.reached, usedGrace: result.usedGrace, ...streakView((account as any).streak, now, tz) });
+    return json(res, 200, { ok: true, counted: result.counted, reached: result.reached, usedGrace: result.usedGrace, usedShields: result.usedShields, reward, rewards: rewardsView(account, now), ...streakView((account as any).streak, now, tz, rewards.shields) });
+  }
+
+  // ── Rewards (rewards.ts): KOBA Points, free spins, card looks, boosts and streak shields. All earned, none sold. ──
+  if (path.startsWith("/api/rewards")) {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    const now = Date.now();
+    if (path === "/api/rewards" && req.method === "GET") return json(res, 200, { ok: true, ...rewardsView(account, now) });
+    if (req.method !== "POST") return json(res, 405, { ok: false, error: "Use POST." });
+    const body = await readBody(req).catch(() => ({}));
+    const result =
+      path === "/api/rewards/spin" ? spin(account, now)
+      : path === "/api/rewards/equip" ? equip(account, body?.kind, body?.id)
+      : path === "/api/rewards/boost" ? useBoost(account, now)
+      : null;
+    if (!result) return json(res, 404, { ok: false, error: "Not found." });
+    if (!result.ok) return json(res, 400, result);
+    save();
+    return json(res, 200, { ...result, rewards: rewardsView(account, now) });
   }
 
   // ── Achievements: connect Steam / Xbox, see your achievements and KOBA Score, refresh, disconnect ──

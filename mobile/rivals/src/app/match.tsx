@@ -1,5 +1,6 @@
 // "You matched": a full split screen with both players, a lightning line between them, confetti and Say hi.
 import { useEffect } from "react";
+import { play } from "@/lib/sound";
 import { router, useLocalSearchParams } from "expo-router";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -47,7 +48,7 @@ export default function Match() {
   // Your name as it shows on your card: the username with the capitals you typed.
   const myName = me ? (me.profile?.gamertag && me.profile.gamertag.toLowerCase() === me.account.username ? me.profile.gamertag : me.account.username || "You") : "You";
   const { width, height } = useWindowDimensions();
-  useEffect(() => { buzz.win(); }, []);
+  useEffect(() => { buzz.win(); play("match"); }, []);
   const close = () => (router.canGoBack() ? router.back() : router.replace("/(tabs)"));
   const sayHi = () => router.replace({ pathname: "/chat/[id]", params: { id: params.id, name: params.name, player: params.player ?? "" } });
   // The red half is a big tilted block over the blue background; its bottom edge is the lightning line.

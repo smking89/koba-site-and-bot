@@ -1,4 +1,5 @@
 // One conversation with a match.
+import { play } from "@/lib/sound";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
@@ -23,8 +24,14 @@ export default function Chat() {
 
   const load = useCallback(async () => {
     const res = await api<{ messages: Message[] }>(`/api/rivals/matches/${id}/messages`);
-    if (res.ok) setMessages(res.messages);
-    else setError(res.error);
+    if (res.ok) {
+      // A new message from them since the last look: a soft pop.
+      setMessages((old) => {
+        const theirs = (list: Message[]) => list.filter((m) => !m.mine).length;
+        if (old.length && theirs(res.messages) > theirs(old)) play("message");
+        return res.messages;
+      });
+    } else setError(res.error);
   }, [id]);
   useEffect(() => {
     const t = setInterval(load, 5000);

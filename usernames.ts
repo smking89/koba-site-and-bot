@@ -44,6 +44,6 @@ export function publicPlayer(account: AccountLike, avatar: string | undefined, n
     ...shown,
     stats: { ...(account as any).kobaStats, ...kobaStats(account as any) },
     achievements: achievementsView((account as any).achievements, [], 8),
-    streak: (({ current, longest }) => ({ current, longest }))(streakView((account as any).streak, now)),
+    streak: (({ current, longest }) => ({ current, longest }))(streakView((account as any).streak, now, undefined, Number((account as any).rewards?.shields) || 0)),
   };
 }

@@ -70,7 +70,7 @@ export function Squads({ refreshKey, now }: { refreshKey: number; now: number })
           <Text style={{ fontFamily: font.heading, fontSize: 18, color: "#fff" }}>Start a squad</Text>
           <TextInput value={text} onChangeText={setText} placeholder="Need 2 for a Trio, wipe tonight 7pm EST, mic on" placeholderTextColor={color.faint} multiline maxLength={140}
             style={{ minHeight: 70, borderRadius: 14, padding: 12, backgroundColor: "#0c1230", borderWidth: 1.5, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 15, textAlignVertical: "top" }} />
-          <TextInput value={game} onChangeText={setGame} placeholder="Game (optional), e.g. Rust Console" placeholderTextColor={color.faint} maxLength={40}
+          <TextInput value={game} onChangeText={setGame} placeholder="Game (optional)" placeholderTextColor={color.faint} maxLength={40}
             style={{ height: 46, borderRadius: 14, paddingHorizontal: 12, backgroundColor: "#0c1230", borderWidth: 1.5, borderColor: color.border, color: "#fff", fontFamily: font.body, fontSize: 15 }} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={{ fontFamily: font.medium, color: color.soft, fontSize: 14 }}>Players needed</Text>
