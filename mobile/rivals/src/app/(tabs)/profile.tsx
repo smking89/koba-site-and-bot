@@ -9,7 +9,7 @@ import { Settings as Gear } from "lucide-react-native";
 import { TopBar } from "@/components/TopBar";
 import { Button, Panel } from "@/components/ui";
 import { BrandIcon } from "@/components/brand";
-import { siteUrl } from "@/lib/api";
+import { assetUrl, siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
 import { PlayerCard, STREAK_ART } from "@/components/cards";
@@ -100,7 +100,7 @@ export default function Profile() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 4 }}>
               {[...badges.all].sort((a, b) => Number(badges.earned.has(b.id)) - Number(badges.earned.has(a.id)) || a.tier - b.tier).map((b) => (
                 <Pressable key={b.id} onPress={() => Alert.alert(b.name, `${b.how}${badges.earned.has(b.id) ? "" : "\n\nNot earned yet."}`)} style={{ alignItems: "center", width: 64 }} accessibilityLabel={`${b.name}${badges.earned.has(b.id) ? "" : ", locked"}`}>
-                  <Image source={siteUrl(b.art)} style={{ width: 52, height: 52, opacity: badges.earned.has(b.id) ? 1 : 0.22 }} contentFit="contain" />
+                  <Image source={assetUrl(b.art)} style={{ width: 52, height: 52, opacity: badges.earned.has(b.id) ? 1 : 0.22 }} contentFit="contain" />
                   <Text numberOfLines={1} style={{ fontFamily: font.medium, fontSize: 10.5, color: badges.earned.has(b.id) ? color.soft : color.faint, marginTop: 4 }}>{b.name}</Text>
                 </Pressable>
               ))}

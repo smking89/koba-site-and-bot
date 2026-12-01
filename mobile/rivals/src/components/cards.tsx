@@ -8,6 +8,7 @@ import type { Player, Server, SocialKey, Socials } from "@/lib/types";
 import { color, font, gloss } from "@/theme";
 import { BrandIcon, SocialIcon } from "./brand";
 import { Avatar, Panel } from "./ui";
+import { assetUrl } from "@/lib/api";
 import { LinearGradient } from "expo-linear-gradient";
 
 const n = (value: number) => value.toLocaleString("en-US");
@@ -139,7 +140,7 @@ export function ServerCard({ server, now, onJoin, scrollTick = 0 }: { server: Se
   return (
     <Panel>
       <View style={[s.map, open && width ? { height: width } : null]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-        {server.mapImage ? <Image source={server.mapImage} style={StyleSheet.absoluteFill} contentFit="cover" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: "#1d2b2a" }]} />}
+        {server.mapImage ? <Image source={assetUrl(server.mapImage)} style={StyleSheet.absoluteFill} contentFit="cover" /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: "#1d2b2a" }]} />}
         {!open ? <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.35)" }]} /> : null}
         {!open ? (
           <View style={s.chips}>

@@ -50,3 +50,9 @@ export async function api<T = Record<string, never>>(path: string, body?: unknow
 
 /** Links that open in the browser (public pages, legal) use the same site. */
 export const siteUrl = (path: string) => API_BASE + path;
+
+/**
+ * Pictures from KOBA (uploads, map images, badge art) come back as site paths like /uploads/abc.jpg. A browser
+ * fills in the site, a phone can't: this gives the full koba.games address. Full addresses pass through unchanged.
+ */
+export const assetUrl = (src: string) => (src.startsWith("/") ? siteUrl(src) : src);
