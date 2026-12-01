@@ -1,29 +1,43 @@
+"""The KOBA Rivals background: a deep navy screen with a soft blue glow in the middle and a woven texture.
+
+The glow is one smooth Gaussian falloff (no colour stops, so no rings), computed in floating point and dithered by
+the texture itself, so 8-bit steps never line up into circles. The texture is a fine canvas weave plus soft mottling.
+"""
 import numpy as np, sys, os
-from PIL import Image
+from PIL import Image, ImageFilter
 out = sys.argv[1]
-W, H = 1440, 3120  # covers the largest phones at 3x
-rng = np.random.default_rng(7)
+W, H = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (1440, 3120)
+rng = np.random.default_rng(21)
 y, x = np.mgrid[0:H, 0:W].astype(np.float64)
-# Same glow as the website: ellipse 80% x 62% centred at 50%/45%.
 cx, cy = W * 0.5, H * 0.45
-rx, ry = W * 0.80, H * 0.42
-d = np.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2)
-stops = [(0.00, (0x22, 0x40, 0x7c)), (0.18, (0x18, 0x36, 0x70)), (0.42, (0x10, 0x25, 0x52)),
-         (0.64, (0x0a, 0x1a, 0x3e)), (0.92, (0x05, 0x0d, 0x22)), (9.0, (0x05, 0x0d, 0x22))]
-pos = np.array([s[0] for s in stops]); cols = np.array([s[1] for s in stops], dtype=np.float64)
-# Linear ramp between the stops (as CSS draws it), then the ramp itself is blurred so no ring or plateau shows.
-N = 8192; lut_d = np.linspace(0, 3, N)
-lut = np.stack([np.interp(lut_d, pos, cols[:, c]) for c in range(3)], 1)
-k = np.exp(-0.5 * (np.arange(-600, 601) / 200.0) ** 2); k /= k.sum()
-pad = np.concatenate([np.repeat(lut[:1], 600, 0), lut, np.repeat(lut[-1:], 600, 0)])
-lut = np.stack([np.convolve(pad[:, c], k, mode='valid') for c in range(3)], 1)
-img = lut[np.clip((d / 3 * (N - 1)).astype(int), 0, N - 1)]
-# Fine woven grain: soft per-pixel noise plus a faint diagonal weave, both tiny, which also hides gradient banding.
-noise = rng.normal(0, 1.0, (H, W))
-weave = 0.35 * (np.sin((x + y) * np.pi / 2.0) * np.sin((x - y) * np.pi / 2.0))
-grain = (noise * 1.4 + weave) * (0.6 + 0.4 * np.clip(1.2 - d, 0, 1))
-img += grain[..., None]
+# Distance in an ellipse a bit taller than wide, so the glow fills the middle of a phone screen.
+if W > H:
+    d2 = ((x - cx) / (W * 0.42)) ** 2 + ((y - cy) / (H * 0.55)) ** 2
+else:
+    d2 = ((x - cx) / (W * 0.55)) ** 2 + ((y - cy) / (H * 0.30)) ** 2
+glow = np.exp(-d2 * 1.5)              # 1 in the centre, falling smoothly to 0
+glow = glow ** 0.9
+edge = np.array([5, 12, 32], float)     # #050c20
+mid = np.array([14, 33, 78], float)     # deep blue
+core = np.array([36, 66, 128], float)   # bright centre
+g2 = np.clip(glow, 0, 1)[..., None]
+img = edge + (mid - edge) * np.clip(g2 * 1.25, 0, 1) + (core - mid) * g2 ** 2.4
+
+# Soft mottling: large, faint cloudy variation so the glow looks lit, not drawn with a compass.
+small = rng.normal(0, 1, (H // 160 + 2, W // 160 + 2))
+mott = np.array(Image.fromarray(((small - small.min()) / np.ptp(small) * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC).filter(ImageFilter.GaussianBlur(140)), float)
+mott = (mott - mott.mean()) / (mott.std() + 1e-6)
+img *= (1 + 0.018 * mott)[..., None]
+
+# Canvas weave: threads every 6 px both ways, slightly irregular, plus fine film grain.
+tx = np.sin(x * np.pi / 3 + rng.normal(0, 0.25, (1, W)))
+ty = np.sin(y * np.pi / 3 + rng.normal(0, 0.25, (H, 1)))
+weave = np.where((np.floor(x / 6) + np.floor(y / 6)) % 2 == 0, tx, ty)
+grain = rng.normal(0, 1, (H, W))
+light = 0.55 + 0.45 * glow   # texture a little stronger where it's lit
+tex = (weave * 3.0 + grain * 1.8) * light
+img += tex[..., None] * np.array([0.8, 0.9, 1.1])
 img = np.clip(np.round(img), 0, 255).astype(np.uint8)
 im = Image.fromarray(img, 'RGB')
-im.save(out, 'JPEG', quality=94, subsampling=0, optimize=True, progressive=True)
+im.save(out, 'JPEG', quality=93, subsampling=0, optimize=True, progressive=True)
 print(out, im.size, os.path.getsize(out) // 1024, 'KB')

@@ -30,12 +30,10 @@
 html { background: var(--rv-bg); }
 body {
   min-height: 100dvh;
-  /* The app's background: deep navy with a soft blue glow in the middle and a fine woven grain. The glow is a
-     gradient and the grain a small tile shown at its real size, so both stay sharp on any screen. */
-  background:
-    url("/assets/app/grain.png") 0 0 / 128px 128px repeat,
-    radial-gradient(ellipse 80% 62% at 50% 45%, #22407c 0%, #183670 18%, #102552 42%, #0a1a3e 64%, #050d22 92%) fixed,
-    #050d22;
+  /* The app's background: deep navy, a soft blue glow in the middle and a woven texture, rendered as one picture
+     (mobile/rivals/scripts/make-bg.py) so the glow blends smoothly with no rings. Wide screens get the wide one. */
+  /* See-through, so the picture layer (body::before) shows; html keeps the navy as the fallback. */
+  background: transparent;
   color: #f4f4f5;
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
@@ -481,3 +479,7 @@ a.rv-social:hover { transform: translateY(-1px); }
   .rv-prev__strip img:last-child { grid-column: 1 / -1; justify-self: center; width: calc(50% - 5px); }
 }
 .rv-welcome__tour--center { justify-self: center; }
+/* A fixed layer rather than background-attachment: fixed, which iPhone Safari ignores (it would stretch the glow
+   down the whole page). */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url("/assets/app/bg-tall.jpg") center / cover no-repeat; }
+@media (min-aspect-ratio: 1/1) { body::before { background-image: url("/assets/app/bg-wide.jpg"); } }
