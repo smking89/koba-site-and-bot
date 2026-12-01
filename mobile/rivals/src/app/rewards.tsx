@@ -93,11 +93,14 @@ export default function Rewards() {
                 return (
                   <Pressable key={look.id} onPress={() => (owned && !wearing ? wear(kind, look.id) : undefined)} disabled={!owned}
                     accessibilityRole="button" accessibilityLabel={`${look.name}${owned ? (wearing ? ", wearing" : ", tap to wear") : ", not won yet"}`}
-                    style={[st.cell, wearing && st.cellOn, !owned && { opacity: 0.35 }]}>
-                    <LookSwatch look={look} size={58} />
-                    {wearing ? <View style={st.tick}><Check size={13} color="#06210f" strokeWidth={3} /></View> : null}
-                    {!owned ? <View style={st.lock}><Lock size={14} color="#fff" /></View> : null}
-                    <Text numberOfLines={1} style={st.cellName}>{look.name.replace(/ (frame|name|ring|card)$/, "")}</Text>
+                    style={st.cell}>
+                    {/* The lock sits in the middle of the tile, on the faded swatch, with nothing behind it. */}
+                    <View style={[st.swatch, wearing && st.swatchOn]}>
+                      <View style={!owned ? { opacity: 0.4 } : undefined}><LookSwatch look={look} size={58} /></View>
+                      {!owned ? <View style={st.lock} pointerEvents="none"><Lock size={20} color="#fff" strokeWidth={2.5} /></View> : null}
+                      {wearing ? <View style={st.tick}><Check size={13} color="#06210f" strokeWidth={3} /></View> : null}
+                    </View>
+                    <Text numberOfLines={1} style={[st.cellName, !owned && { color: color.muted }]}>{look.name.replace(/ (frame|name|ring|card)$/, "")}</Text>
                   </Pressable>
                 );
               })}
@@ -131,11 +134,13 @@ const st = StyleSheet.create({
   link: { fontFamily: font.bold, fontSize: 14, color: color.gold, textAlign: "center" },
   section: { fontFamily: font.bold, fontSize: 13, letterSpacing: 1, color: color.muted },
   off: { fontFamily: font.bold, fontSize: 13, color: "#ff8f86" },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  cell: { width: 74, alignItems: "center", gap: 4, padding: 6, borderRadius: 18, borderWidth: 2, borderColor: "transparent" },
-  cellOn: { borderColor: color.green, backgroundColor: "rgba(47,210,122,0.1)" },
+  // Four tiles to a row, spread evenly across the screen.
+  grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 12 },
+  cell: { width: "25%", alignItems: "center", gap: 6 },
+  swatch: { width: 70, height: 70, alignItems: "center", justifyContent: "center", borderRadius: 20, borderWidth: 2, borderColor: "transparent" },
+  swatchOn: { borderColor: color.green, backgroundColor: "rgba(47,210,122,0.1)" },
   cellName: { fontFamily: font.bold, fontSize: 11.5, color: "#fff" },
-  tick: { position: "absolute", top: 2, right: 2, width: 20, height: 20, borderRadius: 10, backgroundColor: color.green, alignItems: "center", justifyContent: "center" },
-  lock: { position: "absolute", top: 26, left: 28, width: 22, height: 22, borderRadius: 11, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" },
+  tick: { position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: 10, backgroundColor: color.green, alignItems: "center", justifyContent: "center" },
+  lock: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center" },
   history: { fontFamily: font.body, fontSize: 13.5, color: color.soft },
 });

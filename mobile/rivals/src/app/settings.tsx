@@ -38,6 +38,9 @@ export default function Settings() {
   const [dataNote, setDataNote] = useState("");
   const [sound, setSound] = useState(soundPrefs);
   useEffect(() => onSoundPrefs(setSound), []);
+  // Tester accounts (KOBA_TESTERS on the server) get a Test tools screen.
+  const [tester, setTester] = useState(false);
+  useEffect(() => { api<{ tester: boolean }>("/api/test").then((r) => setTester(r.ok && r.tester)); }, []);
   const [ach, setAch] = useState<Achievements | null>(null);
   const [connecting, setConnecting] = useState<"steam" | "xbox" | null>(null);
   useFocusEffect(useCallback(() => { loadAchievements().then((res) => res.ok && setAch(res)); }, []));
@@ -95,6 +98,11 @@ export default function Settings() {
           <Row label="Clan and team invites" value={me.profile.groupInvites === "nobody" ? "Nobody" : "Everyone"}
             onPress={() => toggle("groupInvites", me.profile?.groupInvites === "nobody" ? "everyone" : "nobody")} />
           <Row label="Blocked players" onPress={() => router.push("/blocked")} />
+        </Group>
+      ) : null}
+      {tester ? (
+        <Group label="Testing">
+          <Row label="Test tools" value="Points, spins, streaks, GIFs" onPress={() => router.push("/test-tools")} />
         </Group>
       ) : null}
       <Group label="Sound">

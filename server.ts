@@ -43,6 +43,7 @@ import { answerInvite, answerRequest, answerTeamRequest, blockedList, blockPlaye
 import { open as openSecret, seal } from "./secret-box.ts";
 import { checkIn, streakView, type Streak } from "./streaks.ts";
 import { equip, rewardCheckIn, rewardsOf, rewardsView, spin, useBoost } from "./rewards.ts";
+import { buddyReply, isTester, testAction } from "./testing.ts";
 import { squadJoin, squadList, squadPost, squadRemove } from "./squads.ts";
 import { accountExport, blocksDeletion, closeAccount, dueForPurge, isActive, lifecycleView, reopenAccount } from "./account-lifecycle.ts";
 import { normalizeListing, normalizeRivalsProfile, rivalsDeck, rivalsForget, rivalsMatches, rivalsMe, rivalsMessages, rivalsReport, rivalsSend, rivalsServers, rivalsSwipe, rivalsUnmatch } from "./rivals.ts";
@@ -4940,6 +4941,20 @@ async function handleRequest(req: any, res: any) {
     return json(res, 200, { ok: true, counted: result.counted, reached: result.reached, usedGrace: result.usedGrace, usedShields: result.usedShields, reward, rewards: rewardsView(account, now), ...streakView((account as any).streak, now, tz, rewards.shields) });
   }
 
+  // ── Test tools (testing.ts): only for the usernames in KOBA_TESTERS; everyone else gets "not found". ──
+  if (path === "/api/test" || path.startsWith("/api/test/")) {
+    const account = accountForSession(sessionOf(req));
+    if (!account) return json(res, 401, { ok: false, error: "Sign in first." });
+    if (path === "/api/test" && req.method === "GET") return json(res, 200, { ok: true, tester: isTester(account as any) });
+    if (!isTester(account as any) || req.method !== "POST") return json(res, 404, { ok: false, error: "Unknown API route." });
+    const body = await readBody(req).catch(() => ({}));
+    const result = testAction(db as any, account as any, path.slice("/api/test/".length), body ?? {}, Date.now(), () => randomUUID().slice(0, 12));
+    if (!result.ok) return json(res, 400, result);
+    audit(account.email || account.name, "Test tool", path.slice("/api/test/".length));
+    save();
+    return json(res, 200, { ...result, rewards: rewardsView(account, Date.now()) });
+  }
+
   // ── Rewards (rewards.ts): KOBA Points, free spins, card looks, boosts and streak shields. All earned, none sold. ──
   if (path.startsWith("/api/rewards")) {
     const account = accountForSession(sessionOf(req));
@@ -5282,6 +5297,8 @@ async function handleRequest(req: any, res: any) {
       if (body.gif && !gif) return json(res, 400, { ok: false, error: "That GIF can't be sent." });
       const result = rivalsSend(store, account, chat[1], body.text, now, newId, gif);
       if (!result.ok) return json(res, 400, result);
+      // In a chat with KOBA Tester (testing.ts), it answers straight away.
+      buddyReply(store, chat[1], { text: String(body.text ?? ""), gif }, now, newId);
       save();
       if (gif) klipyShared(gif.id, klipyCustomerId(account.id)).catch(() => undefined);
       return json(res, 200, result);
