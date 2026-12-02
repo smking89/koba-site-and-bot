@@ -1,6 +1,7 @@
 // Sound: background music and effects (taps, the wheel, wins, matches, messages, check-ins).
 // Every sound is original, made by scripts/make-sounds.py (no samples, free to use).
-// Respects the phone's silent switch, mixes with the player's own music, and stops when the app is in the background.
+// Plays even with the ringer on silent (Music and Sound effects switches in Settings turn it off), mixes with the
+// player's own music, and stops when the app is in the background.
 import { AppState } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
@@ -28,34 +29,59 @@ let prefs: Prefs = { music: true, effects: true };
 const players: Partial<Record<SoundName, AudioPlayer>> = {};
 let music: AudioPlayer | null = null;
 let ready: Promise<void> | null = null;
+/** The music should be playing (the player starts it as soon as its file has loaded). */
+let musicWanted = false;
+const warn = (what: string, err: unknown) => console.warn(`[sound] ${what}:`, err instanceof Error ? err.message : err);
 const listeners = new Set<(p: Prefs) => void>();
 
+// On Android a play() sent before the file has loaded is ignored, so the music waits for "loaded" and the effects
+// are all loaded when the app starts (makePlayers), not the first time they're needed.
 function startMusic() {
+  musicWanted = true;
   try {
     if (!music) {
       music = createAudioPlayer(MUSIC);
       music.loop = true;
       music.volume = MUSIC_VOLUME;
+      music.addListener("playbackStatusUpdate", (status) => {
+        if (status.isLoaded && musicWanted && !status.playing) music?.play();
+      });
     }
-    music.play();
-  } catch {
-    // No audio on this device: the app works the same without it.
+    if (music.isLoaded) music.play();
+  } catch (err) {
+    warn("music", err);
   }
 }
 const stopMusic = () => {
-  try { music?.pause(); } catch { /* nothing playing */ }
+  musicWanted = false;
+  try { music?.pause(); } catch (err) { warn("pause", err); }
 };
+function makePlayers() {
+  for (const name of Object.keys(SOURCES) as SoundName[]) {
+    if (players[name]) continue;
+    try {
+      const p = createAudioPlayer(SOURCES[name]);
+      p.volume = VOLUME[name] ?? 0.8;
+      players[name] = p;
+    } catch (err) {
+      warn(`load ${name}`, err);
+    }
+  }
+}
 
 /** Loads the player's choices and starts the music (once). Safe to call many times. */
 export function initSound() {
   ready ??= (async () => {
     try {
-      await setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers", shouldPlayInBackground: false });
-    } catch { /* web and older devices */ }
+      // playsInSilentMode must be true: with false, Android mutes every sound whenever the ringer is on silent or vibrate
+      // (most phones, most of the time). Players control sound with the in-app switches and the media volume.
+      await setAudioModeAsync({ playsInSilentMode: true, interruptionMode: "mixWithOthers", shouldPlayInBackground: false });
+    } catch (err) { warn("audio mode", err); }
     try {
       const saved = await SecureStore.getItemAsync(KEY);
       if (saved) prefs = { ...prefs, ...JSON.parse(saved) };
     } catch { /* first run */ }
+    makePlayers();
     if (prefs.music) startMusic();
     AppState.addEventListener("change", (state) => {
       if (state === "active" && prefs.music) startMusic();
@@ -68,19 +94,18 @@ export function initSound() {
 /** Plays one effect (if effects are on). */
 export function play(name: SoundName) {
   // Browsers only allow sound after the first tap, so the music starts then if it couldn't before.
-  if (prefs.music && music && !music.playing) startMusic();
-  else if (prefs.music && !music) startMusic();
+  if (prefs.music && (!music || !music.playing)) startMusic();
   if (!prefs.effects) return;
   try {
-    let p = players[name];
-    if (!p) {
-      p = createAudioPlayer(SOURCES[name]);
-      p.volume = VOLUME[name] ?? 0.8;
-      players[name] = p;
-    }
-    p.seekTo(0);
+    if (!players[name]) makePlayers();
+    const p = players[name];
+    if (!p) return;
+    // Back to the start (if it played before), then play.
+    if (p.currentTime > 0) p.seekTo(0).catch((err) => warn(`seek ${name}`, err));
     p.play();
-  } catch { /* no audio */ }
+  } catch (err) {
+    warn(`play ${name}`, err);
+  }
 }
 
 export const soundPrefs = () => prefs;
