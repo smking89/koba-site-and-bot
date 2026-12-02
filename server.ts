@@ -5281,6 +5281,8 @@ async function handleRequest(req: any, res: any) {
       return json(res, 200, result);
     }
     if (path === "/api/rivals/matches" && req.method === "GET") {
+      // Testers always have KOBA Tester in their chats (testing.ts), online and ready to answer.
+      if (isTester(account as any)) { testAction(store, account as any, "buddy", {}, now, newId); save(); }
       return json(res, 200, { ok: true, ...rivalsMatches(store, account, avatarOf, now) });
     }
     const chat = /^\/api\/rivals\/matches\/([a-z0-9-]{6,40})\/(messages|unmatch)$/.exec(path);

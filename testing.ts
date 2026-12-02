@@ -30,19 +30,21 @@ export function ensureBuddy(store: Store, now: number) {
     buddy = {
       id: BUDDY_ID,
       name: "KOBA Tester",
-      username: "koba_tester",
+      username: "kobatester",
       kobaId: "KOBA-TESTER",
       role: "player",
       createdAt: now,
       testBuddy: true,
       rivals: {
-        gamertag: "KOBA Tester", platform: "xbox", region: "na", country: "US", groupSize: "Duo",
+        gamertag: "KOBATester", platform: "xbox", region: "na", country: "US", groupSize: "Duo",
         bio: "Test teammate. I answer every message.", tags: ["Tester"], socials: {},
         discoverable: false, showOnline: true, leaderboard: false, allowFollows: false, groupInvites: "nobody",
       },
     };
     db.accounts.push(buddy as any);
   }
+  // Older copies were named koba_tester; the card shows the gamertag when it matches the username.
+  if ((buddy as any).username !== "kobatester") { (buddy as any).username = "kobatester"; (buddy as any).rivals.gamertag = "KOBATester"; }
   (buddy as any).rivalsSeenAt = now;
   return buddy;
 }
