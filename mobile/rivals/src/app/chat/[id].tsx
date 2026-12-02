@@ -1,7 +1,7 @@
 // One conversation with a match.
 import { play } from "@/lib/sound";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
@@ -21,6 +21,10 @@ export default function Chat() {
   const [error, setError] = useState("");
   const [gifOpen, setGifOpen] = useState(false);
   const list = useRef<FlatList<Message>>(null);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => list.current?.scrollToEnd({ animated: true }));
+    return () => show.remove();
+  }, []);
 
   const load = useCallback(async () => {
     const res = await api<{ messages: Message[] }>(`/api/rivals/matches/${id}/messages`);
@@ -79,7 +83,8 @@ export default function Chat() {
         <Text style={{ flex: 1, fontFamily: font.bold, fontSize: 17, color: "#fff" }}>{name ?? "Chat"}</Text>
         <Pressable onPress={more} hitSlop={8} accessibilityLabel="More" style={{ padding: 6 }}><EllipsisVertical size={22} color="#fff" /></Pressable>
       </View>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      {/* Android draws edge to edge, so the system no longer shrinks the screen for the keyboard: pad on both. */}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 8}>
         <FlatList
           ref={list}
           data={messages}
@@ -87,16 +92,25 @@ export default function Chat() {
           contentContainerStyle={{ padding: 16, gap: 8 }}
           onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={<Text style={{ textAlign: "center", color: color.muted, fontFamily: font.body, marginTop: 40 }}>You matched. Say hi and plan your next run.</Text>}
-          renderItem={({ item }) => (
-            <View style={{ alignSelf: item.mine ? "flex-end" : "flex-start", maxWidth: "80%", paddingHorizontal: item.gif && !item.text ? 4 : 14, paddingVertical: item.gif && !item.text ? 4 : 9, borderRadius: 18, backgroundColor: item.mine ? color.red : color.surface2 }}>
-              {item.gif ? (
+          renderItem={({ item }) =>
+            item.gif && !item.text ? (
+              // A GIF on its own: just the picture, rounded, with the time under it (no coloured bubble around it).
+              <View style={{ alignSelf: item.mine ? "flex-end" : "flex-start", alignItems: item.mine ? "flex-end" : "flex-start", gap: 3 }}>
                 <Image source={item.gif.url} accessibilityLabel="GIF" autoplay contentFit="cover"
-                  style={{ width: 220, height: Math.min(300, Math.max(90, (220 * item.gif.height) / item.gif.width)), borderRadius: 14 }} />
-              ) : null}
-              {item.text ? <Text style={{ color: "#fff", fontFamily: font.body, fontSize: 15, lineHeight: 21 }}>{item.text}</Text> : null}
-              <Text style={{ color: "rgba(255,255,255,0.6)", fontFamily: font.body, fontSize: 11, marginTop: 2, alignSelf: "flex-end" }}>{clock(item.at)}</Text>
-            </View>
-          )}
+                  style={{ width: 220, height: Math.min(300, Math.max(90, (220 * item.gif.height) / item.gif.width)), borderRadius: 18 }} />
+                <Text style={{ color: color.muted, fontFamily: font.body, fontSize: 11, paddingHorizontal: 4 }}>{clock(item.at)}</Text>
+              </View>
+            ) : (
+              <View style={{ alignSelf: item.mine ? "flex-end" : "flex-start", maxWidth: "80%", paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: item.mine ? color.red : color.surface2 }}>
+                {item.gif ? (
+                  <Image source={item.gif.url} accessibilityLabel="GIF" autoplay contentFit="cover"
+                    style={{ width: 220, height: Math.min(300, Math.max(90, (220 * item.gif.height) / item.gif.width)), borderRadius: 12, marginBottom: 6 }} />
+                ) : null}
+                {item.text ? <Text style={{ color: "#fff", fontFamily: font.body, fontSize: 15, lineHeight: 21 }}>{item.text}</Text> : null}
+                <Text style={{ color: "rgba(255,255,255,0.6)", fontFamily: font.body, fontSize: 11, marginTop: 2, alignSelf: "flex-end" }}>{clock(item.at)}</Text>
+              </View>
+            )
+          }
         />
         {error ? <Text style={{ color: "#f87171", paddingHorizontal: 16, fontFamily: font.body }}>{error}</Text> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: color.border }}>

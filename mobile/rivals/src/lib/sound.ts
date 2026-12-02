@@ -43,8 +43,14 @@ function startMusic() {
       music = createAudioPlayer(MUSIC);
       music.loop = true;
       music.volume = MUSIC_VOLUME;
+      // Start once, the first time the file reports it has loaded. Not on every update: where playing is blocked
+      // (a browser before the first tap) that would retry forever and freeze the page.
+      let startedOnLoad = false;
       music.addListener("playbackStatusUpdate", (status) => {
-        if (status.isLoaded && musicWanted && !status.playing) music?.play();
+        if (!startedOnLoad && status.isLoaded) {
+          startedOnLoad = true;
+          if (musicWanted && !status.playing) music?.play();
+        }
       });
     }
     if (music.isLoaded) music.play();
