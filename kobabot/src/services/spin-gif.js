@@ -1,7 +1,7 @@
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
 import { GIFEncoder, applyPalette, quantize } from '../vendor/gifenc.js';
-import { WHEEL_ORDER, pocketColour } from './roulette-image.js';
+import { WHEEL_ORDER, discGeometry, drawRouletteDisc, pocketColour } from './wheel.js';
 
 /**
  * Spinning wheels as animated GIFs. The wheel turns and slows down until the winning
@@ -172,23 +172,13 @@ async function overlay(outer, rim) {
 /** Roulette: 37 pockets, the winning number ends up under the pointer. */
 export async function renderRouletteGif({ number }) {
   const C = SIZE / 2;
-  const count = WHEEL_ORDER.length;
-  const step = (Math.PI * 2) / count;
-  const outer = SIZE * 0.4; const inner = SIZE * 0.17; const textR = SIZE * 0.345;
-  const COLOUR = { red: '#d6342b', black: '#1d1f27', green: '#1f9d55' };
+  const step = (Math.PI * 2) / WHEEL_ORDER.length;
+  const { outer } = discGeometry(SIZE);
 
   const disc = createCanvas(SIZE, SIZE);
   const g = disc.getContext('2d');
   g.translate(C, C);
-  WHEEL_ORDER.forEach((n, i) => {
-    const a0 = -Math.PI / 2 + (i - 0.5) * step; const a1 = a0 + step;
-    g.beginPath(); g.arc(0, 0, outer, a0, a1); g.arc(0, 0, inner, a1, a0, true); g.closePath();
-    g.fillStyle = COLOUR[pocketColour(n)]; g.fill();
-    g.lineWidth = 1; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke();
-    const mid = (a0 + a1) / 2;
-    g.save(); g.translate(Math.cos(mid) * textR, Math.sin(mid) * textR); g.rotate(mid + Math.PI / 2);
-    g.fillStyle = '#fff'; g.font = font(10); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 0, 0); g.restore();
-  });
+  drawRouletteDisc(g, { size: SIZE, font: font(10), strokeWidth: 1 });
 
   const glowColour = { red: '#ff5a4a', black: '#8aa0ff', green: '#4cff9a' }[pocketColour(number)];
   return encode({ still: await backdrop(glowColour), disc, over: await overlay(outer, SIZE * 0.84), endAngle: -WHEEL_ORDER.indexOf(number) * step });

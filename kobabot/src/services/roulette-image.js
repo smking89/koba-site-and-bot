@@ -1,11 +1,14 @@
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
+import { WHEEL_ORDER, discGeometry, drawRouletteDisc, pocketColour } from './wheel.js';
+
+export { WHEEL_ORDER, pocketColour } from './wheel.js';
 
 /**
- * The roulette wheel. The 37 pockets are drawn here; the trim (glow, plate, inner
- * shadow, winning-pocket marker, centre button) is optional art that an operator can
- * drop into assets/roulette. Without it the wheel is drawn from plain shapes, so the
- * bot ships no third-party GUI pack.
+ * The roulette wheel. The 37 pockets come from wheel.js; the trim (glow, plate,
+ * inner shadow, winning-pocket marker, centre button) is optional art that an
+ * operator can drop into assets/roulette. Without it the wheel is drawn from plain
+ * shapes, so the bot ships no third-party GUI pack.
  *
  * The wheel is turned so the number that came up sits under the marker at the top.
  */
@@ -13,10 +16,6 @@ import { fileURLToPath } from 'node:url';
 const SIZE = 640;
 const C = SIZE / 2;
 const ROOT = fileURLToPath(new URL('../../assets/roulette/', import.meta.url));
-/** Single-zero wheel order, clockwise from 0. */
-export const WHEEL_ORDER = Object.freeze([0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26]);
-const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
-const COLOUR = Object.freeze({ red: '#d6342b', black: '#1d1f27', green: '#1f9d55' });
 const GOLD = '#ffc21f';
 
 let fontReady = false;
@@ -45,8 +44,6 @@ function tinted(img, colour, size) {
   g.fillRect(0, 0, size, size);
   return canvas;
 }
-
-export const pocketColour = (n) => (n === 0 ? 'green' : RED.has(n) ? 'red' : 'black');
 
 /** The winning-pocket pointer, drawn when the operator has no marker art. It points down into the rim. */
 function pointer(g, outer) {
@@ -95,39 +92,12 @@ export async function renderRouletteImage({ number }) {
   }
 
   // The pockets, turned so the winning one is centred at the top.
-  const count = WHEEL_ORDER.length;
-  const step = (Math.PI * 2) / count;
-  const turn = -WHEEL_ORDER.indexOf(number) * step;
-  const outer = SIZE * 0.4;
-  const inner = SIZE * 0.17;
-  const textR = SIZE * 0.345;
+  const step = (Math.PI * 2) / WHEEL_ORDER.length;
+  const { outer } = discGeometry(SIZE);
   g.save();
   g.translate(C, C);
-  g.rotate(turn);
-  WHEEL_ORDER.forEach((n, i) => {
-    const a0 = -Math.PI / 2 + (i - 0.5) * step;
-    const a1 = a0 + step;
-    g.beginPath();
-    g.arc(0, 0, outer, a0, a1);
-    g.arc(0, 0, inner, a1, a0, true);
-    g.closePath();
-    g.fillStyle = COLOUR[pocketColour(n)];
-    g.fill();
-    g.lineWidth = 1.5;
-    g.strokeStyle = 'rgba(255,255,255,0.35)';
-    g.stroke();
-    // The number, upright along the pocket.
-    const mid = (a0 + a1) / 2;
-    g.save();
-    g.translate(Math.cos(mid) * textR, Math.sin(mid) * textR);
-    g.rotate(mid + Math.PI / 2);
-    g.fillStyle = '#ffffff';
-    g.font = FONT();
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(String(n), 0, 0);
-    g.restore();
-  });
+  g.rotate(-WHEEL_ORDER.indexOf(number) * step);
+  drawRouletteDisc(g, { size: SIZE, font: FONT() });
   g.restore();
 
   // The inner rim shadow over the pocket ring, then the winning-pocket frame and hub.

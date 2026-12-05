@@ -1613,11 +1613,11 @@ async function main() {
 
   // --- rust item catalog -------------------------------------------------
   const catalog = allRustItems();
-  ok('Rust item catalog loads', catalog.length === 1207, `loaded ${catalog.length}`);
+  ok('Rust item catalog loads', catalog.length === 1203, `loaded ${catalog.length}`);
 
   const rifle = getRustItem('rifle.ak');
   ok('catalog resolves shortnames', rifle?.name === 'Assault Rifle', JSON.stringify(rifle));
-  ok('catalog carries item images', String(rifle?.image ?? '').startsWith('https://'), rifle?.image ?? 'none');
+  ok('catalog carries local item images', String(rifle?.image ?? '').startsWith('/assets/items/'), rifle?.image ?? 'none');
   ok('catalog search matches display names', searchRustItems('assault rifle')[0]?.shortname === 'rifle.ak');
   ok('catalog search ignores case and partial words', searchRustItems('ASSAULT RIF')[0]?.shortname === 'rifle.ak');
 
@@ -3991,12 +3991,12 @@ async function main() {
     const audit = catalog.auditCatalogs();
     ok('every game catalog is complete', audit.length === 2 && audit.every((row) => row.items > 0 && row.problems.length === 0), JSON.stringify(audit.filter((row) => row.problems.length)));
     ok('KOBAbot supports Rust Console only: other games are never offered, and any stored game reads as Rust Console', JSON.stringify(catalog.GAME_IDS) === '["rust-console"]' && ['rust-pc', 'minecraft', 'cs2', 'palworld', 'ark-asa', undefined, 'nonsense'].every((g) => catalog.normalizeGame(g) === 'rust-console') && catalog.normalizeGame('rust-console') === 'rust-console');
-    ok('Rust Console lists the whole original item list', catalog.gameItems('rust-console').length === 1207);
+    ok('Rust Console lists the whole original item list', catalog.gameItems('rust-console').length === 1203);
     ok('a give command exists for Rust Console', catalog.buildGiveCommand('rust-console', { user: 'Alice', item: 'rifle.ak', quantity: 2 }).includes('rifle.ak'));
-    ok('items with a space in their id can be sold', Boolean(catalog.findGameItem('rust-pc', 'legacy bow')));
+    ok('an id that is not a valid console token is not sold', !catalog.findGameItem('rust-console', 'legacy bow'));
     const { shopCatalog } = await import('../src/services/shop-catalog.js');
     ok('a shop for any stored game uses the Rust Console item list', shopCatalog('minecraft').search('assault rifle', { limit: 5 }).length > 0 && shopCatalog('minecraft').game === 'rust-console' && shopCatalog('minecraft').label === 'Rust Console');
-    ok('a Rust Console shop keeps item ids and descriptions', Boolean(shopCatalog('rust-console').get('rifle.ak')?.itemId));
+    ok('a Rust Console shop keeps item images and stack sizes', Boolean(shopCatalog('rust-console').get('rifle.ak')?.image) && shopCatalog('rust-console').get('rifle.ak')?.stackSize >= 1);
 
     ok('the removed games are gone: only Rust Console and Rust PC remain in the catalog table', Object.keys(catalog.GAMES).join() === 'rust-console,rust-pc' && catalog.gameLabel('minecraft') === 'Game');
 

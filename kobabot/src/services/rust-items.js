@@ -5,13 +5,17 @@ import { fileURLToPath } from 'node:url';
 /**
  * Rust Console Edition item catalog.
  *
- * The catalog is a 1,200+ item dump of the game's item definitions (display
- * name, shortname, ItemID, description, stack size and a rendered image). Shop
- * owners pick items by display name, so nobody ever has to remember a
- * shortname such as `rifle.ak`.
+ * The catalog is a 1,200+ item list (display name, shortname, category, stack size
+ * and a local icon). Shop owners pick items by display name, so nobody ever has to
+ * remember a shortname such as `rifle.ak`.
+ *
+ * An owner-supplied dump in `src/data/rust-items.json` wins when it exists; otherwise
+ * the shared `catalog.json` at the repository root is used, so a fresh clone and the
+ * smoke test work without any untracked data file.
  */
 
-const CATALOG_PATH = fileURLToPath(new URL('../data/rust-items.json', import.meta.url));
+const DUMP_PATH = fileURLToPath(new URL('../data/rust-items.json', import.meta.url));
+const SHARED_PATH = fileURLToPath(new URL('../../../catalog.json', import.meta.url));
 
 /** `inventory.giveto` is the Mod-tier command that hands an item to a player. */
 export const DEFAULT_ITEM_COMMAND = 'inventory.giveto "{user}" "{shortname}" {quantity}';
@@ -41,11 +45,54 @@ function normalize(raw) {
   };
 }
 
+/** The shared catalogue's entries, which already carry the fields the bot needs. */
+function normalizeShared(raw, categoryLabels) {
+  const name = String(raw.name ?? '').trim();
+  const shortname = String(raw.shortname ?? '').trim();
+  if (!name || !shortname) return null;
+
+  const stackSize = Number.parseInt(String(raw.stack ?? '1'), 10);
+  const image = typeof raw.image === 'string' && raw.image.trim() ? raw.image.trim() : null;
+  // The shared catalogue keys categories by id ("weapons"); the bot shows the label.
+  const id = String(raw.category ?? '').trim();
+  const category = categoryLabels.get(id.toLowerCase())
+    || (id ? id.replace(/[-_]/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()) : 'Misc');
+
+  return {
+    name,
+    shortname,
+    itemId: null,
+    description: null,
+    stackSize: Number.isFinite(stackSize) && stackSize > 0 ? stackSize : 1,
+    image,
+    category,
+    categoryLower: category.toLowerCase(),
+    nameLower: name.toLowerCase(),
+    shortnameLower: shortname.toLowerCase(),
+  };
+}
+
+/** The owner's own item dump, when one is present. */
+function readDump() {
+  try {
+    return JSON.parse(readFileSync(DUMP_PATH, 'utf8')).items ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function load() {
   if (catalog) return catalog;
 
-  const parsed = JSON.parse(readFileSync(CATALOG_PATH, 'utf8'));
-  catalog = (parsed.items ?? []).map(normalize).filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  const dump = readDump();
+  const parsed = dump ? { items: dump } : JSON.parse(readFileSync(SHARED_PATH, 'utf8'));
+  const categoryLabels = new Map(
+    (dump ? [] : (parsed.categories ?? [])).map((entry) => [String(entry.id ?? '').toLowerCase(), String(entry.label ?? entry.id ?? '')]),
+  );
+  catalog = (parsed.items ?? [])
+    .map(dump ? normalize : (raw) => normalizeShared(raw, categoryLabels))
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name));
   // Different items that share a display name get their shortname added so none looks like a duplicate.
   const seen = new Map();
   for (const item of catalog) seen.set(item.nameLower, (seen.get(item.nameLower) || 0) + 1);

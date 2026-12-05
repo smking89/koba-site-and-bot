@@ -35,17 +35,45 @@ function disambiguate(items) {
   return items;
 }
 
+/**
+ * The shared `catalog.json` at the repository root, used when no dump has been
+ * installed in `src/data/catalog/`. It carries one Rust list for both entries above,
+ * so a fresh clone has a working catalogue with no untracked data file.
+ */
+function sharedCatalog() {
+  const raw = JSON.parse(readFileSync(fileURLToPath(new URL('../../../catalog.json', import.meta.url)), 'utf8'));
+  const labels = new Map((raw.categories ?? []).map((entry) => [String(entry.id ?? '').toLowerCase(), String(entry.label ?? entry.id ?? '')]));
+  return {
+    game: 'rust',
+    label: 'Rust',
+    note: raw._meta?.note ?? null,
+    items: (raw.items ?? []).map((item) => ({
+      id: String(item.shortname),
+      name: String(item.name),
+      category: labels.get(String(item.category ?? '').toLowerCase()) || 'Misc',
+      platforms: ['console', 'pc'],
+      stack: item.stack,
+      image: item.image,
+    })),
+  };
+}
+
 function load(catalogId) {
   if (cache.has(catalogId)) return cache.get(catalogId);
-  const file = fileURLToPath(new URL(`../data/catalog/${catalogId}.json`, import.meta.url));
-  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(fileURLToPath(new URL(`../data/catalog/${catalogId}.json`, import.meta.url)), 'utf8'));
+  } catch {
+    if (catalogId !== 'rust') throw new Error(`No catalogue for ${catalogId}`);
+    raw = sharedCatalog();
+  }
   const items = (raw.items ?? []).map((item) => ({
     id: String(item.id),
     name: String(item.name),
     category: String(item.category || 'Misc'),
     platforms: Array.isArray(item.platforms) ? item.platforms : ['pc'],
     stack: Math.max(1, Number(item.stack) || 1),
-    image: typeof item.image === 'string' && item.image.startsWith('https://') ? item.image : null,
+    image: typeof item.image === 'string' && item.image.trim() ? item.image.trim() : null,
     nameLower: String(item.name).toLowerCase(),
     idLower: String(item.id).toLowerCase(),
   }));
