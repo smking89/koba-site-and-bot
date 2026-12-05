@@ -57,12 +57,18 @@ export const QUICK_CHAT_PHRASES = Object.freeze(QUICK_CHAT_GROUPS.flatMap((entry
 export const UNBIND_VALUE = '__unbind__';
 
 const byId = new Map(QUICK_CHAT_PHRASES.map((phrase) => [phrase.id, phrase]));
+const byLabel = new Map(QUICK_CHAT_PHRASES.map((phrase) => [phrase.label.trim().toLowerCase(), phrase]));
 
 const normalise = (value) => String(value ?? '').trim().toLowerCase();
 
-/** The catalogue entry for a stored bind, or null for a typed word or legacy code. */
+/**
+ * The catalogue entry for a stored bind, or null for a typed word. Both the
+ * console code and the plain-text label resolve, so a phrase typed into a box
+ * ("I need Scrap") is stored as the code that actually matches the chat line.
+ */
 export function quickChatPhrase(bind) {
-  return byId.get(normalise(bind)) ?? null;
+  const value = normalise(bind);
+  return byId.get(value) ?? byLabel.get(value) ?? null;
 }
 
 /**

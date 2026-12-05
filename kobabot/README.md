@@ -270,11 +270,12 @@ channel and default channel with `/config rules` (or under `/config` → **Serve
 
 ### Kits and auto-kits
 
-`/kit-panel` registers a kit (name, coin price, WebRCON command, optional role) and binds it to a
-quick chat. The bind editor picks the kit, then the quick chat by its plain text — `I need Scrap`,
-`I have Hatchet`, `I'm going for Medicine` — then when it fires, so the console code behind a bind
-never appears in the panel and a kit's own command stays behind the scenes. Typed-word binds (`!kit`)
-are still available from **Custom word or code**.
+`/kit-panel` registers a kit (name, coin price, optional role) and binds it to a quick chat. Nothing
+in the panel asks for a WebRCON command: delivery comes from the **delivery menu**, which offers the
+known kit commands as presets (Console Edition by default) and applies the choice to every kit. The
+bind editor picks the kit, then the quick chat by its plain text — `I need Scrap`, `I have Hatchet`,
+`I'm going for Medicine` — then when it fires, so the console code behind a bind never appears in the
+panel. Typed-word binds (`!kit`) are still available from **Typed word bind**.
 
 Several kits can share one quick chat, so one phrase can hand out two or three kits; a kit fires either
 **on the quick chat** (kits 1–22, FREEKIT, FREEKIT2, VIPKIT) or only **after `I'm outta ammo`**
@@ -283,10 +284,10 @@ Several kits can share one quick chat, so one phrase can hand out two or three k
 it could not find. `FREEKIT2` and `ELITEKIT6` are never delivered together: the second
 one is skipped if the first has already gone out for the same trigger.
 
-Delivery command order: the kit's own command, then the server-wide **Kit command** set from
-**Messages**, then the built-in `kit givetoplayer "{kit}" "{user}"`. `{kit}` and `{user}` are filled
-in; a custom command must contain `{user}` so the kit reaches whoever asked for it. Cooldowns are per
-player and per kit, and `0` turns them off.
+Delivery uses the **delivery menu** choice for every kit — per-kit commands saved by older panels are
+cleared when a preset is picked — falling back to the built-in `kit givetoplayer "{kit}" "{user}"`.
+`{kit}` and `{user}` are filled in; a custom command must contain both so each kit reaches whoever
+asked for it. Cooldowns are per player and per kit, and `0` turns them off.
 
 ## LFG, partnerships and feature switches
 

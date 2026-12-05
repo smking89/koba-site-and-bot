@@ -5,6 +5,7 @@ import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
 import { applyQuickChatMap, autoKitSettings } from '../services/auto-kit-service.js';
 import { quickChatLabel, quickChatPhrase, UNBIND_VALUE } from '../config/quick-chat.js';
+import { CUSTOM_COMMAND_VALUE, KIT_COMMAND_PRESETS } from '../config/kit-commands.js';
 
 const MAX_BIND_LENGTH = 80;
 const MAX_MESSAGE_LENGTH = 200;
@@ -39,6 +40,24 @@ function saveBind(ctx, kits, index, bind, cooldown, variant = 'direct') {
   });
 }
 
+/**
+ * One delivery command for every kit. Per-kit commands saved by older panels are
+ * cleared, otherwise a kit would keep ignoring the menu.
+ */
+function saveDelivery(ctx, kits, template, notice) {
+  if (kits.some((kit) => kit.rconCommand)) {
+    patchGuildSetting(
+      ctx.guildId,
+      'misc.kits',
+      kits.map((kit) => ({ ...kit, rconCommand: null })),
+      { actorId: ctx.userId },
+    );
+  }
+  const { settings } = patchGuildSetting(ctx.guildId, 'misc.autoKit.commandTemplate', template, { actorId: ctx.userId });
+  ctx.guildConfig = settings;
+  return ctx.panel('kit-panel', { notice });
+}
+
 /** /kit-panel admin buttons: kits, binds, auto-kit messages and the switch. */
 export default {
   id: 'kit',
@@ -56,43 +75,27 @@ export default {
             fields: [
               { id: 'name', label: 'Kit name', required: true, maxLength: 40 },
               { id: 'price', label: 'Price in coins (0 = free)', placeholder: '0', required: true },
-              {
-                id: 'command',
-                label: 'WebRCON command',
-                placeholder: 'kit givetoplayer "{kit}" "{user}"',
-                required: true,
-                maxLength: 200,
-              },
               { id: 'role', label: 'Required role ID (optional)', required: false, maxLength: 25 },
-              {
-                id: 'bind',
-                label: 'Quick-chat bind (optional)',
-                placeholder: 'd11_quick_chat_… or !kit',
-                required: false,
-                maxLength: MAX_BIND_LENGTH,
-              },
             ],
           }),
         );
       }
 
       const price = parseIntStrict(ctx.option('price'), { min: 0, max: 10_000_000, label: 'price' });
-      const bind = normaliseBind(ctx.option('bind'));
       const kit = {
         name: String(ctx.option('name')).trim(),
         price,
-        rconCommand: String(ctx.option('command')).trim(),
+        // Delivery comes from the panel's delivery menu, never from typed commands.
+        rconCommand: null,
         roleId: ctx.option('role') ? String(ctx.option('role')).replaceAll(/\D/g, '') : null,
-        bind,
+        bind: '',
         cooldownMinutes: null,
       };
 
       const { settings } = patchGuildSetting(ctx.guildId, 'misc.kits', [...kits, kit], { actorId: ctx.userId });
       ctx.guildConfig = settings;
       return ctx.panel('kit-panel', {
-        notice: bind
-          ? `Kit **${kit.name}** registered and bound to \`${bind}\`.`
-          : `Kit **${kit.name}** registered. Press Bind kit to deliver it from a quick chat.`,
+        notice: `Kit **${kit.name}** registered. Press Bind kit to deliver it from a quick chat.`,
       });
     }
 
@@ -126,7 +129,10 @@ export default {
       if (!ctx.isModal) return ctx.panel('kit-panel', { bindStep: 'kit' });
 
       const index = parseIntStrict(ctx.option('index'), { min: 1, max: kits.length, label: 'kit number' }) - 1;
-      const bind = normaliseBind(ctx.option('bind'));
+      const typed = normaliseBind(ctx.option('bind'));
+      // A phrase typed as plain text becomes the code the chat line actually carries.
+      const phrase = typed ? quickChatPhrase(typed) : null;
+      const bind = phrase ? phrase.id : typed;
       const cooldown = ctx.option('cooldown')
         ? parseIntStrict(ctx.option('cooldown'), { min: 0, max: 10_080, label: 'cooldown' })
         : null;
@@ -170,6 +176,39 @@ export default {
       return ctx.panel('kit-panel', { notice: lines.join(' ') });
     }
 
+    if (action === 'command') {
+      const value = String(ctx.values?.[0] ?? '');
+      if (value === CUSTOM_COMMAND_VALUE) {
+        return ctx.modal(
+          modal({
+            id: customId('kit', 'commandcustom'),
+            title: 'Custom delivery command',
+            fields: [
+              {
+                id: 'command',
+                label: 'Only for an unusual kit plugin',
+                value: autoKitSettings(ctx.guildId).commandTemplate,
+                placeholder: 'kit give "{user}" "{kit}"',
+                required: true,
+                maxLength: 200,
+              },
+            ],
+          }),
+        );
+      }
+      const preset = KIT_COMMAND_PRESETS.find((entry) => entry.id === value);
+      if (!preset) throw new ValidationError('Choose a delivery command from the menu.');
+      return saveDelivery(ctx, kits, preset.template, `Delivery set to **${preset.label}** for every kit.`);
+    }
+
+    if (action === 'commandcustom') {
+      const template = String(ctx.option('command') ?? '').trim().slice(0, 200);
+      if (!template.includes('{user}') || !template.includes('{kit}')) {
+        throw new ValidationError('The command needs `{user}` and `{kit}` so each kit reaches the player who asked.');
+      }
+      return saveDelivery(ctx, kits, template, 'Custom delivery command saved for every kit.');
+    }
+
     if (action === 'bindcustom') {
       const index = Number(ctx.args?.[1]);
       const kit = kits[index];
@@ -178,13 +217,13 @@ export default {
       return ctx.modal(
         modal({
           id: customId('kit', 'bind'),
-          title: 'Custom bind',
+          title: 'Typed word bind',
           fields: [
             { id: 'index', label: `Kit number (1-${kits.length})`, value: String(index + 1), required: true },
             {
               id: 'bind',
-              label: 'Typed word or quick-chat code',
-              value: kit.bind ?? '',
+              label: 'What players type in chat',
+              value: quickChatPhrase(kit.bind) ? '' : kit.bind ?? '',
               placeholder: '!kit (blank unbinds)',
               required: false,
               maxLength: MAX_BIND_LENGTH,
@@ -234,14 +273,6 @@ export default {
                 required: true,
                 maxLength: 5,
               },
-              {
-                id: 'command',
-                label: 'Kit command (blank = built-in)',
-                value: autoKit.commandTemplate,
-                placeholder: 'kit givetoplayer "{kit}" "{user}"',
-                required: false,
-                maxLength: 200,
-              },
             ],
           }),
         );
@@ -251,20 +282,16 @@ export default {
       const cooldownMessage = String(ctx.option('cooldown') ?? '').trim().slice(0, MAX_MESSAGE_LENGTH);
       if (!deliveredMessage || !cooldownMessage) throw new ValidationError('Both messages need some text.');
       const cooldownMinutes = parseIntStrict(ctx.option('minutes'), { min: 0, max: 10_080, label: 'cooldown' });
-      const commandTemplate = String(ctx.option('command') ?? '').trim().slice(0, 200);
-      if (commandTemplate && !commandTemplate.includes('{user}')) {
-        throw new ValidationError('The kit command needs `{user}` so the kit reaches the player who asked for it.');
-      }
 
       const { settings } = patchGuildSetting(
         ctx.guildId,
         'misc.autoKit',
-        { deliveredMessage, cooldownMessage, cooldownMinutes, commandTemplate },
+        { deliveredMessage, cooldownMessage, cooldownMinutes },
         { actorId: ctx.userId },
       );
       ctx.guildConfig = settings;
       return ctx.panel('kit-panel', {
-        notice: 'Auto-kit messages saved. Tokens: `{user}`, `{kit}`, `{minutes}` in messages and `{user}`, `{kit}` in the command.',
+        notice: 'Auto-kit messages saved. Tokens: `{user}`, `{kit}`, `{minutes}`.',
       });
     }
 

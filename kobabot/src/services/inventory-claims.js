@@ -74,7 +74,13 @@ export async function claimPending({ guildId, userId, itemKey = null }) {
         const kit = (settings.misc.kits ?? []).find((k) => k.name === claim.name);
         let sent = 0;
         for (let i = 0; i < claim.quantity; i += 1) {
-          await status.connection.send(buildKitCommand({ kitName: claim.name, gamertag: status.gamertag, template: kit?.rconCommand }));
+          await status.connection.send(
+            buildKitCommand({
+              kitName: claim.name,
+              gamertag: status.gamertag,
+              template: kit?.rconCommand || settings.misc?.autoKit?.commandTemplate,
+            }),
+          );
           consumeItem({ guildId, userId, itemKey: claim.itemKey, quantity: 1 });
           sent += 1;
         }

@@ -6,6 +6,7 @@ import { button, customId, navRow, row, stringSelect } from '../ui/components.js
 import { formatCoins, truncate } from '../utils/format.js';
 import { autoKitSettings, kitCooldownMinutes, kitVariant } from '../services/auto-kit-service.js';
 import { QUICK_CHAT_PHRASES, quickChatLabel, UNBIND_VALUE } from '../config/quick-chat.js';
+import { CUSTOM_COMMAND_VALUE, KIT_COMMAND_PRESETS, kitCommandLabel, kitCommandPreset } from '../config/kit-commands.js';
 
 /** /kit-panel admin surface for registering kits, binds and auto-kit messages. */
 export default {
@@ -14,6 +15,8 @@ export default {
     const kits = getGuildSettings(ctx.guildId).misc.kits ?? [];
     const autoKit = autoKitSettings(ctx.guildId);
     const bound = kits.filter((kit) => kit.bind);
+    const deliveryLabel = kitCommandLabel(autoKit.commandTemplate);
+    const deliveryPreset = kitCommandPreset(autoKit.commandTemplate);
 
     const embed = buildEmbed({
       title: 'Kit Builder',
@@ -30,7 +33,8 @@ export default {
                 .map((kit, index) => {
                   const after = kitVariant(kit) === 'ammo' ? ' (after ammo)' : '';
                   const bind = kit.bind ? ` · ${quickChatLabel(kit.bind)}${after} · ${kitCooldownMinutes(kit, autoKit)}m cooldown` : '';
-                  return `\`${index + 1}\` **${kit.name}** · ${kit.price ? formatCoins(kit.price) : 'free'} · \`${kit.rconCommand ?? 'no command'}\`${bind}`;
+                  const own = kit.rconCommand ? ' · own command' : '';
+                  return `\`${index + 1}\` **${kit.name}** · ${kit.price ? formatCoins(kit.price) : 'free'}${own}${bind}`;
                 })
                 .join('\n'),
               1024,
@@ -44,7 +48,8 @@ export default {
               `Binds: ${bound.length ? bound.map((kit) => `**${kit.name}** → ${quickChatLabel(kit.bind)}${kitVariant(kit) === 'ammo' ? ' (after ammo)' : ''}`).join(' · ') : 'none yet, press Bind kit'}`,
               `Delivered: ${autoKit.deliveredMessage}`,
               `Cooldown: ${autoKit.cooldownMessage}`,
-              `Command: \`${autoKit.commandTemplate || 'kit givetoplayer "{kit}" "{user}"'}\``,
+              `Delivery: **${deliveryLabel}**`,
+              'Pick another in the delivery menu below.',
               'Tokens: `{user}`, `{kit}`, `{minutes}`',
             ].join('\n'),
             1024,
@@ -129,9 +134,33 @@ export default {
         button({ id: customId('kit', 'map'), label: 'Quick-chat map', disabled: kits.length === 0 }),
       ),
     ];
-    // Discord allows five action rows per message. The quick-chat editor takes up
-    // to three, so the secondary row steps aside while it is open; the nav row
-    // always stays so Back and Close are reachable.
+    // Discord allows five action rows per message, so each optional row is added
+    // only while there is room: delivery first, then the secondary row. The nav
+    // row always stays so Back and Close are reachable.
+    if (controls.length < 4) {
+      controls.push(
+        row(
+          stringSelect({
+            id: customId('kit', 'command'),
+            placeholder: `Delivery: ${deliveryLabel}`,
+            options: [
+              ...KIT_COMMAND_PRESETS.map((preset) => ({
+                label: preset.label,
+                value: preset.id,
+                description: preset.description,
+                default: preset.template === (autoKit.commandTemplate || KIT_COMMAND_PRESETS[0].template),
+              })),
+              {
+                label: 'Custom command (advanced)',
+                value: CUSTOM_COMMAND_VALUE,
+                description: 'Only for an unusual kit plugin',
+                default: !deliveryPreset,
+              },
+            ],
+          }),
+        ),
+      );
+    }
     if (controls.length < 4) {
       controls.push(
         row(

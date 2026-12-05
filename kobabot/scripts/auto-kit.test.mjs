@@ -17,6 +17,7 @@ import {
   resetAutoKitCooldowns,
 } from '../src/services/auto-kit-service.js';
 import { QUICK_CHAT_PHRASES, quickChatLabel, quickChatPhrase } from '../src/config/quick-chat.js';
+import { KIT_COMMAND_PRESETS, kitCommandLabel } from '../src/config/kit-commands.js';
 import { formatKillfeed } from '../src/services/rcon/killfeed.js';
 import { chatLineFromFrame, parseLine } from '../src/services/rcon/parser.js';
 import { RconManager } from '../src/services/rcon/manager.js';
@@ -152,6 +153,10 @@ test('the bind editor shows plain text and keeps the code internal', () => {
   assert.equal(quickChatLabel(''), '');
   assert.equal(quickChatPhrase('!wood'), null);
 
+  // A phrase typed as plain text becomes the code the chat line actually carries.
+  assert.equal(quickChatPhrase('I need Scrap')?.id, 'd11_quick_chat_i_need_phrase_format scrap');
+  assert.equal(quickChatPhrase('i have hatchet')?.label, 'I have Hatchet');
+
   // Every label is unique enough for a Discord select menu, and none leaks a kit name.
   const labels = QUICK_CHAT_PHRASES.map((phrase) => phrase.label);
   assert.equal(new Set(labels).size, labels.length);
@@ -239,6 +244,17 @@ test('FREEKIT2 and ELITEKIT6 are never handed out together', async () => {
   const result = await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: water, connection: c });
   assert.deepEqual(c.sent.filter((line) => line.startsWith('kit give')), ['kit give Ada FREEKIT2']);
   assert.equal(result.kits.find((entry) => entry.kit === 'ELITEKIT6')?.skipped, 'conflict');
+});
+
+test('delivery presets are plain menus that carry both tokens', () => {
+  for (const preset of KIT_COMMAND_PRESETS) {
+    assert.match(preset.template, /\{kit\}/);
+    assert.match(preset.template, /\{user\}/);
+    assert.ok(preset.label.length <= 100, 'select labels fit Discord');
+    assert.ok(preset.description.length <= 100, 'select descriptions fit Discord');
+  }
+  assert.equal(kitCommandLabel(KIT_COMMAND_PRESETS[0].template), KIT_COMMAND_PRESETS[0].label);
+  assert.equal(kitCommandLabel('kit whatever "{kit}" "{user}"'), 'Custom command');
 });
 
 test('applying the quick-chat map binds registered kits and reports the rest', () => {
