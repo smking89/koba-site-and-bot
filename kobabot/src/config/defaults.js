@@ -308,6 +308,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     pveEvents: true,
     adminOverrides: true,
     deaths: false,
+    // A repeated event announcement (a supply drop seen twice) posts to Discord
+    // once inside this window. 0 posts every one. In-game announcements always fire.
+    eventCooldownMinutes: 30,
   },
 
   battlePass: {

@@ -22,9 +22,19 @@ import { castVote, isSkipNightTrigger } from '../skip-night.js';
 import { getTeamForUser } from '../../db/repositories/teams.js';
 
 const log = createLogger('telemetry');
-// One server can announce the same event twice (a supply drop at spawn and again
-// as it lands). The first line posts; repeats inside this window are ignored.
-export const EVENT_COOLDOWN_MS = 30 * 60_000;
+// Fallback for guilds saved before telemetry.eventCooldownMinutes existed.
+export const DEFAULT_EVENT_COOLDOWN_MINUTES = 30;
+const MAX_EVENT_COOLDOWN_MINUTES = 1440;
+
+/**
+ * Discord repeat window for one server's event posts, from
+ * telemetry.eventCooldownMinutes. 0 (or a bad value) turns the window off.
+ */
+export function eventCooldownMs(settings) {
+  const minutes = Number(settings?.telemetry?.eventCooldownMinutes ?? DEFAULT_EVENT_COOLDOWN_MINUTES);
+  if (!Number.isFinite(minutes) || minutes <= 0) return 0;
+  return Math.min(minutes, MAX_EVENT_COOLDOWN_MINUTES) * 60_000;
+}
 
 /**
  * Routes parsed WebRCON events to Discord channels and economy hooks.
@@ -108,15 +118,18 @@ export class TelemetryRouter {
   async handleWorldEvent(server, event) {
     const cause = classifyEvent(event.raw);
     if (!cause) return { cause: null, discord: false, repeated: false };
-    // The same event announced again on this server is not a second event.
-    if (this.eventOnCooldown(server, cause.id)) return { cause, discord: false, repeated: true };
-    recordEvent(server.serverId ?? server.id, cause.id);
+    const cooldownMs = eventCooldownMs(getGuildSettings(event.guildId));
+    // A repeat inside the window is still a real event to the game server, so
+    // the in-game announcement fires every time; only the Discord post is skipped.
+    const repeated = this.eventOnCooldown(server, cause.id, cooldownMs);
+    if (!repeated) recordEvent(server.serverId ?? server.id, cause.id);
     const result = await deliverCause({
       guildId: event.guildId,
       causeId: cause.id,
       values: { name: '', victim: '', killer: '', server: cleanServerLabel(server.label, ''), grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
       connection: server,
       resolveChannel: (guildId, channelId) => this.resolveChannel(guildId, channelId),
+      skipDiscord: repeated,
     }).catch((error) => {
       log.warn('Event message failed', error);
       return null;
@@ -124,7 +137,7 @@ export class TelemetryRouter {
     // Only a posted Discord message starts the window, so a missing events
     // channel still lets the generic PvE embed go out.
     if (result?.discord) this.markEventPosted(server, cause.id);
-    return { cause, discord: Boolean(result?.discord), repeated: false };
+    return { cause, discord: Boolean(result?.discord), repeated };
   }
 
   async handleKill(server, event) {
@@ -325,21 +338,23 @@ export class TelemetryRouter {
     return `${server?.serverId ?? server?.id ?? 'server'}:${value}`;
   }
 
-  /** True while this event is inside its cooldown window on this server. */
-  eventOnCooldown(server, key, now = Date.now()) {
+  /** True while this event's Discord post is inside its window on this server. */
+  eventOnCooldown(server, key, cooldownMs, now = Date.now()) {
+    if (!(cooldownMs > 0)) return false;
     const mapKey = this.eventCooldownKey(server, key);
     if (!mapKey) return false;
     const last = this.eventCooldowns.get(mapKey) ?? 0;
-    return Boolean(last) && now - last < EVENT_COOLDOWN_MS;
+    return Boolean(last) && now - last < cooldownMs;
   }
 
-  /** Remembers a posted event so repeats inside EVENT_COOLDOWN_MS are skipped. In memory, like the raid buckets. */
+  /** Remembers a posted event so repeats inside the window are skipped. In memory, like the raid buckets. */
   markEventPosted(server, key, now = Date.now()) {
     const mapKey = this.eventCooldownKey(server, key);
     if (!mapKey) return;
     this.eventCooldowns.set(mapKey, now);
     if (this.eventCooldowns.size > 500) {
-      for (const [entry, at] of this.eventCooldowns) if (now - at > EVENT_COOLDOWN_MS) this.eventCooldowns.delete(entry);
+      // Windows are at most a day long.
+      for (const [entry, at] of this.eventCooldowns) if (now - at > MAX_EVENT_COOLDOWN_MINUTES * 60_000) this.eventCooldowns.delete(entry);
     }
   }
 
@@ -476,7 +491,7 @@ export class TelemetryRouter {
 
     // Share the event message's key, so the two paths never report one event twice.
     const key = classifyEvent(event.raw)?.id ?? event.subject;
-    if (this.eventOnCooldown(server, key)) return;
+    if (this.eventOnCooldown(server, key, eventCooldownMs(settings))) return;
 
     const channel = await this.resolveChannel(event.guildId, settings.channels.telemetry);
     if (!channel) return;
