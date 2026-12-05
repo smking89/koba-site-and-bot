@@ -82,8 +82,8 @@ export default {
       return ctx.update(withGameArt(await blackjackView(session.state, sessionId), { guildId: ctx.guildId, gameId: 'blackjack', outcome: session.state.payout > session.state.wager ? 'win' : 'lose' }));
     }
 
-    if (session.game === 'uno') {
-      if (action === 'again') return restart(ctx, session, 'uno');
+    if (session.game === 'colour-clash') {
+      if (action === 'again') return restart(ctx, session, 'colour-clash');
 
       if (action === 'draw') {
         session.state.pendingWildIndex = null;
@@ -228,7 +228,7 @@ function settle(session) {
 function isSessionWin(session) {
   const { state } = session;
   if (session.game === 'blackjack') return state.status === 'ended' && state.payout > state.wager;
-  if (session.game === 'uno') return state.winner === 'player';
+  if (session.game === 'colour-clash') return state.winner === 'player';
   if (session.game === 'tower') return state.payout > 0;
   if (session.game === 'mines') return state.payout > 0;
   if (session.game === 'defuse') return state.payout > 0;
@@ -250,7 +250,7 @@ async function restart(ctx, session, game) {
     const state = startRound({ wager: session.wager, deckStyle: getPref(ctx.guildId, ctx.userId, 'cardBack', 'classic') });
     createSession(sessionId, { userId: ctx.userId, guildId: ctx.guildId, game, state, wager: session.wager, settled: false });
     payload = await blackjackView(state, sessionId);
-  } else if (game === 'uno') {
+  } else if (game === 'colour-clash') {
     const state = startUno({ wager: session.wager });
     createSession(sessionId, { userId: ctx.userId, guildId: ctx.guildId, game, state, wager: session.wager, settled: false });
     payload = await unoView(state, sessionId, { guildId: ctx.guildId, userId: ctx.userId });

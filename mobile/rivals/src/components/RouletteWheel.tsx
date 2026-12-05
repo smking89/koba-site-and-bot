@@ -131,10 +131,13 @@ export function Wheel({ size, pockets, turn }: { size: number; pockets: RewardsS
         {pockets.map((p, i) => (
           <View key={i} style={[StyleSheet.absoluteFill, { transform: [{ rotate: `${i * step}deg` }] }]} pointerEvents="none">
             <View style={{ position: "absolute", left: r - size * 0.11, top: size * 0.07, width: size * 0.22, alignItems: "center" }}>
-              <PrizeIcon name={p.icon} size={size * 0.12} />
-              <Text numberOfLines={2} style={[st.pocketText, { fontSize: Math.max(9, size * 0.032) }]}>
-                {p.label.replace("Profile ", "").replace("Streak ", "")}
-              </Text>
+              {/* Counter-rotate the label so it reads upright at rest, while still turning with the wheel. */}
+              <View style={{ alignItems: "center", transform: [{ rotate: `${-i * step}deg` }] }}>
+                <PrizeIcon name={p.icon} size={size * 0.12} />
+                <Text numberOfLines={2} style={[st.pocketText, { fontSize: Math.max(9, size * 0.032) }]}>
+                  {p.label.replace("Profile ", "").replace("Streak ", "")}
+                </Text>
+              </View>
             </View>
           </View>
         ))}

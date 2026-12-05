@@ -425,9 +425,9 @@ export default {
       }
       createSession(sessionId, { userId: ctx.userId, guildId: ctx.guildId, game: 'blackjack', state, wager, settled: natural });
       payload = withGameArt(await blackjackView(state, sessionId), { guildId: ctx.guildId, gameId: 'blackjack' });
-    } else if (gameId === 'uno') {
+    } else if (gameId === 'colour-clash') {
       const state = startUno({ wager });
-      createSession(sessionId, { userId: ctx.userId, guildId: ctx.guildId, game: 'uno', state, wager, settled: false });
+      createSession(sessionId, { userId: ctx.userId, guildId: ctx.guildId, game: 'colour-clash', state, wager, settled: false });
       payload = await unoView(state, sessionId, { guildId: ctx.guildId, userId: ctx.userId });
     } else if (gameId === 'tower') {
       const state = startTower({ wager });
