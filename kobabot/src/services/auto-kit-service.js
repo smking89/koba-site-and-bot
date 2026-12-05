@@ -72,8 +72,8 @@ export function kitVariant(kit) {
 
 /**
  * The "I'm outta ammo" sentinel. The phrase list calls it "Out of ammo"
- * (combat slot 6); players and the KAOSBOT chart call it "I'm outta ammo", and a
- * typed chat line carries the words rather than the slot code, so both match.
+ * (combat slot 6); players call it "I'm outta ammo", and a typed chat line
+ * carries the words rather than the slot code, so both match.
  */
 export function isAmmoSentinel(message) {
   const line = normalise(message);
@@ -193,8 +193,8 @@ export async function handleAutoKit({ guildId, serverId = null, gamertag, messag
 }
 
 /**
- * Applies the KAOSBOT map to the kits registered on this server, matching kit
- * names case-insensitively. Kits the map does not know are left untouched, and
+ * Applies the quick-chat kit map to the kits registered on this server, matching
+ * kit names case-insensitively. Kits the map does not know are left untouched, and
  * the names it expected but did not find are returned so the panel can say so.
  */
 export function applyQuickChatMap(guildId, { actorId = null } = {}) {

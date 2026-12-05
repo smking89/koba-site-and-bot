@@ -126,7 +126,7 @@ export default {
         button({ id: customId('kit', 'add'), label: 'Register kit', style: ButtonStyle.Success }),
         button({ id: customId('kit', 'bind'), label: 'Bind kit', style: ButtonStyle.Primary, disabled: kits.length === 0 }),
         button({ id: customId('kit', 'remove'), label: 'Remove kit', style: ButtonStyle.Danger, disabled: kits.length === 0 }),
-        button({ id: customId('kit', 'map'), label: 'KAOSBOT map', disabled: kits.length === 0 }),
+        button({ id: customId('kit', 'map'), label: 'Quick-chat map', disabled: kits.length === 0 }),
       ),
     ];
     // Discord allows five action rows per message. The quick-chat editor takes up

@@ -276,11 +276,11 @@ quick chat. The bind editor picks the kit, then the quick chat by its plain text
 never appears in the panel and a kit's own command stays behind the scenes. Typed-word binds (`!kit`)
 are still available from **Custom word or code**.
 
-Several kits can share one quick chat, which is how the KAOSBOT layout hands out two or three kits per
-phrase, and a kit fires either **on the quick chat** (kits 1–22, FREEKIT, FREEKIT2, VIPKIT) or only
-**after `I'm outta ammo`** (kits 23–44). That sentinel arms the next quick chat for five seconds, per
-player and per server. **KAOSBOT map** binds every registered kit whose name matches that chart and
-lists the kits it could not find. `FREEKIT2` and `ELITEKIT6` are never delivered together: the second
+Several kits can share one quick chat, so one phrase can hand out two or three kits; a kit fires either
+**on the quick chat** (kits 1–22, FREEKIT, FREEKIT2, VIPKIT) or only **after `I'm outta ammo`**
+(kits 23–44). That sentinel arms the next quick chat for five seconds, per player and per server.
+**Quick-chat map** binds every registered kit whose name matches the built-in map and lists the kits
+it could not find. `FREEKIT2` and `ELITEKIT6` are never delivered together: the second
 one is skipped if the first has already gone out for the same trigger.
 
 Delivery command order: the kit's own command, then the server-wide **Kit command** set from

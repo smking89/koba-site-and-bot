@@ -1,7 +1,7 @@
 import { quickChatPhrase } from './quick-chat.js';
 
 /**
- * The KAOSBOT quick-chat map: each phrase delivers its kits twice.
+ * The standard quick-chat kit map: each phrase delivers its kits twice.
  *
  * `direct` is what the quick chat gives on its own (elitekits 1-22 plus
  * FREEKIT, FREEKIT2 and VIPKIT). `ammo` is what the same quick chat gives when

@@ -241,7 +241,7 @@ test('FREEKIT2 and ELITEKIT6 are never handed out together', async () => {
   assert.equal(result.kits.find((entry) => entry.kit === 'ELITEKIT6')?.skipped, 'conflict');
 });
 
-test('applying the KAOSBOT map binds registered kits and reports the rest', () => {
+test('applying the quick-chat map binds registered kits and reports the rest', () => {
   patchGuildSetting('111', 'misc.kits', [
     { name: 'elitekit24', price: 0, rconCommand: null, roleId: null, bind: '', cooldownMinutes: null },
     { name: 'FREEKIT', price: 0, rconCommand: null, roleId: null, bind: '', cooldownMinutes: null },

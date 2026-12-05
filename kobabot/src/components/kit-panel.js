@@ -15,7 +15,7 @@ function normaliseBind(value) {
   return text;
 }
 
-// Several kits may share one quick chat: the KAOSBOT map gives most phrases two
+// Several kits may share one quick chat: the standard map gives most phrases two
 // or three kits, so a bind is not exclusive.
 
 /** Stores a bind for one kit and returns to the panel with a readable notice. */
@@ -163,7 +163,7 @@ export default {
 
     if (action === 'map') {
       const { bound, missing } = applyQuickChatMap(ctx.guildId, { actorId: ctx.userId });
-      const lines = [`Applied the KAOSBOT map to **${bound}** kit${bound === 1 ? '' : 's'}.`];
+      const lines = [`Applied the quick-chat map to **${bound}** kit${bound === 1 ? '' : 's'}.`];
       if (missing.length > 0) {
         lines.push(`Not registered on this server: ${missing.map((name) => `\`${name}\``).join(', ')}.`);
       }
