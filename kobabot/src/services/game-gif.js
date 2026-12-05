@@ -134,18 +134,31 @@ export function renderSlotsGif({ reels, won }) {
 
 /* ---------------------------------------------------------------- Dice */
 
-/** "Cute Dice" by Dani Maccari (see assets/dice/LICENSE-CUTEDICE-DANI-MACCARI.txt): a 6 x 6 sheet of 112 px cells. Row 0 is the six faces, the last row is a tumbling animation. */
-const CELL = 112;
-let diceSheet = null;
-try { diceSheet = await loadImage(fileURLToPath(new URL('../../assets/dice/UpscaledDice_White.png', import.meta.url))); } catch { /* the dice are drawn without art */ }
-const sheet = () => diceSheet;
+/** The pip layout of each face, as offsets in half-steps from the centre. */
+const PIPS = {
+  1: [[0, 0]],
+  2: [[-1, -1], [1, 1]],
+  3: [[-1, -1], [0, 0], [1, 1]],
+  4: [[-1, -1], [1, -1], [-1, 1], [1, 1]],
+  5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]],
+  6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]],
+};
 
-/** Draws one cell of the sheet centred on (cx, cy). Face is 1-6 (row 0); roll frames are row 5. */
-function drawDie(g, { row, col }, cx, cy, size, angle, glow) {
+/** Draws one die face (1-6) centred on (cx, cy), `size` pixels wide. */
+function drawDie(g, face, cx, cy, size, angle, glow) {
   g.save(); g.translate(cx, cy); g.rotate(angle);
   if (glow) { g.shadowColor = glow; g.shadowBlur = 24; }
-  g.imageSmoothingEnabled = false;
-  if (sheet()) g.drawImage(sheet(), col * CELL, row * CELL, CELL, CELL, -size / 2, -size / 2, size, size);
+  const r = size * 0.16;
+  g.fillStyle = '#f4f1e8';
+  roundRect(g, -size / 2, -size / 2, size, size, r); g.fill();
+  g.lineWidth = 2; g.strokeStyle = 'rgba(0,0,0,0.35)';
+  roundRect(g, -size / 2, -size / 2, size, size, r); g.stroke();
+  g.fillStyle = '#1b2030';
+  const step = size * 0.22;
+  const pip = Math.max(3, size * 0.075);
+  for (const [ox, oy] of PIPS[face] ?? PIPS[1]) {
+    g.beginPath(); g.arc(ox * step, oy * step, pip, 0, Math.PI * 2); g.fill();
+  }
   g.restore();
 }
 
@@ -163,10 +176,10 @@ export function renderDiceGif({ dice, total, won }) {
         const t = clamp01(i / SETTLE);
         const bounce = rolling ? Math.abs(Math.sin(t * Math.PI * 3)) * 56 * (1 - t) : 0;
         const x = homeX + (rolling ? (noise(i * 5 + d) - 0.5) * 40 * (1 - t) : 0);
-        // Tumbling uses the pack's roll frames, then it eases onto a flat face before the real number lands.
-        const cell = rolling && t < 0.8 ? { row: 5, col: (i + d * 2) % 6 } : rolling ? { row: 0, col: Math.floor(noise(i * 7 + d * 13) * 6) } : { row: 0, col: dice[d] - 1 };
+        // It tumbles through random faces, then eases onto a flat face before the real number lands.
+        const face = rolling && t < 0.8 ? 1 + Math.floor(noise(i * 7 + d * 13) * 6) : dice[d];
         const angle = rolling && t < 0.8 ? (noise(i + d * 9) - 0.5) * 1.2 * (1 - t) : 0;
-        drawDie(g, cell, x, 108 - bounce, 92, angle, !rolling && won ? GREEN : null);
+        drawDie(g, face, x, 108 - bounce, 92, angle, !rolling && won ? GREEN : null);
       });
       if (!rolling) { g.fillStyle = won ? GREEN : '#fff'; g.font = font(26); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`Total ${total}`, W / 2, 192); }
     },

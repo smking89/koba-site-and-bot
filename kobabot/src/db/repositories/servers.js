@@ -1,6 +1,7 @@
 import { getDb } from '../index.js';
 import { uniqueId } from '../../utils/random.js';
 import { decryptSecret, encryptSecret } from '../../utils/crypto.js';
+import { cleanServerLabel } from '../../utils/format.js';
 
 /** Connected game servers (Rust Console). Passwords are encrypted at rest by utils/crypto. */
 
@@ -23,6 +24,8 @@ export function getServer(serverId, { withSecret = false } = {}) {
 
 export function addServer({ guildId, label, host, port, password, enabled = true, game = 'rust-console' }) {
   const id = uniqueId('srv');
+  // Owners paste labels straight from game chat, colour tags and all; the tag text is never shown.
+  label = cleanServerLabel(label, 'Rust server');
   getDb()
     .prepare(
       `INSERT INTO servers (id, guild_id, label, host, port, password, enabled, created_at, game)
@@ -34,6 +37,7 @@ export function addServer({ guildId, label, host, port, password, enabled = true
 
 export function updateServer(serverId, fields) {
   const allowed = ['label', 'host', 'port', 'enabled', 'game'];
+  if (typeof fields.label === 'string') fields = { ...fields, label: cleanServerLabel(fields.label, 'Rust server') };
   const entries = Object.entries(fields).filter(([key]) => allowed.includes(key));
   if (fields.password !== undefined) entries.push(['password', encryptSecret(fields.password)]);
   if (entries.length === 0) return getServer(serverId);

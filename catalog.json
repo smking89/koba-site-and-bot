@@ -26,7 +26,7 @@
         "reason": "shortname is not a valid console token"
       }
     ],
-    "note": "Base fields shared by Rust PC and Console Edition. Images are best-effort external URLs. Wear is true for the Clothing/Armor categories except storage, plush, balloon, insert and sign items.",
+    "note": "Base fields shared by Rust PC and Console Edition. Icons are local copies of Rust item artwork, used to identify items (Facepunch Studios / Double Eleven; KOBA is not affiliated). Wear is true for the Clothing/Armor categories except storage, plush, balloon, insert and sign items.",
     "artwork": "Local icons under public/assets/items. Rust item names and artwork belong to Facepunch Studios and Double Eleven; KOBA is not affiliated with them."
   },
   "categories": [

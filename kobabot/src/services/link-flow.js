@@ -364,4 +364,4 @@ export async function onDirectMessage(message) {
   return true;
 }
 
-export const serverLabel = (serverId) => getServer(serverId)?.label ?? 'the server';
+export const serverLabel = (serverId) => cleanServerLabel(getServer(serverId)?.label, 'the server');

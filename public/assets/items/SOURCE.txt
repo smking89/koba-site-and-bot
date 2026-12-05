@@ -1,7 +1,9 @@
-Item icons for the Kit Builder and shop, copied from kobabot/assets/items by
-scripts/import-item-icons.mjs. Icons are local files; catalog.json carries no
-third-party image URL.
+Item icons for the Kit Builder and shop.
 
 Item names and artwork belong to Facepunch Studios and Double Eleven. KOBA is not
-affiliated with them; the artwork is used to identify items, not republished as a
-standalone asset pack.
+affiliated with them; the artwork is used to identify items in a kit, and is not offered
+as a downloadable asset pack of its own.
+
+These are local files. 41 of them also have a bundled copy in kobabot/assets/items;
+the rest were collected locally earlier and have no in-repo source. catalog.json stores
+only local paths and no third-party image URLs.

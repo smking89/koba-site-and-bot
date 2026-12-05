@@ -354,7 +354,7 @@ Events**.
   Pro server plan. Set `DASHBOARD_PUBLIC_URL` to the public dashboard origin. The official guild
   template also creates `#✨・koba-features` and posts the feature guide there.
 - **Managed giveaway pages** live in the dashboard's Giveaways panel: create, edit and delete
-  giveaways, choose a username for `<username>.giveaway.kobabot.gg`, publish a Linktree-style
+  giveaways, choose a username for `<username>.giveaway.koba.games`, publish a Linktree-style
   `/links` page, set per-giveaway colours, and track views, entries, conversion and link clicks.
   Public entries collect an email plus gamertag, PSN ID or Steam username and a region, and are included in the automatic draw alongside Discord entries,
   and each giveaway can define its own public bonus tasks that add persisted tickets. Managers

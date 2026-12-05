@@ -13,7 +13,7 @@
 // Usage:
 //   node scripts/import-item-icons.mjs
 //   node scripts/import-item-icons.mjs --dry-run --limit 10
-//   node scripts/import-item-icons.mjs --force
+//   node scripts/import-item-icons.mjs --force   # re-copy bundled icons over existing ones
 
 import { access, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -78,8 +78,8 @@ for (const item of items) {
     continue;
   }
 
-  const existing = force ? null : await findImage(outputDir, shortname);
-  if (existing) {
+  const existing = await findImage(outputDir, shortname);
+  if (existing && !force) {
     item.image = localUrl(path.basename(existing));
     stats.already += 1;
     continue;
@@ -87,8 +87,14 @@ for (const item of items) {
 
   const bundled = await findImage(sourceDir, shortname);
   if (!bundled) {
-    item.image = "";
-    stats.missing += 1;
+    // Nothing to copy from: keep the icon already published rather than blanking the row.
+    if (existing) {
+      item.image = localUrl(path.basename(existing));
+      stats.already += 1;
+    } else {
+      item.image = "";
+      stats.missing += 1;
+    }
     continue;
   }
 

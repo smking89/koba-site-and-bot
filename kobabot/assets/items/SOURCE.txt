@@ -4,5 +4,6 @@ Item names and artwork belong to Facepunch Studios and Double Eleven. KOBA is no
 affiliated with them; the icons are used descriptively and are not offered as a
 download of their own.
 
-No third-party image URLs are stored in catalog.json. Icons live in this folder and
-in public/assets/items/, and scripts/import-item-icons.mjs copies only local files.
+This folder holds 41 icons that scripts/import-item-icons.mjs can copy into
+public/assets/items. The rest of the catalogue's icons live only in public/assets/items
+and have no in-repo source. No third-party image URLs are stored in catalog.json.

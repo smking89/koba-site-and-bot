@@ -178,6 +178,21 @@ export async function renderLeaderboardImage({
     const slotX = pad + 20;
     if (isPodium) {
       const chest = chests[index];
+      if (!chest) {
+        // No chest art: a medal disc in the podium colour keeps the rank readable.
+        const box = 44;
+        ctx.fillStyle = podiumColour[index];
+        ctx.beginPath();
+        ctx.arc(slotX + 26, y + rowHeight / 2, box / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#12151f';
+        ctx.font = `700 22px ${family(true)}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(index + 1), slotX + 26, y + rowHeight / 2 + 1);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+      }
       if (chest) {
         const box = 52;
         const scale = Math.min(box / chest.width, box / chest.height);

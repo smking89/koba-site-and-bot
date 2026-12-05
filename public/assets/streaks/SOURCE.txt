@@ -1,5 +1,5 @@
-Streak badge art comes from the "Mobile Daily Rewards & Progression UI" pack by PIKU
-DIGITAL HQ — see kobabot/assets/rewards/LICENSE-PIKU-DIGITAL-HQ.txt.
+Streak badges (3, 7, 14 and 30 days) are generated project artwork.
 
-Licensed for use inside this product. The pack may not be redistributed or republished
-as standalone asset files, templates or another asset pack.
+Drawn by kobabot/scripts/generate-streak-badges.js, which writes streak-3.png,
+streak-7.png, streak-14.png and streak-30.png at 256x256. Re-run that script to change
+the look or the size; nothing here comes from a third-party asset pack.
