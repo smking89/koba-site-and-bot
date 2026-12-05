@@ -56,6 +56,7 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
 ]);
 
 export const HUB_OWNER_DESTINATIONS = Object.freeze([
+  { id: 'plan', label: 'Your plan', description: 'Membership, trial length and Discord-server seats.' },
   { id: 'setup', label: 'Guided setup', description: 'Game server, channels, play style and staff.' },
   { id: 'doctor', label: 'Server check', description: 'See what works and fix what does not.' },
   { id: 'server', label: 'Server management', description: 'Rust servers, status and wipes.' },

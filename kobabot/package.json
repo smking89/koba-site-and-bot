@@ -1,7 +1,7 @@
 {
   "name": "kobabot",
   "version": "1.0.0",
-  "private": true,
+  "private": false,
   "description": "KOBAbot - gaming economy, casino, RCON telemetry and server management bot for Discord.",
   "type": "module",
   "main": "src/index.js",

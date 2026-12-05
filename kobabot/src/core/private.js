@@ -1,9 +1,8 @@
 import { env } from '../config/env.js';
 
 /**
- * KOBAbot is invite-only while the business launch is private. The official
- * guild and the configured development guild are the only places it may run.
- * Set KOBABOT_PRIVATE=false to deliberately open it again.
+ * KOBAbot is open to any server by default. Set KOBABOT_PRIVATE=true to run it
+ * only in the official guild and the configured development guild.
  */
 export function privateGuildIds() {
   return [env.discord.officialGuildId, env.discord.devGuildId].filter(Boolean);
@@ -16,4 +15,4 @@ export function isPrivateGuild(guildId) {
 }
 
 export const PRIVATE_GUILD_MESSAGE =
-  'KOBAbot is private right now. It only runs in the official KOBA Discord server.';
+  'KOBAbot is running in private mode. It only works in the official KOBA Discord server.';

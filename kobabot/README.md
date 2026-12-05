@@ -39,7 +39,7 @@ registers commands to that guild instantly; otherwise global registration can ta
 | --- | --- | --- |
 | `DISCORD_TOKEN` | yes | Bot token |
 | `DISCORD_CLIENT_ID` | yes | Application ID used for command registration |
-| `KOBABOT_PRIVATE` | no | On by default: the bot leaves every server except `OFFICIAL_GUILD_ID` and `DISCORD_DEV_GUILD_ID`, and will not start if both are empty. Set `false` to allow any server |
+| `KOBABOT_PRIVATE` | no | Off by default: the bot runs in any server that invites it. Set `true` to keep it only in `OFFICIAL_GUILD_ID` and `DISCORD_DEV_GUILD_ID` |
 | `DISCORD_DEV_GUILD_ID` | no | Fast command registration to one test guild |
 | `DASHBOARD_PASSWORD` | no | Enables dashboard login sessions + CSRF. Required before binding `DASHBOARD_HOST` off loopback |
 | `DEVELOPER_IDS` | recommended | Comma-separated user IDs with the `developer` tier (`/dev`) |
@@ -193,8 +193,8 @@ attaches it to the parent's payload.
 | `/leaderboards` | player (official sub: `official`) | `referrals`, `official`, `panel` |
 | `/staff` | restricted | `panel`, `recruit` |
 | `/mod` | staff | panel only |
-| `/dev` | developer | `ads`, `guild approve`, `guild revoke`, `guild list`, `directory setup`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `panel` |
-| `/license` | player | `activate`, `manage`, `transfer`, `panel` |
+| `/dev` | developer | `plan assign`, `plan grant`, `panel` |
+| `/plan` | restricted | panel only |
 
 ### Standalone commands (20)
 
