@@ -3914,13 +3914,13 @@ async function main() {
     const assetPaths = [
       ...Object.keys(CARD_BACK_FILES).map((key) => cardBackPath(key)),
       ...Object.keys(TABLE_FILES).map((key) => tablePath(key)),
-      fileURLToPath(new URL('../assets/cards/uno_cards.png', import.meta.url)),
       fileURLToPath(new URL('../assets/cards/table_green.png', import.meta.url)),
       fileURLToPath(new URL('../assets/koba-favicon.png', import.meta.url)),
       fileURLToPath(new URL('../assets/koba-wordmark.png', import.meta.url)),
     ];
     const missingAssets = [...new Set(assetPaths)].filter((file) => !existsSync(file));
     ok('every card back, table and logo file the bot draws with is present', missingAssets.length === 0, missingAssets.map((f) => f.split('/assets/')[1]).join(', '));
+    ok('Colour Clash faces and backs are drawn by the bot, so no third-party card sheet ships', !existsSync(fileURLToPath(new URL('../assets/cards/uno_cards.png', import.meta.url))));
     const suits = ['club', 'diamond', 'heart', 'spade'];
     ok('the playing-card faces are present', suits.every((suit) => existsSync(fileURLToPath(new URL(`../assets/cards/playing/${suit}`, import.meta.url)))));
   }
