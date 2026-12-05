@@ -14,6 +14,8 @@ import {
   resetAutoKitCooldowns,
 } from '../src/services/auto-kit-service.js';
 import { formatKillfeed } from '../src/services/rcon/killfeed.js';
+import { chatLineFromFrame, parseLine } from '../src/services/rcon/parser.js';
+import { RconManager } from '../src/services/rcon/manager.js';
 
 initDatabase();
 ensureGuild({ id: '111', name: 'Test Guild' });
@@ -94,6 +96,47 @@ test('the auto-kit switch and custom messages are respected', async () => {
   assert.equal(autoKitSettings('111').enabled, false);
   assert.equal(await handleAutoKit({ guildId: '111', gamertag: 'Ada', message: 'd11_quick_chat_food', connection: c, now }), null);
   patchGuildSetting('111', 'misc.autoKitsEnabled', true);
+});
+
+test('chat sent as a JSON frame reaches binds like a console chat line', async () => {
+  patchGuildSetting('111', 'misc.kits', [kit('Starter', 'd11_quick_chat_food')]);
+  patchGuildSetting('111', 'misc.autoKit', {
+    deliveredMessage: '{user}, your {kit} kit has been delivered.',
+    cooldownMessage: '{user}, {kit} is on cooldown for another {minutes} min.',
+    cooldownMinutes: 30,
+  });
+  resetAutoKitCooldowns();
+
+  const frame = JSON.stringify({ Channel: 1, Username: 'Ada', Message: 'd11_quick_chat_food' });
+  assert.equal(chatLineFromFrame(frame), '[CHAT TEAM] Ada : d11_quick_chat_food');
+  assert.equal(chatLineFromFrame('{"Channel":0,"Username":"Ada","Message":"hello"}'), '[CHAT GLOBAL] Ada : hello');
+  assert.equal(chatLineFromFrame('Ada : hello'), null, 'plain chat lines are left to the parser');
+  assert.equal(chatLineFromFrame('{"Channel":0}'), null, 'a frame without a speaker is not chat');
+
+  const parsed = parseLine(chatLineFromFrame(frame), { guildId: '111', serverId: 's1' });
+  assert.equal(parsed.kind, 'chat');
+  assert.equal(parsed.channel, 'team');
+  assert.equal(parsed.player.name, 'Ada');
+
+  const events = [];
+  const manager = new RconManager({ client: {} });
+  manager.router = { handle: async (connection, event) => void events.push(event) };
+  manager.handleFrame({ serverId: 's1', guildId: '111' }, { type: 'chat', message: frame, raw: { Type: 'Chat', Message: frame } });
+  assert.equal(events.length, 1, 'the JSON frame produces one chat event');
+  assert.equal(events[0].message, 'd11_quick_chat_food');
+  assert.equal(events[0].player.name, 'Ada');
+
+  const c = connection();
+  const delivered = await handleAutoKit({
+    guildId: '111',
+    serverId: 's1',
+    gamertag: events[0].player.name,
+    message: events[0].message,
+    connection: c,
+    now: Date.now(),
+  });
+  assert.equal(delivered.delivered, true);
+  assert.equal(c.sent[0], 'kit givetoplayer "Starter" "Ada"');
 });
 
 test('message tokens are filled and cannot break the say command', () => {

@@ -7,7 +7,7 @@ import { listEnabledServers } from '../../db/repositories/servers.js';
 import { getTeam, listMembers } from '../../db/repositories/teams.js';
 import { getLink } from '../../db/repositories/links.js';
 import { decryptSecret } from '../../utils/crypto.js';
-import { parseLine, parsePlayerList, parseServerInfo } from './parser.js';
+import { chatLineFromFrame, parseLine, parsePlayerList, parseServerInfo } from './parser.js';
 import { RconConnection } from './client.js';
 import { TelemetryRouter } from './telemetry.js';
 import { createNightVoteTracker } from '../scheduler-service.js';
@@ -147,7 +147,11 @@ export class RconManager extends EventEmitter {
     // Every line also goes to the dashboard's live feed, including lines the event parser does not use.
     if (frame.type === 'chat' || !this.isPollReply(frame)) recordFrame(connection, frame);
     if (frame.type === 'chat') {
-      const event = parseLine(frame.message, { guildId: connection.guildId, serverId: connection.serverId });
+      // Chat arrives as "[CHAT] Name : text" or as a JSON payload inside the
+      // frame; the JSON shape is turned into a console line first, so binds,
+      // !home and !night work on builds that send it.
+      const line = chatLineFromFrame(frame.message) ?? frame.message;
+      const event = parseLine(line, { guildId: connection.guildId, serverId: connection.serverId });
       if (event) this.router.handle(connection, event);
       return;
     }

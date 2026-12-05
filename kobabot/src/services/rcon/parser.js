@@ -34,6 +34,34 @@ export function splitPlayer(raw) {
   return { name: cleaned, externalId: null };
 }
 
+/**
+ * Some console builds send chat as a JSON payload inside the frame's Message
+ * field: {"Channel":1,"Username":"Ada","Message":"d11_quick_chat_food"}.
+ * Turns it into the console line the rest of the parser understands, or null
+ * when the text is not such a frame. Channel 1 is team chat, 2 is server chat.
+ */
+export function chatLineFromFrame(message) {
+  const text = String(message ?? '').trim();
+  if (!text.startsWith('{') || !text.endsWith('}')) return null;
+
+  let frame;
+  try {
+    frame = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!frame || typeof frame !== 'object') return null;
+
+  const name = frame.Username ?? frame.UserName ?? frame.User ?? frame.Gamertag ?? null;
+  const body = frame.Message ?? frame.message ?? null;
+  if (!name || body == null || String(body).trim() === '') return null;
+
+  const channel = Number(frame.Channel);
+  const label = channel === 1 ? 'TEAM' : channel === 2 ? 'SERVER' : 'GLOBAL';
+  const clean = (value) => String(value).replace(/[\r\n]+/g, ' ').trim();
+  return `[CHAT ${label}] ${clean(name)} : ${clean(body)}`;
+}
+
 export function extractCoordinates(line) {
   const match = COORD_PATTERN.exec(String(line ?? ''));
   if (!match) return null;
