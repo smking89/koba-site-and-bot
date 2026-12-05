@@ -2,6 +2,7 @@
   "name": "kobabot",
   "version": "1.0.0",
   "private": false,
+  "license": "MIT",
   "description": "KOBAbot - gaming economy, casino, RCON telemetry and server management bot for Discord.",
   "type": "module",
   "main": "src/index.js",

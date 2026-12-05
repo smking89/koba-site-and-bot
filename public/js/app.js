@@ -59,7 +59,7 @@ const OWNER_AREAS = [
   { id: "billing", label: "Plan & billing", icon: "shop", tabs: [["owner", "Plan & billing"]] },
   { id: "account", label: "Account", icon: "players", tabs: [["account", "Settings"], ["audit", "Audit log"]] },
 ];
-// KOBAbot is KOBA's own private bot now, so its tools are not part of the Business dashboard.
+// KOBAbot is a separate product, so its tools are not part of the Business dashboard.
 const OWNER_VIEWS = new Set(["setup", ...OWNER_AREAS.flatMap((area) => area.tabs.map(([key]) => key))]);
 // Account pages live in the profile menu, not the main menu.
 const OWNER_ACCOUNT = [["account", "Settings"], ["audit", "Audit log"]];
@@ -414,7 +414,7 @@ function chrome() {
   const botPill = document.getElementById("bot-pill");
   // Game servers belong to Business accounts. A player dashboard shows none of this.
   for (const el of [chip, mobileChip, metaOnline, metaWipe]) if (el) el.hidden = !owner;
-  // KOBAbot is private now, so its status pill stays hidden.
+  // KOBAbot is a separate product, so its status pill stays hidden.
   if (botPill) botPill.hidden = true;
   if (owner) {
     const servers = liveInfo.servers ?? [];

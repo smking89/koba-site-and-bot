@@ -795,3 +795,8 @@ routes never answer on the customer host. The UI lives in `admin-ui/`.
 Set it up: add `admin.koba.games` in DNS and Plesk (proxying to the same app), set the
 `ADMIN_*` values in the env file, register `https://admin.koba.games/api/admin/auth/callback`
 as a Discord OAuth redirect, then `npm run admin:check`.
+
+## License
+
+MIT — see [LICENSE](LICENSE). KOBAbot (`kobabot/`) is free to download, run and self-host; the
+platform docs in `kobabot/DEPLOY.md` cover installing it on your own VPS.
