@@ -1,0 +1,8 @@
+The playing cards and the three table felts are drawn by this project:
+
+  node scripts/generate-card-art.js
+
+That writes 52 faces (playing/<suit>/card<Suit>_<rank>.png), three card backs
+(playing/card back/cardBack{Red,Blue,Green}.png) and table_{red,blue,green}.png.
+The script is deterministic, so the same source produces the same art; no
+third-party pack, font or image is bundled here.

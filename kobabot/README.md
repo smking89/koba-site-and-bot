@@ -111,7 +111,28 @@ on purpose: renaming either would break existing installs.)
 
 The shop's item list comes from the tracked `catalog.json` at the repository root. An owner who
 wants their own list can drop an item dump at `src/data/rust-items.json`; it is untracked and
-takes priority when present.
+takes priority when present. The file holds the game's own item definitions, so the field names
+are the ones a Rust item dump uses:
+
+```json
+{
+  "items": [
+    {
+      "Name": "Assault Rifle",
+      "Short Name": "rifle.ak",
+      "Category": "Weapons",
+      "Default Stacksize": "1",
+      "ItemID": -1367281941,
+      "Item Description": "High damage, high recoil.",
+      "image": "https://example.com/rifle.ak.png"
+    }
+  ]
+}
+```
+
+`Name` and `Short Name` are required; the rest is optional. A missing `Category` reads as
+`Misc`, a missing `Default Stacksize` as `1`, and `image` must be an http(s) link (there is no
+local-icon lookup for dump entries). Restart the bot after editing the file.
 
 ## Layout
 
