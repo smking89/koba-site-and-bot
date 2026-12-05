@@ -4,7 +4,7 @@ import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatCoins, truncate } from '../utils/format.js';
-import { autoKitSettings, kitCooldownMinutes } from '../services/auto-kit-service.js';
+import { autoKitSettings, kitCooldownMinutes, kitVariant } from '../services/auto-kit-service.js';
 import { QUICK_CHAT_PHRASES, quickChatLabel, UNBIND_VALUE } from '../config/quick-chat.js';
 
 /** /kit-panel admin surface for registering kits, binds and auto-kit messages. */
@@ -28,7 +28,8 @@ export default {
             truncate(
               kits
                 .map((kit, index) => {
-                  const bind = kit.bind ? ` · ${quickChatLabel(kit.bind)} · ${kitCooldownMinutes(kit, autoKit)}m cooldown` : '';
+                  const after = kitVariant(kit) === 'ammo' ? ' (after ammo)' : '';
+                  const bind = kit.bind ? ` · ${quickChatLabel(kit.bind)}${after} · ${kitCooldownMinutes(kit, autoKit)}m cooldown` : '';
                   return `\`${index + 1}\` **${kit.name}** · ${kit.price ? formatCoins(kit.price) : 'free'} · \`${kit.rconCommand ?? 'no command'}\`${bind}`;
                 })
                 .join('\n'),
@@ -40,7 +41,7 @@ export default {
           value: truncate(
             [
               `Default cooldown: **${autoKit.cooldownMinutes} min**`,
-              `Binds: ${bound.length ? bound.map((kit) => `**${kit.name}** → ${quickChatLabel(kit.bind)}`).join(' · ') : 'none yet, press Bind kit'}`,
+              `Binds: ${bound.length ? bound.map((kit) => `**${kit.name}** → ${quickChatLabel(kit.bind)}${kitVariant(kit) === 'ammo' ? ' (after ammo)' : ''}`).join(' · ') : 'none yet, press Bind kit'}`,
               `Delivered: ${autoKit.deliveredMessage}`,
               `Cooldown: ${autoKit.cooldownMessage}`,
               `Command: \`${autoKit.commandTemplate || 'kit givetoplayer "{kit}" "{user}"'}\``,
@@ -94,6 +95,26 @@ export default {
               ],
             }),
           ),
+          row(
+            stringSelect({
+              id: customId('kit', 'bindvariant', String(index)),
+              placeholder: 'When should it fire?',
+              options: [
+                {
+                  label: 'On the quick chat',
+                  value: 'direct',
+                  description: 'Kits 1\u201322, FREEKIT, FREEKIT2 and VIPKIT',
+                  default: kitVariant(kit) === 'direct',
+                },
+                {
+                  label: 'After "I\'m outta ammo"',
+                  value: 'ammo',
+                  description: 'Kits 23\u201344',
+                  default: kitVariant(kit) === 'ammo',
+                },
+              ],
+            }),
+          ),
           row(button({ id: customId('kit', 'bindcustom', String(index)), label: 'Custom word or code' })),
         );
       }
@@ -105,6 +126,7 @@ export default {
         button({ id: customId('kit', 'add'), label: 'Register kit', style: ButtonStyle.Success }),
         button({ id: customId('kit', 'bind'), label: 'Bind kit', style: ButtonStyle.Primary, disabled: kits.length === 0 }),
         button({ id: customId('kit', 'remove'), label: 'Remove kit', style: ButtonStyle.Danger, disabled: kits.length === 0 }),
+        button({ id: customId('kit', 'map'), label: 'KAOSBOT map', disabled: kits.length === 0 }),
       ),
       row(
         button({ id: customId('kit', 'messages'), label: 'Messages' }),

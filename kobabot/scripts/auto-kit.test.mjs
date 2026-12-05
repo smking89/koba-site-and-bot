@@ -7,9 +7,12 @@ import assert from 'node:assert/strict';
 import { initDatabase } from '../src/db/index.js';
 import { ensureGuild, patchGuildSetting } from '../src/db/repositories/guilds.js';
 import {
+  applyQuickChatMap,
   autoKitFor,
+  autoKitsFor,
   autoKitSettings,
   handleAutoKit,
+  isAmmoSentinel,
   renderAutoKitMessage,
   resetAutoKitCooldowns,
 } from '../src/services/auto-kit-service.js';
@@ -180,6 +183,77 @@ test('a server-wide kit command is used when the kit has none of its own', async
   assert.equal(own.sent[0], 'kit givetoplayer "Starter" "Ada"');
 
   patchGuildSetting('111', 'misc.autoKit', { commandTemplate: '' });
+});
+
+test('one quick chat delivers every kit bound to it', async () => {
+  patchGuildSetting('111', 'misc.kits', [
+    { name: 'ELITEKIT3', price: 0, rconCommand: null, roleId: null, bind: 'd11_quick_chat_i_need_phrase_format scrap', bindVariant: 'direct', cooldownMinutes: 0 },
+    { name: 'ELITEKIT25', price: 0, rconCommand: null, roleId: null, bind: 'd11_quick_chat_i_need_phrase_format scrap', bindVariant: 'direct', cooldownMinutes: 0 },
+    { name: 'ELITEKIT2', price: 0, rconCommand: null, roleId: null, bind: 'd11_quick_chat_i_need_phrase_format high_quality_metal', bindVariant: 'direct', cooldownMinutes: 0 },
+  ]);
+  patchGuildSetting('111', 'misc.autoKit', { cooldownMinutes: 0, commandTemplate: 'kit give {user} {kit}' });
+  resetAutoKitCooldowns();
+  assert.equal(autoKitsFor('111', 'd11_quick_chat_i_need_phrase_format scrap').length, 2);
+  const c = connection();
+  const result = await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: 'd11_quick_chat_i_need_phrase_format scrap', connection: c });
+  assert.equal(result.delivered, true);
+  assert.deepEqual(c.sent.filter((line) => line.startsWith('kit give')).sort(), ['kit give Ada ELITEKIT25', 'kit give Ada ELITEKIT3']);
+});
+
+test('the ammo variant only fires after "I\'m outta ammo"', async () => {
+  const phrase = 'd11_quick_chat_i_need_phrase_format high_quality_metal';
+  patchGuildSetting('111', 'misc.kits', [
+    { name: 'ELITEKIT2', price: 0, rconCommand: null, roleId: null, bind: phrase, bindVariant: 'direct', cooldownMinutes: 0 },
+    { name: 'ELITEKIT24', price: 0, rconCommand: null, roleId: null, bind: phrase, bindVariant: 'ammo', cooldownMinutes: 0 },
+  ]);
+  patchGuildSetting('111', 'misc.autoKit', { cooldownMinutes: 0, commandTemplate: 'kit give {user} {kit}' });
+  resetAutoKitCooldowns();
+
+  assert.ok(isAmmoSentinel("I'm outta ammo"));
+  assert.ok(isAmmoSentinel('Out of ammo'));
+  assert.ok(isAmmoSentinel('d11_quick_chat_combat_slot_6'));
+  assert.equal(isAmmoSentinel(phrase), false);
+
+  const direct = connection();
+  await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: phrase, connection: direct });
+  assert.deepEqual(direct.sent.filter((line) => line.startsWith('kit give')), ['kit give Ada ELITEKIT2']);
+
+  const armed = connection();
+  const sentinel = await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: "I'm outta ammo", connection: armed });
+  assert.equal(sentinel.sentinel, true);
+  assert.equal(armed.sent.length, 0, 'the sentinel posts nothing by itself');
+  const result = await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: phrase, connection: armed });
+  assert.equal(result.variant, 'ammo');
+  assert.deepEqual(armed.sent.filter((line) => line.startsWith('kit give')), ['kit give Ada ELITEKIT24'], 'only the 23-44 kit fires');
+});
+
+test('FREEKIT2 and ELITEKIT6 are never handed out together', async () => {
+  const water = 'd11_quick_chat_i_need_phrase_format water';
+  patchGuildSetting('111', 'misc.kits', [
+    { name: 'FREEKIT2', price: 0, rconCommand: null, roleId: null, bind: water, bindVariant: 'direct', cooldownMinutes: 0 },
+    { name: 'ELITEKIT6', price: 0, rconCommand: null, roleId: null, bind: water, bindVariant: 'direct', cooldownMinutes: 0 },
+  ]);
+  patchGuildSetting('111', 'misc.autoKit', { cooldownMinutes: 0, commandTemplate: 'kit give {user} {kit}' });
+  resetAutoKitCooldowns();
+  const c = connection();
+  const result = await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: water, connection: c });
+  assert.deepEqual(c.sent.filter((line) => line.startsWith('kit give')), ['kit give Ada FREEKIT2']);
+  assert.equal(result.kits.find((entry) => entry.kit === 'ELITEKIT6')?.skipped, 'conflict');
+});
+
+test('applying the KAOSBOT map binds registered kits and reports the rest', () => {
+  patchGuildSetting('111', 'misc.kits', [
+    { name: 'elitekit24', price: 0, rconCommand: null, roleId: null, bind: '', cooldownMinutes: null },
+    { name: 'FREEKIT', price: 0, rconCommand: null, roleId: null, bind: '', cooldownMinutes: null },
+    { name: 'Custom Kit', price: 0, rconCommand: null, roleId: null, bind: '', cooldownMinutes: null },
+  ]);
+  const result = applyQuickChatMap('111');
+  assert.equal(result.bound, 2);
+  assert.ok(result.missing.includes('ELITEKIT1'));
+  const kits = autoKitSettings('111') && autoKitsFor('111', 'd11_quick_chat_i_need_phrase_format high_quality_metal');
+  const mapped = kits.find((entry) => entry.name === 'elitekit24');
+  assert.equal(mapped?.bindVariant, 'ammo', '23-44 kits wait for the ammo line');
+  assert.deepEqual(autoKitsFor('111', 'd11_quick_chat_i_need_phrase_format wood').map((entry) => entry.name), ['FREEKIT']);
 });
 
 test('message tokens are filled and cannot break the say command', () => {

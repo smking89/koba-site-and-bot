@@ -3,7 +3,7 @@ import { getGuildSettings, patchGuildSetting } from '../db/repositories/guilds.j
 import { modal, customId } from '../ui/components.js';
 import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
-import { autoKitSettings } from '../services/auto-kit-service.js';
+import { applyQuickChatMap, autoKitSettings } from '../services/auto-kit-service.js';
 import { quickChatLabel, quickChatPhrase, UNBIND_VALUE } from '../config/quick-chat.js';
 
 const MAX_BIND_LENGTH = 80;
@@ -15,27 +15,27 @@ function normaliseBind(value) {
   return text;
 }
 
-function assertUniqueBind(kits, bind, index) {
-  if (!bind) return;
-  const clash = kits.findIndex((kit, position) => position !== index && String(kit.bind ?? '').trim().toLowerCase() === bind);
-  if (clash >= 0) throw new ValidationError(`**${kits[clash].name}** already uses \`${bind}\`. Give each kit its own bind.`);
-}
+// Several kits may share one quick chat: the KAOSBOT map gives most phrases two
+// or three kits, so a bind is not exclusive.
 
 /** Stores a bind for one kit and returns to the panel with a readable notice. */
-function saveBind(ctx, kits, index, bind, cooldown) {
+function saveBind(ctx, kits, index, bind, cooldown, variant = 'direct') {
   const kit = kits[index];
-  assertUniqueBind(kits, bind, index);
+  const mode = bind && String(variant).toLowerCase() === 'ammo' ? 'ammo' : 'direct';
   const { settings } = patchGuildSetting(
     ctx.guildId,
     'misc.kits',
-    kits.map((entry, position) => (position === index ? { ...entry, bind, cooldownMinutes: cooldown } : entry)),
+    kits.map((entry, position) =>
+      position === index ? { ...entry, bind, bindVariant: bind ? mode : null, cooldownMinutes: cooldown } : entry,
+    ),
     { actorId: ctx.userId },
   );
   ctx.guildConfig = settings;
   if (!bind) return ctx.panel('kit-panel', { notice: `**${kit.name}** is no longer bound to a quick chat.` });
   const source = quickChatPhrase(bind) ? `quick chat **${quickChatLabel(bind)}**` : `\`${bind}\``;
+  const after = mode === 'ammo' ? ' after **I\'m outta ammo**' : '';
   return ctx.panel('kit-panel', {
-    notice: `**${kit.name}** now delivers on ${source}${cooldown === null ? '' : `, once every ${cooldown} min`}.`,
+    notice: `**${kit.name}** now delivers on ${source}${after}${cooldown === null ? '' : `, once every ${cooldown} min`}.`,
   });
 }
 
@@ -78,7 +78,6 @@ export default {
 
       const price = parseIntStrict(ctx.option('price'), { min: 0, max: 10_000_000, label: 'price' });
       const bind = normaliseBind(ctx.option('bind'));
-      assertUniqueBind(kits, bind, kits.length);
       const kit = {
         name: String(ctx.option('name')).trim(),
         price,
@@ -150,7 +149,25 @@ export default {
       if (value === UNBIND_VALUE) return saveBind(ctx, kits, index, '', kit.cooldownMinutes ?? null);
       const phrase = quickChatPhrase(value);
       if (!phrase) throw new ValidationError('Choose a quick chat from the menu.');
-      return saveBind(ctx, kits, index, phrase.id, kit.cooldownMinutes ?? null);
+      return saveBind(ctx, kits, index, phrase.id, kit.cooldownMinutes ?? null, kit.bindVariant);
+    }
+
+    if (action === 'bindvariant') {
+      const index = Number(ctx.args?.[1]);
+      const kit = kits[index];
+      if (!kit) throw new ValidationError('That kit no longer exists. Open the panel again.');
+      if (!kit.bind) throw new ValidationError('Bind a quick chat first, then choose when it fires.');
+      const variant = String(ctx.values?.[0] ?? '') === 'ammo' ? 'ammo' : 'direct';
+      return saveBind(ctx, kits, index, kit.bind, kit.cooldownMinutes ?? null, variant);
+    }
+
+    if (action === 'map') {
+      const { bound, missing } = applyQuickChatMap(ctx.guildId, { actorId: ctx.userId });
+      const lines = [`Applied the KAOSBOT map to **${bound}** kit${bound === 1 ? '' : 's'}.`];
+      if (missing.length > 0) {
+        lines.push(`Not registered on this server: ${missing.map((name) => `\`${name}\``).join(', ')}.`);
+      }
+      return ctx.panel('kit-panel', { notice: lines.join(' ') });
     }
 
     if (action === 'bindcustom') {
