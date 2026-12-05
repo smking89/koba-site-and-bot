@@ -13,6 +13,10 @@ import { gridRef } from '../../utils/format.js';
  *   "Cargo Ship spawned" / "Supply Drop inbound"
  */
 export const NPC_PATTERN = /\b(scientist|bear|wolf|boar|stag|chicken|helicopter|patrol|bradley|tank|npc)\b/i;
+// Console lines sometimes name an entity instead of a player: a bare entity id
+// ("7029400 was killed by Alice") or a prefab ("assets/prefabs/npc/bear/bear.prefab",
+// "minicopter.entity"). Those deaths are NPC/PvE, so they follow killfeed.showNpc.
+export const ENTITY_NAME_PATTERN = /^(?:\d{4,}|assets\/.+|.+\.(?:entity|prefab))$/i;
 export const STRUCTURE_PATTERN = /\b(wall|door|foundation|roof|floor|gate|turret|tc|cupboard|box|furnace|sleeping bag|bed)\b/i;
 
 const COORD_PATTERN = /\(?\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*,\s*(-?\d{1,4}(?:\.\d+)?)\s*\)?/;
@@ -59,8 +63,13 @@ export function prettyWeapon(raw) {
   return aliases[cleaned] ?? cleaned;
 }
 
+export function isEntityName(name) {
+  return ENTITY_NAME_PATTERN.test(String(name ?? '').trim());
+}
+
 export function isNpc(name) {
-  return NPC_PATTERN.test(String(name ?? ''));
+  const value = String(name ?? '').trim();
+  return isEntityName(value) || NPC_PATTERN.test(value);
 }
 
 const KILL_PATTERNS = [

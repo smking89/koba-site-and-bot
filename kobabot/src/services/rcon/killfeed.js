@@ -2,7 +2,7 @@ import { getGuildSettings } from '../../db/repositories/guilds.js';
 import { ChannelType } from 'discord.js';
 import { getLinkByGamertag } from '../../db/repositories/links.js';
 import { getTeam, getTeamForUser } from '../../db/repositories/teams.js';
-import { escapeDiscordText, gridRef, truncate } from '../../utils/format.js';
+import { escapeDiscordText, gridRef, stripRichText, truncate } from '../../utils/format.js';
 import { COLORS } from '../../config/constants.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { iconAttachment, iconUrl } from '../../ui/badge-assets.js';
@@ -180,7 +180,9 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
     time: `<t:${Math.floor((event.at ?? Date.now()) / 1000)}:t>`,
   };
 
-  let template = layout ?? config.killfeed.layout ?? '{killer} killed {victim}';
+  // Owners often paste a game-chat death message, colour tags and all. Discord
+  // shows those tags literally, so they are removed from the layout itself.
+  let template = stripRichText(layout ?? config.killfeed.layout ?? '{killer} killed {victim}');
 
   // Accept {clan}, [clan] and [{clan}] styles, but never leave an empty "[]"
   // behind when a player has no team.
@@ -188,12 +190,14 @@ export function formatKillfeed(event, { settings, serverLabel = 'server', identi
   if (!killerClan) template = template.replaceAll('[killer_clan]', '');
   if (!victimClan) template = template.replaceAll('[victim_clan]', '');
 
-  return applyPlaceholders(template, replacements)
-    // A player without a clan must never leave a stray "[]" behind, whichever
-    // token style the template used.
-    .replaceAll('[]', '')
-    .replaceAll(/\s{2,}/g, ' ')
-    .trim();
+  return stripRichText(
+    applyPlaceholders(template, replacements)
+      // A player without a clan must never leave a stray "[]" behind, whichever
+      // token style the template used.
+      .replaceAll('[]', '')
+      .replaceAll(/\s{2,}/g, ' ')
+      .trim(),
+  );
 }
 
 export function distanceBetween(a, b) {

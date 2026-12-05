@@ -468,8 +468,15 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   misc: {
     autoKitsEnabled: true,
     playtimeCoinsEnabled: true,
-    // Kits registered from /kit-panel: [{ name, price, rconCommand, roleId }]
+    // Kits registered from /kit-panel: [{ name, price, rconCommand, roleId, bind, cooldownMinutes }].
+    // A kit with a `bind` (a quick-chat phrase or a typed word) is delivered in game when a player sends it.
     kits: [],
+    // Auto-kit replies, posted in game chat. Tokens: {user}, {kit}, {minutes}.
+    autoKit: {
+      deliveredMessage: '{user}, your {kit} kit has been delivered.',
+      cooldownMessage: '{user}, {kit} is on cooldown for another {minutes} min.',
+      cooldownMinutes: 30,
+    },
     // Custom mini-games (kept for existing saved settings).
     customGames: [],
     orpAppearance: {

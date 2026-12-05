@@ -40,11 +40,35 @@ export function truncate(text, max = 1024) {
 }
 
 /**
+ * Rust's RichText markup ("<Color=red>", "</color>", "<size=20>") belongs to
+ * game chat. Owners paste game-chat kill messages into the killfeed editor, so
+ * the tags are removed instead of being posted to Discord.
+ */
+export function stripRichText(value) {
+  return String(value ?? '')
+    .replaceAll(/<\/?(?:color|size|material|alpha|font|b|i|u)(?:\s*=\s*[^<>]*)?>/gi, '')
+    .replaceAll('</>', '')
+    .replaceAll('\u0000', '');
+}
+
+/**
+ * Server labels are typed by owners and often pasted from the game console,
+ * colour tags and all ("<Color=red> Lost Red Nights <Color=Green>"). Strip the
+ * markup so every feed shows the label the way the console does.
+ */
+export function cleanServerLabel(value, fallback = 'server') {
+  const text = stripRichText(String(value ?? ''))
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+  return text || fallback;
+}
+
+/**
  * Player and clan names are untrusted input. Escape Discord markdown and
  * break mention syntax without changing the visible name.
  */
 export function escapeDiscordText(value) {
-  return String(value ?? '')
+  return stripRichText(value)
     .replaceAll('\\', '\\\\')
     .replaceAll(/([*_`~|>])/g, '\\$1')
     .replaceAll('@everyone', '@\u200beveryone')
