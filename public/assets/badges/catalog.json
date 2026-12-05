@@ -4,7 +4,7 @@
     "name": "Business",
     "family": "role",
     "how": "Runs a server with a KOBA Business account.",
-    "art": "svg/business.svg",
+    "art": "business.svg",
     "source": "community-light"
   },
   {
@@ -12,7 +12,7 @@
     "name": "Business (dark)",
     "family": "role",
     "how": "The Business badge, for light backgrounds.",
-    "art": "svg/business-dark.svg",
+    "art": "business-dark.svg",
     "source": "community-dark"
   },
   {
@@ -20,7 +20,7 @@
     "name": "Developer",
     "family": "role",
     "how": "Builds with the KOBA API.",
-    "art": "svg/developer.svg",
+    "art": "developer.svg",
     "source": "active-developer"
   },
   {
@@ -28,7 +28,7 @@
     "name": "KOBA Staff",
     "family": "role",
     "how": "A member of the KOBA team.",
-    "art": "svg/koba-staff.svg",
+    "art": "koba-staff.svg",
     "source": "koba-own"
   },
   {
@@ -36,7 +36,7 @@
     "name": "KOBAbot Developer",
     "family": "role",
     "how": "Helps build KOBAbot.",
-    "art": "svg/kobabot-developer.svg",
+    "art": "kobabot-developer.svg",
     "source": "koba-own"
   },
   {
@@ -44,7 +44,7 @@
     "name": "Moderator",
     "family": "role",
     "how": "Moderates a KOBA server.",
-    "art": "svg/moderator.svg",
+    "art": "moderator.svg",
     "source": "koba-own"
   },
   {
@@ -52,7 +52,7 @@
     "name": "Server Staff",
     "family": "role",
     "how": "Staff on a KOBA server.",
-    "art": "svg/server-staff.svg",
+    "art": "server-staff.svg",
     "source": "staff"
   },
   {
@@ -60,7 +60,7 @@
     "name": "Founder",
     "family": "founder",
     "how": "One of the first ten owners to take a Founder lifetime plan.",
-    "art": "svg/founder.svg",
+    "art": "founder.svg",
     "source": "crown"
   },
   {
@@ -68,7 +68,7 @@
     "name": "Lifetime Max",
     "family": "membership",
     "how": "Owns KOBA Max for life.",
-    "art": "svg/lifetime-max.svg",
+    "art": "lifetime-max.svg",
     "source": "koba-own"
   },
   {
@@ -76,7 +76,7 @@
     "name": "Lifetime Pro",
     "family": "membership",
     "how": "Owns KOBA Pro for life.",
-    "art": "svg/lifetime-pro.svg",
+    "art": "lifetime-pro.svg",
     "source": "koba-own"
   },
   {
@@ -84,7 +84,7 @@
     "name": "Max",
     "family": "membership",
     "how": "Subscribed to KOBA Max.",
-    "art": "svg/max.svg",
+    "art": "max.svg",
     "source": "koba-own"
   },
   {
@@ -92,7 +92,7 @@
     "name": "Pro",
     "family": "membership",
     "how": "Subscribed to KOBA Pro.",
-    "art": "svg/pro.svg",
+    "art": "pro.svg",
     "source": "koba-own"
   },
   {
@@ -100,7 +100,7 @@
     "name": "Bronze Supporter",
     "family": "tenure",
     "how": "On a paid plan for 1 month.",
-    "art": "svg/tenure-1.svg",
+    "art": "tenure-1.svg",
     "source": "bronze"
   },
   {
@@ -108,7 +108,7 @@
     "name": "Platinum Supporter",
     "family": "tenure",
     "how": "On a paid plan for 1 year.",
-    "art": "svg/tenure-12.svg",
+    "art": "tenure-12.svg",
     "source": "platinum"
   },
   {
@@ -116,7 +116,7 @@
     "name": "Diamond Supporter",
     "family": "tenure",
     "how": "On a paid plan for 2 years.",
-    "art": "svg/tenure-24.svg",
+    "art": "tenure-24.svg",
     "source": "diamond"
   },
   {
@@ -124,7 +124,7 @@
     "name": "Silver Supporter",
     "family": "tenure",
     "how": "On a paid plan for 3 months.",
-    "art": "svg/tenure-3.svg",
+    "art": "tenure-3.svg",
     "source": "silver"
   },
   {
@@ -132,7 +132,7 @@
     "name": "Emerald Supporter",
     "family": "tenure",
     "how": "On a paid plan for 3 years.",
-    "art": "svg/tenure-36.svg",
+    "art": "tenure-36.svg",
     "source": "emerald"
   },
   {
@@ -140,7 +140,7 @@
     "name": "Ruby Supporter",
     "family": "tenure",
     "how": "On a paid plan for 4 years.",
-    "art": "svg/tenure-48.svg",
+    "art": "tenure-48.svg",
     "source": "ruby"
   },
   {
@@ -148,7 +148,7 @@
     "name": "Gold Supporter",
     "family": "tenure",
     "how": "On a paid plan for 6 months.",
-    "art": "svg/tenure-6.svg",
+    "art": "tenure-6.svg",
     "source": "gold"
   },
   {
@@ -156,7 +156,7 @@
     "name": "Opal Supporter",
     "family": "tenure",
     "how": "On a paid plan for 5 years.",
-    "art": "svg/tenure-60.svg",
+    "art": "tenure-60.svg",
     "source": "opal"
   },
   {
@@ -164,7 +164,7 @@
     "name": "Seed",
     "family": "loyalty",
     "how": "Joined KOBA.",
-    "art": "svg/loyal-0.svg",
+    "art": "loyal-0.svg",
     "source": "seed"
   },
   {
@@ -172,7 +172,7 @@
     "name": "Sprout",
     "family": "loyalty",
     "how": "A KOBA member for 1 month.",
-    "art": "svg/loyal-1.svg",
+    "art": "loyal-1.svg",
     "source": "sprout"
   },
   {
@@ -180,7 +180,7 @@
     "name": "Redwood",
     "family": "loyalty",
     "how": "A KOBA member for 1 year.",
-    "art": "svg/loyal-12.svg",
+    "art": "loyal-12.svg",
     "source": "redwood"
   },
   {
@@ -188,7 +188,7 @@
     "name": "Bud",
     "family": "loyalty",
     "how": "A KOBA member for 2 months.",
-    "art": "svg/loyal-2.svg",
+    "art": "loyal-2.svg",
     "source": "bud"
   },
   {
@@ -196,7 +196,7 @@
     "name": "Sequoia",
     "family": "loyalty",
     "how": "A KOBA member for 2 years.",
-    "art": "svg/loyal-24.svg",
+    "art": "loyal-24.svg",
     "source": "sequoia"
   },
   {
@@ -204,7 +204,7 @@
     "name": "Sapling",
     "family": "loyalty",
     "how": "A KOBA member for 3 months.",
-    "art": "svg/loyal-3.svg",
+    "art": "loyal-3.svg",
     "source": "sapling"
   },
   {
@@ -212,7 +212,7 @@
     "name": "Bristlecone",
     "family": "loyalty",
     "how": "A KOBA member for 3 years.",
-    "art": "svg/loyal-36.svg",
+    "art": "loyal-36.svg",
     "source": "bristlecone"
   },
   {
@@ -220,7 +220,7 @@
     "name": "Stromatolite",
     "family": "loyalty",
     "how": "A KOBA member for 4 years.",
-    "art": "svg/loyal-48.svg",
+    "art": "loyal-48.svg",
     "source": "stromatolite"
   },
   {
@@ -228,7 +228,7 @@
     "name": "Blossom",
     "family": "loyalty",
     "how": "A KOBA member for 6 months.",
-    "art": "svg/loyal-6.svg",
+    "art": "loyal-6.svg",
     "source": "blossom"
   },
   {
@@ -236,7 +236,7 @@
     "name": "Primordial",
     "family": "loyalty",
     "how": "A KOBA member for 5 years.",
-    "art": "svg/loyal-60.svg",
+    "art": "loyal-60.svg",
     "source": "primordial"
   },
   {
@@ -244,7 +244,7 @@
     "name": "Server Supporter 1",
     "family": "supporter",
     "how": "Backed a KOBA server for 1 month.",
-    "art": "svg/supporter-1.svg",
+    "art": "supporter-1.svg",
     "source": "koba-own"
   },
   {
@@ -252,7 +252,7 @@
     "name": "Server Supporter 2",
     "family": "supporter",
     "how": "Backed a KOBA server for 2 months.",
-    "art": "svg/supporter-2.svg",
+    "art": "supporter-2.svg",
     "source": "koba-own"
   },
   {
@@ -260,7 +260,7 @@
     "name": "Server Supporter 3",
     "family": "supporter",
     "how": "Backed a KOBA server for 3 months.",
-    "art": "svg/supporter-3.svg",
+    "art": "supporter-3.svg",
     "source": "koba-own"
   },
   {
@@ -268,7 +268,7 @@
     "name": "Server Supporter 4",
     "family": "supporter",
     "how": "Backed a KOBA server for 6 months.",
-    "art": "svg/supporter-4.svg",
+    "art": "supporter-4.svg",
     "source": "koba-own"
   },
   {
@@ -276,7 +276,7 @@
     "name": "Server Supporter 5",
     "family": "supporter",
     "how": "Backed a KOBA server for 9 months.",
-    "art": "svg/supporter-5.svg",
+    "art": "supporter-5.svg",
     "source": "koba-own"
   },
   {
@@ -284,7 +284,7 @@
     "name": "Server Supporter 6",
     "family": "supporter",
     "how": "Backed a KOBA server for 1 year.",
-    "art": "svg/supporter-6.svg",
+    "art": "supporter-6.svg",
     "source": "koba-own"
   },
   {
@@ -292,7 +292,7 @@
     "name": "Server Supporter 7",
     "family": "supporter",
     "how": "Backed a KOBA server for 15 months.",
-    "art": "svg/supporter-7.svg",
+    "art": "supporter-7.svg",
     "source": "koba-own"
   },
   {
@@ -300,7 +300,7 @@
     "name": "Server Supporter 8",
     "family": "supporter",
     "how": "Backed a KOBA server for 18 months.",
-    "art": "svg/supporter-8.svg",
+    "art": "supporter-8.svg",
     "source": "koba-own"
   },
   {
@@ -308,7 +308,7 @@
     "name": "Server Supporter 9",
     "family": "supporter",
     "how": "Backed a KOBA server for 2 years.",
-    "art": "svg/supporter-9.svg",
+    "art": "supporter-9.svg",
     "source": "koba-own"
   },
   {
@@ -316,7 +316,7 @@
     "name": "Adventurer",
     "family": "rivals-title",
     "how": "Reached Rivals level 35.",
-    "art": "svg/rivals-adventurer.svg",
+    "art": "rivals-adventurer.svg",
     "source": "adventurer"
   },
   {
@@ -324,7 +324,7 @@
     "name": "Casual",
     "family": "rivals-title",
     "how": "Reached Rivals level 10.",
-    "art": "svg/rivals-casual.svg",
+    "art": "rivals-casual.svg",
     "source": "casual"
   },
   {
@@ -332,7 +332,7 @@
     "name": "Committed",
     "family": "rivals-title",
     "how": "Reached Rivals level 60.",
-    "art": "svg/rivals-committed.svg",
+    "art": "rivals-committed.svg",
     "source": "committed"
   },
   {
@@ -340,7 +340,7 @@
     "name": "Dabbler",
     "family": "rivals-title",
     "how": "Reached Rivals level 25.",
-    "art": "svg/rivals-dabbler.svg",
+    "art": "rivals-dabbler.svg",
     "source": "dabbler"
   },
   {
@@ -348,7 +348,7 @@
     "name": "Dedicated",
     "family": "rivals-title",
     "how": "Reached Rivals level 55.",
-    "art": "svg/rivals-dedicated.svg",
+    "art": "rivals-dedicated.svg",
     "source": "dedicated"
   },
   {
@@ -356,7 +356,7 @@
     "name": "Devoted",
     "family": "rivals-title",
     "how": "Reached Rivals level 65.",
-    "art": "svg/rivals-devoted.svg",
+    "art": "rivals-devoted.svg",
     "source": "devoted"
   },
   {
@@ -364,7 +364,7 @@
     "name": "Enthusiast",
     "family": "rivals-title",
     "how": "Reached Rivals level 50.",
-    "art": "svg/rivals-enthusiast.svg",
+    "art": "rivals-enthusiast.svg",
     "source": "enthusiast"
   },
   {
@@ -372,7 +372,7 @@
     "name": "Eternal",
     "family": "rivals-title",
     "how": "Reached Rivals level 135.",
-    "art": "svg/rivals-eternal.svg",
+    "art": "rivals-eternal.svg",
     "source": "eternal"
   },
   {
@@ -380,7 +380,7 @@
     "name": "Explorer",
     "family": "rivals-title",
     "how": "Reached Rivals level 30.",
-    "art": "svg/rivals-explorer.svg",
+    "art": "rivals-explorer.svg",
     "source": "explorer"
   },
   {
@@ -388,7 +388,7 @@
     "name": "Fledgling",
     "family": "rivals-title",
     "how": "Reached Rivals level 5.",
-    "art": "svg/rivals-fledgling.svg",
+    "art": "rivals-fledgling.svg",
     "source": "fledgling"
   },
   {
@@ -396,7 +396,7 @@
     "name": "Headliner",
     "family": "rivals-title",
     "how": "Reached Rivals level 100.",
-    "art": "svg/rivals-headliner.svg",
+    "art": "rivals-headliner.svg",
     "source": "headliner"
   },
   {
@@ -404,7 +404,7 @@
     "name": "Ironclad",
     "family": "rivals-title",
     "how": "Reached Rivals level 80.",
-    "art": "svg/rivals-ironclad.svg",
+    "art": "rivals-ironclad.svg",
     "source": "ironclad"
   },
   {
@@ -412,7 +412,7 @@
     "name": "Maverick",
     "family": "rivals-title",
     "how": "Reached Rivals level 110.",
-    "art": "svg/rivals-maverick.svg",
+    "art": "rivals-maverick.svg",
     "source": "maverick"
   },
   {
@@ -420,7 +420,7 @@
     "name": "Newcomer",
     "family": "rivals-title",
     "how": "Reached Rivals level 1.",
-    "art": "svg/rivals-newcomer.svg",
+    "art": "rivals-newcomer.svg",
     "source": "newcomer"
   },
   {
@@ -428,7 +428,7 @@
     "name": "Phenomenon",
     "family": "rivals-title",
     "how": "Reached Rivals level 120.",
-    "art": "svg/rivals-phenomenon.svg",
+    "art": "rivals-phenomenon.svg",
     "source": "phenomenon"
   },
   {
@@ -436,7 +436,7 @@
     "name": "Polymath",
     "family": "rivals-title",
     "how": "Reached Rivals level 125.",
-    "art": "svg/rivals-polymath.svg",
+    "art": "rivals-polymath.svg",
     "source": "polymath"
   },
   {
@@ -444,7 +444,7 @@
     "name": "Ranger",
     "family": "rivals-title",
     "how": "Reached Rivals level 40.",
-    "art": "svg/rivals-ranger.svg",
+    "art": "rivals-ranger.svg",
     "source": "ranger"
   },
   {
@@ -452,7 +452,7 @@
     "name": "Recreational",
     "family": "rivals-title",
     "how": "Reached Rivals level 15.",
-    "art": "svg/rivals-recreational.svg",
+    "art": "rivals-recreational.svg",
     "source": "recreational"
   },
   {
@@ -460,7 +460,7 @@
     "name": "Sampler",
     "family": "rivals-title",
     "how": "Reached Rivals level 20.",
-    "art": "svg/rivals-sampler.svg",
+    "art": "rivals-sampler.svg",
     "source": "sampler"
   },
   {
@@ -468,7 +468,7 @@
     "name": "Seasoned",
     "family": "rivals-title",
     "how": "Reached Rivals level 75.",
-    "art": "svg/rivals-seasoned.svg",
+    "art": "rivals-seasoned.svg",
     "source": "seasoned"
   },
   {
@@ -476,7 +476,7 @@
     "name": "Serious",
     "family": "rivals-title",
     "how": "Reached Rivals level 70.",
-    "art": "svg/rivals-serious.svg",
+    "art": "rivals-serious.svg",
     "source": "serious"
   },
   {
@@ -484,7 +484,7 @@
     "name": "Standout",
     "family": "rivals-title",
     "how": "Reached Rivals level 90.",
-    "art": "svg/rivals-standout.svg",
+    "art": "rivals-standout.svg",
     "source": "standout"
   },
   {
@@ -492,7 +492,7 @@
     "name": "Star",
     "family": "rivals-title",
     "how": "Reached Rivals level 95.",
-    "art": "svg/rivals-star.svg",
+    "art": "rivals-star.svg",
     "source": "star"
   },
   {
@@ -500,7 +500,7 @@
     "name": "Trendsetter",
     "family": "rivals-title",
     "how": "Reached Rivals level 105.",
-    "art": "svg/rivals-trendsetter.svg",
+    "art": "rivals-trendsetter.svg",
     "source": "trendsetter"
   },
   {
@@ -508,7 +508,7 @@
     "name": "Universalist",
     "family": "rivals-title",
     "how": "Reached Rivals level 130.",
-    "art": "svg/rivals-universalist.svg",
+    "art": "rivals-universalist.svg",
     "source": "universalist"
   },
   {
@@ -516,7 +516,7 @@
     "name": "Unshakeable",
     "family": "rivals-title",
     "how": "Reached Rivals level 85.",
-    "art": "svg/rivals-unshakeable.svg",
+    "art": "rivals-unshakeable.svg",
     "source": "unshakeable"
   },
   {
@@ -524,7 +524,7 @@
     "name": "Visionary",
     "family": "rivals-title",
     "how": "Reached Rivals level 115.",
-    "art": "svg/rivals-visionary.svg",
+    "art": "rivals-visionary.svg",
     "source": "visionary"
   },
   {
@@ -532,7 +532,7 @@
     "name": "Voyager",
     "family": "rivals-title",
     "how": "Reached Rivals level 45.",
-    "art": "svg/rivals-voyager.svg",
+    "art": "rivals-voyager.svg",
     "source": "voyager"
   },
   {
@@ -540,7 +540,7 @@
     "name": "Event Crew",
     "family": "squad",
     "how": "Helps run KOBA community events.",
-    "art": "svg/event-crew.svg",
+    "art": "event-crew.svg",
     "source": "koba-own"
   },
   {
@@ -548,7 +548,7 @@
     "name": "King of the Hill",
     "family": "squad",
     "how": "Won a King of the Hill event.",
-    "art": "svg/king-of-the-hill.svg",
+    "art": "king-of-the-hill.svg",
     "source": "koba-own"
   },
   {
@@ -556,7 +556,7 @@
     "name": "Builders",
     "family": "squad",
     "how": "Joined the Builders squad.",
-    "art": "svg/squad-builders.svg",
+    "art": "squad-builders.svg",
     "source": "koba-own"
   },
   {
@@ -564,7 +564,7 @@
     "name": "Squad Champion",
     "family": "squad",
     "how": "Top of your squad in a season.",
-    "art": "svg/squad-champion.svg",
+    "art": "squad-champion.svg",
     "source": "koba-own"
   },
   {
@@ -572,7 +572,7 @@
     "name": "Farmers",
     "family": "squad",
     "how": "Joined the Farmers squad.",
-    "art": "svg/squad-farmers.svg",
+    "art": "squad-farmers.svg",
     "source": "koba-own"
   },
   {
@@ -580,7 +580,7 @@
     "name": "Raiders",
     "family": "squad",
     "how": "Joined the Raiders squad.",
-    "art": "svg/squad-raiders.svg",
+    "art": "squad-raiders.svg",
     "source": "koba-own"
   },
   {
@@ -588,7 +588,7 @@
     "name": "Breakout",
     "family": "recognition",
     "how": "A fast-rising player or server.",
-    "art": "svg/breakout.svg",
+    "art": "breakout.svg",
     "source": "breakout"
   },
   {
@@ -596,7 +596,7 @@
     "name": "Bug Hunter",
     "family": "recognition",
     "how": "Found and reported a bug that KOBA fixed.",
-    "art": "svg/bug-hunter.svg",
+    "art": "bug-hunter.svg",
     "source": "koba-own"
   },
   {
@@ -604,7 +604,7 @@
     "name": "Elite Bug Hunter",
     "family": "recognition",
     "how": "Reported many bugs KOBA fixed.",
-    "art": "svg/bug-hunter-gold.svg",
+    "art": "bug-hunter-gold.svg",
     "source": "koba-own"
   },
   {
@@ -612,7 +612,7 @@
     "name": "Collector",
     "family": "recognition",
     "how": "Collected every badge from an event.",
-    "art": "svg/collector.svg",
+    "art": "collector.svg",
     "source": "orb"
   },
   {
@@ -620,7 +620,7 @@
     "name": "Early Supporter",
     "family": "recognition",
     "how": "Supported KOBA in its first months.",
-    "art": "svg/early-supporter.svg",
+    "art": "early-supporter.svg",
     "source": "koba-own"
   },
   {
@@ -628,7 +628,7 @@
     "name": "New Here",
     "family": "recognition",
     "how": "Joined KOBA this week.",
-    "art": "svg/new-here.svg",
+    "art": "new-here.svg",
     "source": "new-here"
   },
   {
@@ -636,7 +636,7 @@
     "name": "Partner",
     "family": "recognition",
     "how": "A KOBA partner creator.",
-    "art": "svg/partner.svg",
+    "art": "partner.svg",
     "source": "koba-own"
   },
   {
@@ -644,7 +644,7 @@
     "name": "Sensation",
     "family": "recognition",
     "how": "Trending on Rivals this week.",
-    "art": "svg/sensation.svg",
+    "art": "sensation.svg",
     "source": "sensation"
   },
   {
@@ -652,7 +652,7 @@
     "name": "Commands",
     "family": "server",
     "how": "Uses KOBAbot slash commands.",
-    "art": "svg/commands.svg",
+    "art": "commands.svg",
     "source": "supports-commands"
   },
   {
@@ -660,7 +660,7 @@
     "name": "Partner Server",
     "family": "server",
     "how": "An official KOBA partner server.",
-    "art": "svg/partner-server.svg",
+    "art": "partner-server.svg",
     "source": "koba-own"
   },
   {
@@ -668,7 +668,7 @@
     "name": "Protected Server",
     "family": "server",
     "how": "Runs KOBAbot moderation and protection.",
-    "art": "svg/protected.svg",
+    "art": "protected.svg",
     "source": "automod"
   },
   {
@@ -676,7 +676,7 @@
     "name": "Basic Server",
     "family": "server",
     "how": "A server on KOBA Basic.",
-    "art": "svg/server-basic.svg",
+    "art": "server-basic.svg",
     "source": "koba-own"
   },
   {
@@ -684,7 +684,7 @@
     "name": "Featured Server",
     "family": "server",
     "how": "Featured in the KOBA server directory.",
-    "art": "svg/server-featured.svg",
+    "art": "server-featured.svg",
     "source": "koba-own"
   },
   {
@@ -692,7 +692,7 @@
     "name": "Listed Server",
     "family": "server",
     "how": "Listed in the KOBA and Rivals server directory.",
-    "art": "svg/server-listed.svg",
+    "art": "server-listed.svg",
     "source": "koba-own"
   },
   {
@@ -700,7 +700,7 @@
     "name": "Listed Server (dark)",
     "family": "server",
     "how": "The Listed badge, for light backgrounds.",
-    "art": "svg/server-listed-dark.svg",
+    "art": "server-listed-dark.svg",
     "source": "koba-own"
   },
   {
@@ -708,7 +708,7 @@
     "name": "Max Server",
     "family": "server",
     "how": "A server on KOBA Max.",
-    "art": "svg/server-max.svg",
+    "art": "server-max.svg",
     "source": "koba-own"
   },
   {
@@ -716,7 +716,7 @@
     "name": "Max Server (light)",
     "family": "server",
     "how": "The Max server plate, for dark headers.",
-    "art": "svg/server-max-light.svg",
+    "art": "server-max-light.svg",
     "source": "koba-own"
   },
   {
@@ -724,7 +724,7 @@
     "name": "Max Server+",
     "family": "server",
     "how": "A Max server with extra servers.",
-    "art": "svg/server-max-plus.svg",
+    "art": "server-max-plus.svg",
     "source": "koba-own"
   },
   {
@@ -732,7 +732,7 @@
     "name": "Max Server+ (light)",
     "family": "server",
     "how": "The Max+ plate, for dark headers.",
-    "art": "svg/server-max-plus-light.svg",
+    "art": "server-max-plus-light.svg",
     "source": "koba-own"
   },
   {
@@ -740,7 +740,7 @@
     "name": "Pro Server",
     "family": "server",
     "how": "A server on KOBA Pro.",
-    "art": "svg/server-pro.svg",
+    "art": "server-pro.svg",
     "source": "koba-own"
   },
   {
@@ -748,7 +748,7 @@
     "name": "Spotlight Server",
     "family": "server",
     "how": "In the directory spotlight this week.",
-    "art": "svg/server-spotlight.svg",
+    "art": "server-spotlight.svg",
     "source": "koba-own"
   },
   {
@@ -756,7 +756,7 @@
     "name": "Verified",
     "family": "server",
     "how": "A server or creator verified by KOBA.",
-    "art": "svg/verified.svg",
+    "art": "verified.svg",
     "source": "koba-own"
   },
   {
@@ -764,7 +764,7 @@
     "name": "Lootbox",
     "family": "event",
     "how": "Opened an event lootbox.",
-    "art": "svg/lootbox.svg",
+    "art": "lootbox.svg",
     "source": "koba-own"
   },
   {
@@ -772,7 +772,7 @@
     "name": "Crystal",
     "family": "collectible",
     "how": "Collected at a KOBA event: Crystal.",
-    "art": "svg/collectible-01.svg",
+    "art": "collectible-01.svg",
     "source": "1"
   },
   {
@@ -780,7 +780,7 @@
     "name": "Bolt",
     "family": "collectible",
     "how": "Collected at a KOBA event: Bolt.",
-    "art": "svg/collectible-02.svg",
+    "art": "collectible-02.svg",
     "source": "2"
   },
   {
@@ -788,7 +788,7 @@
     "name": "Snowflake",
     "family": "collectible",
     "how": "Collected at a KOBA event: Snowflake.",
-    "art": "svg/collectible-03.svg",
+    "art": "collectible-03.svg",
     "source": "3"
   },
   {
@@ -796,7 +796,7 @@
     "name": "Cube",
     "family": "collectible",
     "how": "Collected at a KOBA event: Cube.",
-    "art": "svg/collectible-04.svg",
+    "art": "collectible-04.svg",
     "source": "4"
   },
   {
@@ -804,7 +804,7 @@
     "name": "Mushroom",
     "family": "collectible",
     "how": "Collected at a KOBA event: Mushroom.",
-    "art": "svg/collectible-05.svg",
+    "art": "collectible-05.svg",
     "source": "5"
   },
   {
@@ -812,7 +812,7 @@
     "name": "Swirl",
     "family": "collectible",
     "how": "Collected at a KOBA event: Swirl.",
-    "art": "svg/collectible-06.svg",
+    "art": "collectible-06.svg",
     "source": "6"
   },
   {
@@ -820,7 +820,7 @@
     "name": "Starburst",
     "family": "collectible",
     "how": "Collected at a KOBA event: Starburst.",
-    "art": "svg/collectible-07.svg",
+    "art": "collectible-07.svg",
     "source": "7"
   },
   {
@@ -828,7 +828,7 @@
     "name": "Cactus",
     "family": "collectible",
     "how": "Collected at a KOBA event: Cactus.",
-    "art": "svg/collectible-08.svg",
+    "art": "collectible-08.svg",
     "source": "8"
   },
   {
@@ -836,7 +836,7 @@
     "name": "Moon",
     "family": "collectible",
     "how": "Collected at a KOBA event: Moon.",
-    "art": "svg/collectible-09.svg",
+    "art": "collectible-09.svg",
     "source": "9"
   },
   {
@@ -844,7 +844,7 @@
     "name": "Leaf Heart",
     "family": "collectible",
     "how": "Collected at a KOBA event: Leaf Heart.",
-    "art": "svg/collectible-10.svg",
+    "art": "collectible-10.svg",
     "source": "10"
   },
   {
@@ -852,7 +852,7 @@
     "name": "Sun",
     "family": "collectible",
     "how": "Collected at a KOBA event: Sun.",
-    "art": "svg/collectible-11.svg",
+    "art": "collectible-11.svg",
     "source": "11"
   },
   {
@@ -860,7 +860,7 @@
     "name": "Kite",
     "family": "collectible",
     "how": "Collected at a KOBA event: Kite.",
-    "art": "svg/collectible-12.svg",
+    "art": "collectible-12.svg",
     "source": "12"
   },
   {
@@ -868,7 +868,7 @@
     "name": "Flame",
     "family": "collectible",
     "how": "Collected at a KOBA event: Flame.",
-    "art": "svg/collectible-13.svg",
+    "art": "collectible-13.svg",
     "source": "13"
   },
   {
@@ -876,7 +876,7 @@
     "name": "Heart",
     "family": "collectible",
     "how": "Collected at a KOBA event: Heart.",
-    "art": "svg/collectible-14.svg",
+    "art": "collectible-14.svg",
     "source": "14"
   },
   {
@@ -884,7 +884,7 @@
     "name": "Leaf",
     "family": "collectible",
     "how": "Collected at a KOBA event: Leaf.",
-    "art": "svg/collectible-15.svg",
+    "art": "collectible-15.svg",
     "source": "15"
   },
   {
@@ -892,7 +892,7 @@
     "name": "Storm",
     "family": "collectible",
     "how": "Collected at a KOBA event: Storm.",
-    "art": "svg/collectible-16.svg",
+    "art": "collectible-16.svg",
     "source": "16"
   },
   {
@@ -900,7 +900,7 @@
     "name": "Night",
     "family": "collectible",
     "how": "Collected at a KOBA event: Night.",
-    "art": "svg/collectible-17.svg",
+    "art": "collectible-17.svg",
     "source": "17"
   },
   {
@@ -908,7 +908,7 @@
     "name": "Toadstool",
     "family": "collectible",
     "how": "Collected at a KOBA event: Toadstool.",
-    "art": "svg/collectible-18.svg",
+    "art": "collectible-18.svg",
     "source": "18"
   },
   {
@@ -916,7 +916,7 @@
     "name": "Skull",
     "family": "collectible",
     "how": "Collected at a KOBA event: Skull.",
-    "art": "svg/collectible-19.svg",
+    "art": "collectible-19.svg",
     "source": "19"
   },
   {
@@ -924,7 +924,7 @@
     "name": "Drop",
     "family": "collectible",
     "how": "Collected at a KOBA event: Drop.",
-    "art": "svg/collectible-20.svg",
+    "art": "collectible-20.svg",
     "source": "20"
   },
   {
@@ -932,7 +932,7 @@
     "name": "Sword",
     "family": "collectible",
     "how": "Collected at a KOBA event: Sword.",
-    "art": "svg/collectible-21.svg",
+    "art": "collectible-21.svg",
     "source": "21"
   },
   {
@@ -940,7 +940,7 @@
     "name": "Trophy",
     "family": "collectible",
     "how": "Collected at a KOBA event: Trophy.",
-    "art": "svg/collectible-22.svg",
+    "art": "collectible-22.svg",
     "source": "22"
   },
   {
@@ -948,7 +948,7 @@
     "name": "Loot Bag",
     "family": "collectible",
     "how": "Collected at a KOBA event: Loot Bag.",
-    "art": "svg/collectible-23.svg",
+    "art": "collectible-23.svg",
     "source": "23"
   },
   {
@@ -956,7 +956,7 @@
     "name": "Scrap",
     "family": "collectible",
     "how": "Collected at a KOBA event: Scrap.",
-    "art": "svg/collectible-24.svg",
+    "art": "collectible-24.svg",
     "source": "24"
   },
   {
@@ -964,7 +964,7 @@
     "name": "Bunny",
     "family": "collectible",
     "how": "Collected at a KOBA event: Bunny.",
-    "art": "svg/collectible-25.svg",
+    "art": "collectible-25.svg",
     "source": "25"
   },
   {
@@ -972,7 +972,7 @@
     "name": "Fox",
     "family": "collectible",
     "how": "Collected at a KOBA event: Fox.",
-    "art": "svg/collectible-26.svg",
+    "art": "collectible-26.svg",
     "source": "26"
   },
   {
@@ -980,7 +980,7 @@
     "name": "Cat",
     "family": "collectible",
     "how": "Collected at a KOBA event: Cat.",
-    "art": "svg/collectible-27.svg",
+    "art": "collectible-27.svg",
     "source": "27"
   },
   {
@@ -988,7 +988,7 @@
     "name": "Goat",
     "family": "collectible",
     "how": "Collected at a KOBA event: Goat.",
-    "art": "svg/collectible-28.svg",
+    "art": "collectible-28.svg",
     "source": "28"
   },
   {
@@ -996,7 +996,7 @@
     "name": "Frog",
     "family": "collectible",
     "how": "Collected at a KOBA event: Frog.",
-    "art": "svg/collectible-29.svg",
+    "art": "collectible-29.svg",
     "source": "29"
   },
   {
@@ -1004,7 +1004,7 @@
     "name": "Diamond",
     "family": "collectible",
     "how": "Collected at a KOBA event: Diamond.",
-    "art": "svg/collectible-30.svg",
+    "art": "collectible-30.svg",
     "source": "30"
   },
   {
@@ -1012,7 +1012,7 @@
     "name": "Crown",
     "family": "collectible",
     "how": "Collected at a KOBA event: Crown.",
-    "art": "svg/collectible-31.svg",
+    "art": "collectible-31.svg",
     "source": "31"
   },
   {
@@ -1020,7 +1020,7 @@
     "name": "Clover",
     "family": "collectible",
     "how": "Collected at a KOBA event: Clover.",
-    "art": "svg/collectible-32.svg",
+    "art": "collectible-32.svg",
     "source": "32"
   },
   {
@@ -1028,7 +1028,7 @@
     "name": "Flower",
     "family": "collectible",
     "how": "Collected at a KOBA event: Flower.",
-    "art": "svg/collectible-33.svg",
+    "art": "collectible-33.svg",
     "source": "33"
   },
   {
@@ -1036,7 +1036,7 @@
     "name": "Seedling",
     "family": "collectible",
     "how": "Collected at a KOBA event: Seedling.",
-    "art": "svg/collectible-34.svg",
+    "art": "collectible-34.svg",
     "source": "34"
   },
   {
@@ -1044,7 +1044,7 @@
     "name": "Bow",
     "family": "collectible",
     "how": "Collected at a KOBA event: Bow.",
-    "art": "svg/collectible-35.svg",
+    "art": "collectible-35.svg",
     "source": "35"
   },
   {
@@ -1052,7 +1052,7 @@
     "name": "Snake",
     "family": "collectible",
     "how": "Collected at a KOBA event: Snake.",
-    "art": "svg/collectible-36.svg",
+    "art": "collectible-36.svg",
     "source": "36"
   },
   {
@@ -1060,7 +1060,7 @@
     "name": "Butterfly",
     "family": "collectible",
     "how": "Collected at a KOBA event: Butterfly.",
-    "art": "svg/collectible-37.svg",
+    "art": "collectible-37.svg",
     "source": "37"
   },
   {
@@ -1068,7 +1068,7 @@
     "name": "Snail",
     "family": "collectible",
     "how": "Collected at a KOBA event: Snail.",
-    "art": "svg/collectible-38.svg",
+    "art": "collectible-38.svg",
     "source": "38"
   },
   {
@@ -1076,7 +1076,7 @@
     "name": "Serpent",
     "family": "collectible",
     "how": "Collected at a KOBA event: Serpent.",
-    "art": "svg/collectible-39.svg",
+    "art": "collectible-39.svg",
     "source": "39"
   },
   {
@@ -1084,7 +1084,7 @@
     "name": "Ladybug",
     "family": "collectible",
     "how": "Collected at a KOBA event: Ladybug.",
-    "art": "svg/collectible-40.svg",
+    "art": "collectible-40.svg",
     "source": "40"
   },
   {
@@ -1092,7 +1092,7 @@
     "name": "Bee",
     "family": "collectible",
     "how": "Collected at a KOBA event: Bee.",
-    "art": "svg/collectible-41.svg",
+    "art": "collectible-41.svg",
     "source": "41"
   },
   {
@@ -1100,7 +1100,7 @@
     "name": "AI",
     "family": "tag",
     "how": "Written with AI help.",
-    "art": "svg/tag-ai.svg",
+    "art": "tag-ai.svg",
     "source": "dark-ai"
   },
   {
@@ -1108,7 +1108,7 @@
     "name": "AI (light)",
     "family": "tag",
     "how": "The AI tag, for dark headers.",
-    "art": "svg/tag-ai-light.svg",
+    "art": "tag-ai-light.svg",
     "source": "light-ai"
   },
   {
@@ -1116,7 +1116,7 @@
     "name": "APP",
     "family": "tag",
     "how": "A KOBA app.",
-    "art": "svg/tag-app.svg",
+    "art": "tag-app.svg",
     "source": "app"
   },
   {
@@ -1124,7 +1124,7 @@
     "name": "BETA",
     "family": "tag",
     "how": "A feature in beta.",
-    "art": "svg/tag-beta.svg",
+    "art": "tag-beta.svg",
     "source": "beta"
   },
   {
@@ -1132,7 +1132,7 @@
     "name": "BOT",
     "family": "tag",
     "how": "A bot account.",
-    "art": "svg/tag-bot.svg",
+    "art": "tag-bot.svg",
     "source": "bot"
   },
   {
@@ -1140,7 +1140,7 @@
     "name": "Verified BOT",
     "family": "tag",
     "how": "KOBAbot, verified by KOBA.",
-    "art": "svg/tag-kobabot.svg",
+    "art": "tag-kobabot.svg",
     "source": "verified-bot"
   },
   {
@@ -1148,7 +1148,7 @@
     "name": "OFFICIAL",
     "family": "tag",
     "how": "Official KOBA account.",
-    "art": "svg/tag-official.svg",
+    "art": "tag-official.svg",
     "source": "official"
   },
   {
@@ -1156,7 +1156,7 @@
     "name": "OP",
     "family": "tag",
     "how": "Started this thread.",
-    "art": "svg/tag-op.svg",
+    "art": "tag-op.svg",
     "source": "original-poster"
   },
   {
@@ -1164,7 +1164,7 @@
     "name": "SERVER",
     "family": "tag",
     "how": "Posted by a server.",
-    "art": "svg/tag-server.svg",
+    "art": "tag-server.svg",
     "source": "server"
   },
   {
@@ -1172,7 +1172,7 @@
     "name": "SYSTEM",
     "family": "tag",
     "how": "An automatic KOBA message.",
-    "art": "svg/tag-system.svg",
+    "art": "tag-system.svg",
     "source": "system"
   },
   {
@@ -1180,7 +1180,7 @@
     "name": "Verified APP",
     "family": "tag",
     "how": "An app verified by KOBA.",
-    "art": "svg/tag-verified-app.svg",
+    "art": "tag-verified-app.svg",
     "source": "verified-app"
   },
   {
@@ -1188,7 +1188,7 @@
     "name": "Champion Gift",
     "family": "shop",
     "how": "A Champion shop gift.",
-    "art": "svg/gift-champion.svg",
+    "art": "gift-champion.svg",
     "source": "champion"
   },
   {
@@ -1196,7 +1196,7 @@
     "name": "Hero Gift",
     "family": "shop",
     "how": "A Hero shop gift.",
-    "art": "svg/gift-hero.svg",
+    "art": "gift-hero.svg",
     "source": "hero"
   },
   {
@@ -1204,7 +1204,7 @@
     "name": "Icon Gift",
     "family": "shop",
     "how": "An Icon shop gift.",
-    "art": "svg/gift-icon.svg",
+    "art": "gift-icon.svg",
     "source": "icon"
   },
   {
@@ -1212,7 +1212,7 @@
     "name": "Legend Gift",
     "family": "shop",
     "how": "A Legend shop gift.",
-    "art": "svg/gift-legend.svg",
+    "art": "gift-legend.svg",
     "source": "legend"
   },
   {
@@ -1220,7 +1220,7 @@
     "name": "Luminary Gift",
     "family": "shop",
     "how": "A Luminary shop gift.",
-    "art": "svg/gift-luminary.svg",
+    "art": "gift-luminary.svg",
     "source": "luminary"
   },
   {
@@ -1228,7 +1228,7 @@
     "name": "Patron Gift",
     "family": "shop",
     "how": "A Patron shop gift.",
-    "art": "svg/gift-patron.svg",
+    "art": "gift-patron.svg",
     "source": "patron"
   },
   {
@@ -1236,7 +1236,7 @@
     "name": "Name Change",
     "family": "shop",
     "how": "A name-change token.",
-    "art": "svg/name-change.svg",
+    "art": "name-change.svg",
     "source": "username"
   },
   {
@@ -1244,7 +1244,7 @@
     "name": "Premium Pass",
     "family": "shop",
     "how": "Bought a Premium battle pass.",
-    "art": "svg/premium-pass.svg",
+    "art": "premium-pass.svg",
     "source": "premium-bot"
   },
   {
@@ -1252,7 +1252,7 @@
     "name": "Quest",
     "family": "shop",
     "how": "Completed a quest.",
-    "art": "svg/quest.svg",
+    "art": "quest.svg",
     "source": "quest"
   },
   {
@@ -1260,7 +1260,7 @@
     "name": "Season Reward",
     "family": "shop",
     "how": "A season reward.",
-    "art": "svg/season-leaf.svg",
+    "art": "season-leaf.svg",
     "source": "last-meadow"
   }
 ]
