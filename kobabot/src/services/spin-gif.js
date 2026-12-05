@@ -168,11 +168,12 @@ export async function renderRouletteGif({ number }) {
   return encode({ still: await backdrop(glowColour), disc, over: await overlay(outer, SIZE * 0.84), endAngle: -WHEEL_ORDER.indexOf(number) * step });
 }
 
-/** Spin Wheel: one slice per multiplier. */
-export async function renderWheelGif({ segments, index }) {
+/** The Spin Wheel scene: the fixed backdrop, the turning disc and the fixed overlay. */
+async function wheelScene({ segments, index, fontSize = 24 }) {
   const C = SIZE / 2;
   const count = segments.length;
   const step = (Math.PI * 2) / count;
+  const endAngle = -index * step;
   const [wedge, border] = await Promise.all([art('Roulette_Pocket_Bg.png'), art('Roulette_Pocket_Border.png')]);
   const outer = SIZE * 0.4;
   const tone = (m) => (m >= 10 ? '#ff3b6b' : m >= 5 ? '#ff8a1f' : m >= 3 ? '#ffc21f' : m >= 2 ? '#34c46a' : m >= 1.5 ? '#25b2a5' : m >= 1 ? '#3d7de0' : m > 0 ? '#5c6b88' : '#2a2f3d');
@@ -200,13 +201,50 @@ export async function renderWheelGif({ segments, index }) {
       g.stroke();
     }
     g.fillStyle = seg.multiplier > 0 && seg.multiplier < 3 ? '#ffffff' : seg.multiplier >= 3 ? '#1b1405' : '#cfd6e6';
-    g.font = font(24); g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(seg.label, 0, -outer * 0.68);
+    g.font = font(fontSize); g.textAlign = 'center'; g.textBaseline = 'middle';
+    // Upright once the wheel has stopped, matching the pointer frame it lands under.
+    g.save();
+    g.translate(0, -outer * 0.68);
+    g.rotate(-(i * step + endAngle));
+    g.fillText(seg.label, 0, 0);
+    g.restore();
     g.restore();
   });
   if (border) g.drawImage(border, -outer, -outer, outer * 2, outer * 2);
   else { g.beginPath(); g.arc(0, 0, outer, 0, Math.PI * 2); g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.stroke(); }
 
   const win = segments[index].multiplier;
-  return encode({ still: await backdrop(win > 1 ? '#5affb0' : '#ff7a6a'), disc, over: await overlay(outer, SIZE * 0.84), endAngle: -index * step });
+  return {
+    still: await backdrop(win > 1 ? '#5affb0' : '#ff7a6a'),
+    disc,
+    over: await overlay(outer, SIZE * 0.84),
+    endAngle,
+  };
+}
+
+/** One frame of a wheel scene, drawn at `angle`. */
+function drawWheelFrame(g, scene, angle) {
+  const C = SIZE / 2;
+  g.fillStyle = BACKGROUND;
+  g.fillRect(0, 0, SIZE, SIZE);
+  scene.still(g);
+  g.save();
+  g.translate(C, C);
+  g.rotate(angle);
+  g.drawImage(scene.disc, -C, -C, SIZE, SIZE);
+  g.restore();
+  g.drawImage(scene.over, 0, 0, SIZE, SIZE);
+}
+
+/** Spin Wheel: one slice per multiplier, animated onto the winning one. */
+export async function renderWheelGif({ segments, index, fontSize = 24 }) {
+  return encode(await wheelScene({ segments, index, fontSize }));
+}
+
+/** The settled Spin Wheel as a PNG, for screens that show the wheel at rest. */
+export async function renderWheelPng({ segments, index, fontSize = 24 }) {
+  const scene = await wheelScene({ segments, index, fontSize });
+  const canvas = createCanvas(SIZE, SIZE);
+  drawWheelFrame(canvas.getContext('2d'), scene, scene.endAngle);
+  return canvas.toBuffer('image/png');
 }

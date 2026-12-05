@@ -1,20 +1,21 @@
 // The free-spin wheel: eight pockets (points, a profile boost, a card look, a streak shield), the odds shown under it.
 // Spins come from check-ins (every 7th day in a row, and day 30). They can't be bought.
 import { useEffect, useState } from "react";
-import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { ChevronLeft } from "lucide-react-native";
 import { Button, ErrorText, Panel } from "@/components/ui";
 import { Backdrop, BigTitle, Confetti, PopIn, Rays, buzz } from "@/components/fx";
 import { LookSwatch } from "@/components/Looks";
-import { PrizeIcon, Wheel } from "@/components/RouletteWheel";
+import { Image } from "expo-image";
+import { PrizeIcon } from "@/components/RouletteWheel";
+import { WHEEL_GIFS, WHEEL_GIF_MS, WHEEL_STILLS } from "@/lib/wheel-gifs";
 import { equipLook, loadRewards, n, spinWheel, type PrizeIcon as PrizeIconKey, type RewardsState, type Won } from "@/lib/rewards";
 import { play } from "@/lib/sound";
 import { color, font } from "@/theme";
 
-const POCKETS = 8;
-const SLICE = 360 / POCKETS;
+
 
 export default function Spin() {
   const { width } = useWindowDimensions();
@@ -23,8 +24,8 @@ export default function Spin() {
   const [error, setError] = useState("");
   const [spinning, setSpinning] = useState(false);
   const [won, setWon] = useState<Won | null>(null);
-  const [angle] = useState(() => new Animated.Value(0));
-  const [at, setAt] = useState(0);
+  const [gifIndex, setGifIndex] = useState(0);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     loadRewards().then((r) => (r.ok ? setRewards(r) : setError(r.error)));
   }, []);
@@ -36,32 +37,19 @@ export default function Spin() {
     buzz.tap();
     const res = await spinWheel();
     if (!res.ok) { setSpinning(false); return setError(res.error); }
-    // Land the winning pocket under the frame at the top: five full turns, then ease out.
-    const land = at - (at % 360) + 360 * 5 + ((360 - res.index * SLICE) % 360);
-    const DURATION = 4200;
+    // The bot's own wheel GIF turns and slows onto the winning pocket; play the one that lands there.
+    setGifIndex(res.index ?? 0);
+    setRound((n) => n + 1);
     play("spin");
-    // A tick each time a pocket edge passes the pointer. With an ease-out (cubic) the wheel is at
-    // at + (land - at) * (1 - (1 - t)^3), so the edge at angle a passes at t = 1 - cbrt(1 - (a - at) / (land - at)).
-    const ticks: ReturnType<typeof setTimeout>[] = [];
-    let last = -1;
-    for (let a = Math.ceil(at / SLICE) * SLICE + SLICE / 2; a < land; a += SLICE) {
-      const ms = DURATION * (1 - Math.cbrt(1 - (a - at) / (land - at)));
-      if (ms - last < 45) continue;
-      last = ms;
-      ticks.push(setTimeout(() => play("tick"), ms));
-    }
-    Animated.timing(angle, { toValue: land, duration: DURATION, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(() => {
-      ticks.forEach(clearTimeout);
-      setAt(land);
+    setTimeout(() => {
       setRewards(res.rewards);
       setSpinning(false);
       buzz.win();
       play(res.won.type === "look" || (res.won.amount ?? 0) >= 100 ? "big-win" : "win");
       setWon(res.won);
-    });
+    }, WHEEL_GIF_MS + 120);
   };
 
-  const turn = angle.interpolate({ inputRange: [0, 360], outputRange: ["0deg", "360deg"], extrapolate: "extend" });
   const spins = rewards?.spins ?? 0;
   // The pop-up shows the prize's own icon; big point wins get the richer ones.
   const prizeArt: PrizeIconKey = won?.type === "points" || !won ? ((won?.amount ?? 0) >= 250 ? "gem" : (won?.amount ?? 0) >= 100 ? "star" : "coin") : (won.type as PrizeIconKey);
@@ -75,8 +63,18 @@ export default function Spin() {
       </View>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18, alignItems: "center", paddingBottom: 40 }}>
         <Text style={st.spinsLeft}>{spins ? `${spins} free spin${spins === 1 ? "" : "s"}` : "No spins right now"}</Text>
-        <View style={{ marginTop: 18, marginBottom: 10 }}>
-          {rewards ? <Wheel size={size} pockets={rewards.wheel} turn={turn} /> : <View style={{ width: size, height: size }} />}
+        <View style={{ marginTop: 18, marginBottom: 10, width: size, height: size }}>
+          {spinning ? (
+            <Image
+              key={`spin-${round}`}
+              source={WHEEL_GIFS[gifIndex]}
+              style={{ width: size, height: size }}
+              contentFit="contain"
+              autoplay
+            />
+          ) : (
+            <Image source={WHEEL_STILLS[gifIndex]} style={{ width: size, height: size }} contentFit="contain" />
+          )}
         </View>
         <ErrorText text={error} />
         {spins ? (
