@@ -3954,14 +3954,14 @@ async function main() {
     const card = (id, footer, ts, { bot = true, buttons = true } = {}) => ({ id, createdTimestamp: ts, author: { id: bot ? BOT : '123' }, embeds: [{ footer: { text: footer } }], components: buttons ? [{}] : [], delete: async () => { deleted.push(id); } });
     const channel = {
       type: ChannelType.GuildText, id: 'c1', client: { user: { id: BOT } }, send: async () => null,
-      messages: { fetch: async () => [card('old', 'AstroBot panel · hub · © 2026 AstroBot', 1), card('new', 'KOBAbot panel · hub · © 2026 KOBAbot', 5), card('newer-no-buttons', 'KOBAbot panel · hub · © 2026', 9, { buttons: false }), card('someone-else', 'KOBAbot panel · hub', 7, { bot: false }), card('other-panel', 'KOBAbot panel · shop', 6)] },
+      messages: { fetch: async () => [card('old', 'koba panel · hub · © 2026 koba', 1), card('new', 'KOBAbot panel · hub · © 2026 KOBAbot', 5), card('newer-no-buttons', 'KOBAbot panel · hub · © 2026', 9, { buttons: false }), card('someone-else', 'KOBAbot panel · hub', 7, { bot: false }), card('other-panel', 'KOBAbot panel · shop', 6)] },
     };
     const state = await inspectPanelMessage(channel, PANEL_DEFINITIONS.hub);
     ok('the old-brand card and the new one are recognised as the same panel', state.found && state.duplicates.length === 2);
     ok('the real panel kept is the newest one that still has buttons', state.message.id === 'new');
     ok('another member’s message and other panels are never touched', ![state.message, ...state.duplicates].some((m) => ['someone-else', 'other-panel'].includes(m.id)));
     ok('duplicates are deleted', (await removeDuplicatePanels(state)) === 2 && deleted.sort().join() === 'newer-no-buttons,old');
-    ok('legacy markers match', panelMarkerMatches('AstroBot panel · games · v3 · © 2026 AstroBot', 'KOBAbot panel · games · v3') && panelMarkerMatches('Only you and ASTRO staff can see your ticket.', 'Only you and KOBA staff can see your ticket.') && !panelMarkerMatches('KOBAbot panel · shop', 'KOBAbot panel · hub'));
+    ok('legacy markers match', panelMarkerMatches('koba panel · games · v3 · © 2026 koba', 'KOBAbot panel · games · v3') && panelMarkerMatches('Only you and KOBA staff can see your ticket.', 'Only you and KOBAbot staff can see your ticket.') && !panelMarkerMatches('KOBAbot panel · shop', 'KOBAbot panel · hub'));
   }
 
   // A template (or anything else) never leaves the same role, category or channel twice.
@@ -4024,8 +4024,8 @@ async function main() {
     const img = await loadImage(png);
     ok('the leaderboard picture is light', img.width === 1000 && img.height > 600);
     const fsMod = await import('node:fs');
-    ok('the three prize chests ship with the bot', [1, 2, 3].every((n) => fsMod.existsSync(new URL(`../assets/chests/${n}.png`, import.meta.url))));
     const lbSource = fsMod.readFileSync(new URL('../src/services/leaderboard-image.js', import.meta.url), 'utf8');
+    ok('prize chest art is optional, so the bot ships no chest pack', /chests\/\$\{place\}/.test(lbSource) && /\.catch\(\(\) => null\)/.test(lbSource));
     ok('only places 1 to 3 draw chests, the rest draw numbers', /isPodium/.test(lbSource) && /String\(index \+ 1\)/.test(lbSource));
   }
 

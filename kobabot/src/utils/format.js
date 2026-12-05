@@ -53,7 +53,7 @@ export function stripRichText(value) {
 
 /**
  * Server labels are typed by owners and often pasted from the game console,
- * colour tags and all ("<Color=red> Lost Red Nights <Color=Green>"). Strip the
+ * colour tags and all ("<Color=red> Example Server <Color=Green>"). Strip the
  * markup so every feed shows the label the way the console does.
  */
 export function cleanServerLabel(value, fallback = 'server') {

@@ -2,6 +2,9 @@
 Source archive: 2D Icons - 150 Space Rank.zip (supplied by the project owner)
 256x256 PNG renders, vendored for KOBAbot clan ranks.
 
+No third-party licence is recorded for this pack; it is treated as art supplied by the
+project owner. Record a licence here before redistributing the pack on its own.
+
 Folder style-N corresponds to the six built-in templates in src/config/clan-ranks.js:
   1 Minimalist Silver  <- archive style_2_XX
   2 Tactical Hex       <- archive style_1_XX

@@ -244,7 +244,10 @@ export function planTemplatePanels(template) {
   return plan;
 }
 
-/** A panel's footer marker, ignoring which brand name it was posted under (KOBAbot, AstroBot...). */
+/**
+ * A panel's footer marker, ignoring the brand word and copyright line a card was
+ * posted under, so a card from an earlier release still counts as the same panel.
+ */
 const brandless = (text) => String(text ?? '').toLowerCase().replace(/astrobot|kobabot|astro|koba/g, 'brand');
 export function panelMarkerMatches(footerText, marker) {
   return Boolean(footerText) && brandless(footerText).includes(brandless(marker));
@@ -284,7 +287,7 @@ export async function inspectPanelMessage(channel, definition) {
   // buildEmbed appends the brand copyright to every footer, so the panel
   // marker is a prefix, never the whole footer text. An exact comparison made
   // the bot blind to its own panels and re-posted them on every repair.
-  // Cards posted under an older brand name (AstroBot) count as the same panel.
+  // Cards posted under an earlier brand name still count as the same panel.
   const botId = channel.client?.user?.id ?? null;
   const matches = [...(recent?.values?.() ?? recent ?? [])]
     .filter((entry) => panelMarkerMatches(footerKey(entry.embeds?.[0]), definition.marker) && (!botId || entry.author?.id === botId))

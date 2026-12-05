@@ -449,12 +449,11 @@ Deploying a kit to a running server stays behind the authenticated dashboard at
 `/app#/kits`.
 
 The gallery, filled slots and selected-item panel show item artwork when the catalogue has
-it. All 1,203 catalogue rows now point at a local file under `public/assets/items/`. Run
-`npm run icons:import` to rebuild the icon set. The importer copies the icons bundled with
-KOBAbot, downloads the rest, keeps the original URL in `imageRemote` for future retries, and
-rewrites `catalog.json` to local paths. Eight 2026 catalogue additions have no published
-RustLabs artwork; five use a deliberate closest-match local icon and three map to an existing
-local model icon, so no card falls back to initials.
+it. All 1,203 catalogue rows point at a local file under `public/assets/items/`. Run
+`npm run icons:import` to rebuild the icon set: the importer copies only the icons available
+locally and reports every item it cannot fill, so the catalogue never carries a third-party
+image URL. Icons are used to identify items; Rust item names and artwork belong to Facepunch
+Studios and Double Eleven, and KOBA is not affiliated with them.
 The builder labels the source as **Rust Console** and shows a caveat that commands use the
 Console kit manager, not PC plugins, and that artwork and item availability can change
 between console updates.
@@ -795,6 +794,30 @@ routes never answer on the customer host. The UI lives in `admin-ui/`.
 Set it up: add `admin.koba.games` in DNS and Plesk (proxying to the same app), set the
 `ADMIN_*` values in the env file, register `https://admin.koba.games/api/admin/auth/callback`
 as a Discord OAuth redirect, then `npm run admin:check`.
+
+## Artwork and licences
+
+The code is MIT. Bundled art is separate, and each pack records its terms in a `SOURCE.txt`
+or licence file next to the files:
+
+| Folder | What it is | Terms |
+| --- | --- | --- |
+| `kobabot/assets/fonts` | Inter, used in drawn images | SIL Open Font License 1.1 |
+| `kobabot/assets/items`, `public/assets/items` | Rust item icons | Rust artwork © Facepunch Studios / Double Eleven; used to identify items, no affiliation |
+| `kobabot/assets/vector-ranks`, `public/assets/badges` | Vector Ranks Pack, RhosGFX | CC0 1.0 |
+| `kobabot/assets/cards` | Playing-card faces, natomarcacini | CC0 |
+| `kobabot/assets/dice` | Cut Dice, Dani Maccari | No redistribution of the art on its own |
+| `kobabot/assets/rewards`, `public/assets/streaks` | Rewards & progression UI, PIKU Digital HQ | Licensed for use in this product; no standalone redistribution |
+| `kobabot/assets/clan-ranks`, `public/assets/clan-ranks` | Clan rank icons | Supplied by the project owner; no third-party licence recorded |
+| `kobabot/assets/app-previews` | Screenshots of KOBA's own app screens | Project artwork |
+
+The Roulette, Lucky Box and prize-chest GUI packs are not shipped: their terms could not be
+confirmed, so those panels draw themselves with plain shapes. `catalog.json` carries no
+third-party image URLs either — `npm run icons:import` copies only local icons.
+
+Owners can still drop their own art into `kobabot/assets/roulette` (wheel trim: glow, plate,
+inner shadow, winning pocket, button, pocket background and border) and the games will use
+it automatically.
 
 ## License
 

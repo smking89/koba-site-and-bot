@@ -5,7 +5,8 @@ import { rollInt } from '../../utils/random.js';
  * Lucky Boxes: pick one of eight boxes, each with its own loot table, and open it.
  *
  * The boxes run from the steady Green Box to the all-or-nothing Angel Box. Weights are in thousandths and every table is
- * tuned to about a 3% house edge (the smoke test checks it). Box art lives in assets/lootbox.
+ * tuned to about a 3% house edge (the smoke test checks it). Box art is optional: an operator's
+ * own images in assets/lootbox are used when present, and the box is drawn without them.
  */
 export const LUCKY_BOXES = Object.freeze({
   green: {

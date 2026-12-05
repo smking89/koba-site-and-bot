@@ -1,0 +1,5 @@
+Streak badge art comes from the "Mobile Daily Rewards & Progression UI" pack by PIKU
+DIGITAL HQ — see kobabot/assets/rewards/LICENSE-PIKU-DIGITAL-HQ.txt.
+
+Licensed for use inside this product. The pack may not be redistributed or republished
+as standalone asset files, templates or another asset pack.

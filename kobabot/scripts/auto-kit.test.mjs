@@ -295,11 +295,11 @@ test('Rust RichText colour tags never reach Discord', () => {
     },
     {
       settings,
-      serverLabel: 'Lost Red Nights',
+      serverLabel: 'Example Server',
       layout: '<Color=red>{server}\n<Color=Green>{killer} eliminated {victim} with {weapon} · {distance}m · Grid {grid}',
     },
   );
   assert.doesNotMatch(content, /<Color|<\/Color/i);
-  assert.match(content, /^Lost Red Nights/);
+  assert.match(content, /^Example Server/);
   assert.match(content, /WelshReaper5988 eliminated 7029400/);
 });

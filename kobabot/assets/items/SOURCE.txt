@@ -1,0 +1,8 @@
+Rust item artwork, used to identify items in the kit builder and shop.
+
+Item names and artwork belong to Facepunch Studios and Double Eleven. KOBA is not
+affiliated with them; the icons are used descriptively and are not offered as a
+download of their own.
+
+No third-party image URLs are stored in catalog.json. Icons live in this folder and
+in public/assets/items/, and scripts/import-item-icons.mjs copies only local files.
