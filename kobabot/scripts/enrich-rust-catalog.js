@@ -59,9 +59,9 @@ const enriched = {
   _meta: {
     ...data._meta,
     total_items: items.length,
-    items_with_image: items.filter((item) => String(item.image ?? '').startsWith('https://')).length,
+    items_with_image: items.filter((item) => Boolean(item.image)).length,
     categories: Object.keys(counts).sort(),
-    note: `${data._meta?.note ?? ''} Every item carries a Category for the shop catalog; images are the official corrosionhour item icons.`.trim(),
+    note: `${data._meta?.note ?? ''} Every item carries a Category for the shop catalog; icons are local copies of Rust item artwork used to identify items (Facepunch Studios / Double Eleven; not affiliated).`.trim(),
   },
   items,
 };

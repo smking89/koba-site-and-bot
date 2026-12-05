@@ -76,7 +76,7 @@ export const WEEKDAYS = Object.freeze([
 ]);
 
 /** Where the bot points users for the web dashboard. */
-export const WEB_BASE_URL = process.env.WEB_BASE_URL?.trim() || 'https://kobabot.gg';
+export const WEB_BASE_URL = process.env.WEB_BASE_URL?.trim() || 'https://koba.games';
 
 /** Passed as a bitfield to every reply that must stay private to the caller. */
 export const EPHEMERAL = 1 << 6;

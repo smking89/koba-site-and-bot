@@ -156,8 +156,12 @@ export const unmatchedFor = (guildId) => [...(unmatched.get(guildId)?.values() ?
 
 /* ── delivery ───────────────────────────────────────────────────────────── */
 
-/** Sends one cause's in-game and Discord messages. `connection` sends `say`; `resolveChannel` finds a Discord channel. */
-export async function deliverCause({ guildId, causeId, values, connection = null, resolveChannel }) {
+/**
+ * Sends one cause's in-game and Discord messages. `connection` sends `say`;
+ * `resolveChannel` finds a Discord channel. `skipDiscord` keeps the in-game
+ * announcement while leaving out the Discord post (repeat announcements).
+ */
+export async function deliverCause({ guildId, causeId, values, connection = null, resolveChannel, skipDiscord = false }) {
   const settings = deathMessageSettings(guildId);
   const own = settings.causes[causeId];
   if (!settings.enabled || !own?.enabled) return { sent: false };
@@ -174,7 +178,7 @@ export async function deliverCause({ guildId, causeId, values, connection = null
   }
   const channelId = settings.channels[own.channel];
   const body = fill(own.discord, values).trim().slice(0, 1900);
-  if (channelId && body) {
+  if (channelId && body && !skipDiscord) {
     const channel = await resolveChannel(guildId, channelId);
     if (channel) {
       const embed = new EmbedBuilder().setDescription(body).setColor(parseInt(own.color.slice(1), 16));

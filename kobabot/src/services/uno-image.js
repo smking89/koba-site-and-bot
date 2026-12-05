@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { canPlay } from './games/uno.js';
 
 /**
- * Renders a real UNO table from the Card Asset pack. The sheet contains a
+ * Renders a Colour Clash table from the Card Asset pack. The sheet contains a
  * 13-column value grid across four color rows, plus back, wild and draw-four
  * cards in the top row. Admin uploads can replace the card back and table.
  */
@@ -151,7 +151,7 @@ function drawCardBack(ctx, x, y, width, height, backImage, sheet) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `900 ${Math.round(width * 0.17)}px ${fontFamily(true)}`;
-    ctx.fillText('UNO', x + width / 2, y + height / 2 + 2);
+    ctx.fillText('CC', x + width / 2, y + height / 2 + 2);
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
   }
@@ -225,10 +225,10 @@ export async function renderUnoImage(state, { cardBackPath = null, tablePath = n
 
   ctx.fillStyle = '#f6fbff';
   ctx.font = `900 31px ${fontFamily(true)}`;
-  ctx.fillText('UNO', 44, 50);
+  ctx.fillText('COLOUR CLASH', 44, 50);
   ctx.fillStyle = '#7f9bbd';
   ctx.font = `600 14px ${fontFamily(false)}`;
-  ctx.fillText('KOBA CASINO', 160, 48);
+  ctx.fillText('KOBA CASINO', 340, 48);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = `700 14px ${fontFamily(true)}`;

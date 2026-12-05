@@ -41,7 +41,7 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
   { id: 'config', label: 'Configuration', description: 'Every guild setting.' },
   { id: 'shop-admin', label: 'Shop admin', description: 'Currencies, categories and products.' },
   { id: 'shop-manage', label: 'Shop manager', description: 'Stock, pricing and product edits.' },
-  { id: 'kit-panel', label: 'Kit management', description: 'Register and remove kits.' },
+  { id: 'kit-panel', label: 'Kit management', description: 'Register kits, quick-chat binds and auto-kit messages.' },
   { id: 'templates', label: 'Templates', description: 'Apply layouts and repair the server.' },
   { id: 'game-setup', label: 'Game setup', description: 'Casino limits and toggles.' },
   { id: 'streak-admin', label: 'Daily rewards setup', description: 'Build your own login streak, rewards and badge.' },
@@ -56,6 +56,7 @@ export const HUB_ADMIN_DESTINATIONS = Object.freeze([
 ]);
 
 export const HUB_OWNER_DESTINATIONS = Object.freeze([
+  { id: 'plan', label: 'Your plan', description: 'Membership, trial length and Discord-server seats.' },
   { id: 'setup', label: 'Guided setup', description: 'Game server, channels, play style and staff.' },
   { id: 'doctor', label: 'Server check', description: 'See what works and fix what does not.' },
   { id: 'server', label: 'Server management', description: 'Rust servers, status and wipes.' },
@@ -70,7 +71,7 @@ export const HUB_OWNER_DESTINATIONS = Object.freeze([
   { id: 'analytics', label: 'Analytics', description: 'Activity and economy metrics.' },
   { id: 'market-admin', label: 'Marketplace admin', description: 'Fees, treasury and seller analytics.' },
   { id: 'shop-admin', label: 'Shop admin', description: 'Currencies, categories and products.' },
-  { id: 'kit-panel', label: 'Kit management', description: 'Register and remove kits.' },
+  { id: 'kit-panel', label: 'Kit management', description: 'Register kits, quick-chat binds and auto-kit messages.' },
   { id: 'wipe', label: 'Wipes', description: 'Wipe schedules and countdowns.' },
   { id: 'status', label: 'Server status', description: 'Live WebRCON fleet state and uptime.' },
   { id: 'leaderboard-prizes', label: 'Leaderboard prizes', description: 'Set the prize table for every board.' },

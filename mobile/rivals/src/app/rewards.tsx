@@ -8,7 +8,8 @@ import { Screen } from "@/components/Screen";
 import { Button, ErrorText, Panel } from "@/components/ui";
 import { CountUp, buzz } from "@/components/fx";
 import { LookSwatch } from "@/components/Looks";
-import { equipLook, KIND_LABEL, loadRewards, n, PRIZE_ICON, startBoost, type LookKind, type RewardsState } from "@/lib/rewards";
+import { equipLook, KIND_LABEL, loadRewards, n, startBoost, type LookKind, type RewardsState } from "@/lib/rewards";
+import { PrizeIcon } from "@/components/RouletteWheel";
 import { color, font } from "@/theme";
 
 const KINDS: LookKind[] = ["frame", "name", "ring", "background"];
@@ -45,7 +46,7 @@ export default function Rewards() {
   return (
     <Screen title="Rewards">
       <Panel highlight style={{ padding: 16, alignItems: "center", gap: 4 }}>
-        <Image source={PRIZE_ICON.coin} style={{ width: 64, height: 64 }} contentFit="contain" />
+        <PrizeIcon name="coin" size={64} />
         <CountUp to={r?.points ?? 0} format={n} style={st.points} />
         <Text style={st.pointsLabel}>KOBA POINTS</Text>
         <Text style={st.small}>{n(r?.lifetime ?? 0)} earned in all. Earned by checking in every day; they can&apos;t be bought.</Text>
@@ -56,19 +57,19 @@ export default function Rewards() {
 
       <View style={{ flexDirection: "row", gap: 10 }}>
         <View style={{ flex: 1, minWidth: 0 }}><Panel style={st.item}>
-          <Image source={PRIZE_ICON.star} style={st.itemArt} contentFit="contain" />
+          <PrizeIcon name="star" size={44} />
           <Text style={st.itemCount}>{r?.spins ?? 0}</Text>
           <Text style={st.itemLabel}>Free spins</Text>
           <Button label="Spin" kind="gold" disabled={!r?.spins} onPress={() => router.push("/spin")} style={st.itemBtn} />
         </Panel></View>
         <View style={{ flex: 1, minWidth: 0 }}><Panel style={st.item}>
-          <Image source={PRIZE_ICON.boost} style={st.itemArt} contentFit="contain" />
+          <PrizeIcon name="boost" size={44} />
           <Text style={st.itemCount}>{r?.boosts ?? 0}</Text>
           <Text style={st.itemLabel}>{r?.boostUntil ? `On: ${minutesLeft(r.boostUntil)}` : "Boosts"}</Text>
           <Button label={r?.boostUntil ? "Add" : "Use"} kind="blue" disabled={!r?.boosts} onPress={boost} style={st.itemBtn} />
         </Panel></View>
         <View style={{ flex: 1, minWidth: 0 }}><Panel style={st.item}>
-          <Image source={PRIZE_ICON.shield} style={st.itemArt} contentFit="contain" />
+          <PrizeIcon name="shield" size={44} />
           <Text style={st.itemCount}>{r?.shields ?? 0}</Text>
           <Text style={st.itemLabel}>Shields</Text>
           <Text style={st.itemHint}>Used for you if you miss a day</Text>

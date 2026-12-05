@@ -22,6 +22,9 @@ licensing and a developer console — all driven by slash commands, panels and m
 
 ## Quick start
 
+Deploying to your own VPS? See [DEPLOY.md](DEPLOY.md) for the install, env, systemd and update
+runbook.
+
 ```bash
 cp .env.example .env        # fill in DISCORD_TOKEN, DISCORD_CLIENT_ID, OFFICIAL_GUILD_ID, DEVELOPER_IDS
 npm install
@@ -39,7 +42,7 @@ registers commands to that guild instantly; otherwise global registration can ta
 | --- | --- | --- |
 | `DISCORD_TOKEN` | yes | Bot token |
 | `DISCORD_CLIENT_ID` | yes | Application ID used for command registration |
-| `KOBABOT_PRIVATE` | no | On by default: the bot leaves every server except `OFFICIAL_GUILD_ID` and `DISCORD_DEV_GUILD_ID`, and will not start if both are empty. Set `false` to allow any server |
+| `KOBABOT_PRIVATE` | no | Off by default: the bot runs in any server that invites it. Set `true` to keep it only in `OFFICIAL_GUILD_ID` and `DISCORD_DEV_GUILD_ID` |
 | `DISCORD_DEV_GUILD_ID` | no | Fast command registration to one test guild |
 | `DASHBOARD_PASSWORD` | no | Enables dashboard login sessions + CSRF. Required before binding `DASHBOARD_HOST` off loopback |
 | `DEVELOPER_IDS` | recommended | Comma-separated user IDs with the `developer` tier (`/dev`) |
@@ -100,10 +103,15 @@ upload `assets/koba-favicon.png` as the application icon in the Developer Portal
 and set `BRAND_LOGO_URL=https://.../favicon.png`. Override `BRAND_COPYRIGHT` to change the copyright
 text.
 
-The dashboard keeps the same brand in `bot_branding`; `/white-label` (or the dashboard page) can
+The dashboard keeps the same brand in `bot_branding`; the developer-only branding page can
 replace the name, favicon, wordmark and palette. Migration `037_koba_rebrand.sql` renames a stock
 install, and a deployment still using `./data/astrobot.db` is picked up automatically when
-`./data/kobabot.db` does not exist yet.
+`./data/kobabot.db` does not exist yet. (The old filename and the `037` migration id are kept
+on purpose: renaming either would break existing installs.)
+
+The shop's item list comes from the tracked `catalog.json` at the repository root. An owner who
+wants their own list can drop an item dump at `src/data/rust-items.json`; it is untracked and
+takes priority when present.
 
 ## Layout
 
@@ -178,7 +186,7 @@ attaches it to the parent's payload.
 
 ## Command dictionary
 
-### Parent commands (13)
+### Parent commands (14)
 
 | Command | Access | Subcommands |
 | --- | --- | --- |
@@ -193,18 +201,16 @@ attaches it to the parent's payload.
 | `/leaderboards` | player (official sub: `official`) | `referrals`, `official`, `panel` |
 | `/staff` | restricted | `panel`, `recruit` |
 | `/mod` | staff | panel only |
-| `/dev` | developer | `ads`, `guild approve`, `guild revoke`, `guild list`, `directory setup`, `membership grant`, `membership revoke`, `license list`, `license revoke`, `panel` |
-| `/license` | player | `activate`, `manage`, `transfer`, `panel` |
+| `/badge` | staff | `give`, `list`, `remove` |
+| `/dev` | developer | `plan assign`, `plan grant`, `panel` |
+| `/plan` | restricted | panel only |
 
-### Standalone commands (20)
+### Standalone commands (43)
 
-Players: `/battle-pass`, `/bounty`, `/card-style`, `/challenge`, `/rivals`, `/claim`, `/features`, `/freeroles`,
-`/link`, `/unlink`, `/market`, `/play`, `/progression`, `/shop`, `/support`.
-
-Administrators: `/give`, `/giveaway`, `/kit-panel`, `/market-panel`, `/onboarding`, `/player-panel`,
-`/poll`, `/giveaway-portal`, `/reaction-roles`, `/shop-mint`, `/shop-panel`.
-
-Superadmin: `/white-label` (developer only; backs up the database before rebranding).
+Everything that is not a parent command is standalone: `/give`, `/shop`, `/poll`, `/setup`,
+`/doctor`, `/play`, `/kit-panel`, `/onboarding`, `/owner-panel` and the rest. `/commands` prints the
+current set straight from the running bot, grouped by access tier, so this file does not keep a
+second copy that drifts.
 
 `/link` and `/unlink` are intentionally not subcommands: linking verifies the gamertag against the
 live `playerlist` of a connected server before storing it. A Discord user may keep one Xbox and one
@@ -266,6 +272,27 @@ through the same component permission pass.
 configured **Rules support channel** (falling back to the ticket channel), the embed timestamp, and
 a footer carrying the configured copyright and brand icon. Edit the title, text, copyright, support
 channel and default channel with `/config rules` (or under `/config` → **Server Rules**).
+
+### Kits and auto-kits
+
+`/kit-panel` registers a kit (name, coin price, optional role) and binds it to a quick chat. Nothing
+in the panel asks for a WebRCON command: delivery comes from the **delivery menu**, which offers the
+known kit commands as presets (Console Edition by default) and applies the choice to every kit. The
+bind editor picks the kit, then the quick chat by its plain text — `I need Scrap`, `I have Hatchet`,
+`I'm going for Medicine` — then when it fires, so the console code behind a bind never appears in the
+panel. Typed-word binds (`!kit`) are still available from **Typed word bind**.
+
+Several kits can share one quick chat, so one phrase can hand out two or three kits; a kit fires either
+**on the quick chat** (kits 1–22, FREEKIT, FREEKIT2, VIPKIT) or only **after `I'm outta ammo`**
+(kits 23–44). That sentinel arms the next quick chat for five seconds, per player and per server.
+**Quick-chat map** binds every registered kit whose name matches the built-in map and lists the kits
+it could not find. `FREEKIT2` and `ELITEKIT6` are never delivered together: the second
+one is skipped if the first has already gone out for the same trigger.
+
+Delivery uses the **delivery menu** choice for every kit — per-kit commands saved by older panels are
+cleared when a preset is picked — falling back to the built-in `kit givetoplayer "{kit}" "{user}"`.
+`{kit}` and `{user}` are filled in; a custom command must contain both so each kit reaches whoever
+asked for it. Cooldowns are per player and per kit, and `0` turns them off.
 
 ## LFG, partnerships and feature switches
 
@@ -332,7 +359,7 @@ Events**.
   Pro server plan. Set `DASHBOARD_PUBLIC_URL` to the public dashboard origin. The official guild
   template also creates `#✨・koba-features` and posts the feature guide there.
 - **Managed giveaway pages** live in the dashboard's Giveaways panel: create, edit and delete
-  giveaways, choose a username for `<username>.giveaway.kobabot.gg`, publish a Linktree-style
+  giveaways, choose a username for `<username>.giveaway.koba.games`, publish a Linktree-style
   `/links` page, set per-giveaway colours, and track views, entries, conversion and link clicks.
   Public entries collect an email plus gamertag, PSN ID or Steam username and a region, and are included in the automatic draw alongside Discord entries,
   and each giveaway can define its own public bonus tasks that add persisted tickets. Managers
@@ -340,14 +367,13 @@ Events**.
   DNS/TLS/Host health from the giveaway row, with saved check history, acknowledgeable dashboard
   alerts, and per-task claim/ticket analytics. Set `GIVEAWAY_ALERT_WEBHOOK_URL` to also post
   failure/recovery notices to a Discord webhook. See
-  [Giveaway subdomain setup](docs/giveaway-domains.md) for wildcard DNS and TLS. Use `/features`
-  for the full feature catalogue.
+  [Giveaway subdomain setup](docs/giveaway-domains.md) for wildcard DNS and TLS. `/config` →
+  **Features** switches modules on and off per server.
 
-- `/white-label` is a developer-only command that snapshots the SQLite database first, then
+- **Branding** is a developer-only dashboard page: it snapshots the SQLite database first, then
   changes the global brand name, favicon, wordmark image and colour scheme used by the bot and
-  dashboard. Run it again with `reset:true` to return to KOBAbot defaults. The same controls are
-  available at `/white-label` in the dashboard, with a live preview and transparent PNG/SVG favicon
-  and wordmark uploads; every screen save also creates a backup before writing.
+  dashboard. Its reset action returns to KOBAbot defaults. It has a live preview and transparent
+  PNG/SVG favicon and wordmark uploads; every screen save also creates a backup before writing.
 - **Leaver** posts a farewell when a member leaves; **Rules on join** can send the configured rules
   embed to a channel or by DM.
 - **TempChannels** creates a voice channel when a member joins the configured hub and deletes it
@@ -557,24 +583,47 @@ and analytics window, and the hosted-page routes return 403 once a guild no long
 
 Each Pro/Max membership carries Discord-server seats: Pro starts with 1 and Max with 2. An extra
 game server is **$4.99/month or $49.90/year** on either plan, and add-ons never change the
-plan's included Discord-server seats (Pro 1, Max 2). The server owner
-attaches a server with `/plan` on that server, releases a seat from the same panel, and moves the
-subscription from another server with `/transfer` (or `/plan` → **Move a seat here**). The billing
-owner is recorded on `guilds.plan_owner_id`; the seat count lives on `memberships.server_limit`.
+plan's included Discord-server seats (Pro 1, Max 2). The server owner attaches a server with
+`/plan` on that server, releases a seat from the same panel, and moves the subscription here with
+**Move a seat here**. The billing owner is recorded on `guilds.plan_owner_id`; the seat count lives
+on `memberships.server_limit`.
 
-Assign a paid plan manually with `/dev plan assign guild:<id> plan:<pro|max> owner:@buyer days:<n>`.
-The owner is required for Pro/Max so the Discord-server seat allowance is enforced. Site purchases
-apply the plan to the guild and record the buyer as the owner. Grant
-a free trial to a player with:
+Plans are bought on koba.games. The KOBA team applies them from `/dev`:
 
 ```
-/dev plan grant user:@player plan:<pro|max> duration:<lifetime|14|30|custom> servers:<n> [days:<n>]
+/dev plan assign guild:<id> plan:<basic|pro|max> owner:@buyer days:<n>
+/dev plan grant  user:@player plan:<pro|max> duration:<lifetime|14|30|custom> servers:<n> [days:<n>]
 ```
 
-`servers` defaults to the plan's included seat count. The grant also updates any servers already
-attached to that player, releasing extras beyond the new seat count. Dashboard branding remains
-installation-wide, so full per-tenant white-label is limited to hosted giveaway pages until the
-network branding layer ships.
+`grant` gives one Discord account a membership (`servers` defaults to the plan's included seat
+count; `duration` takes `lifetime`, `14`, `30` or a custom number of days via `days`). It also
+re-syncs the servers already attached to that account, releasing extras beyond the new seat count,
+and the recipient attaches more with `/plan`. `assign` puts the plan straight on a guild for
+`days`; Pro and Max require `owner` so the Discord-server seat allowance is enforced. Site
+purchases apply the plan to the guild and record the buyer as the owner.
+
+### Developer access (`/dev`)
+
+`/dev` is the platform tool for the KOBA team, never a guild-owner tier. Access comes only from
+`DEVELOPER_IDS` — a comma-separated list of Discord user IDs in the bot's env file. Add an ID and
+restart the bot to grant the tier (it unlocks `/dev` and `/dev panel`); remove the ID and restart to
+take it away. With `DEVELOPER_IDS` empty the bot logs a warning at startup and `/dev` answers
+"not a developer" to everyone, including the bot owner.
+
+| Command | What it does |
+| --- | --- |
+| `/dev` or `/dev panel` | Fleet view: guilds, WebRCON servers, uptime, pending approvals and licenses. |
+| `/dev plan grant` | Membership for one account: plan, duration (lifetime / 14 / 30 / custom days), 1–50 Discord-server seats. |
+| `/dev plan assign` | Plan straight onto a guild for 1–3650 days, or no expiry; Pro/Max need an `owner`. |
+
+`grant` writes `memberships` (tier, `server_limit`, `expires_at`) and updates `guilds.plan` for the
+servers that account already owns; `assign` writes `guilds.plan`, `plan_source = 'manual'` and
+`plan_expires_at`. Both reply privately. Granting to an account that owns no guild still records
+the membership: the owner runs `/plan` in a server they own to spend a seat. Expiry is checked on
+read, so a lapsed grant drops the guild back to Basic without a cron job.
+
+Dashboard branding remains installation-wide, so full per-tenant white-label is limited to hosted
+giveaway pages until the network branding layer ships.
 
 ## Known limitations
 
@@ -590,20 +639,15 @@ network branding layer ships.
 - Card decks ship as presets; custom canvas upload is not rendered server-side.
 - Global command propagation can take up to an hour after `npm run deploy`.
 
-## Scheduled announcements, checkout and portal entries
+## Scheduled announcements, plans and portal entries
 
 - `/announcements` (also in the Staff, Admin and Owner hubs) schedules a message for a calendar date
   and clock time, delivered to a Discord channel, the game console through RCON, or both. `once`,
   `daily` and `weekly` repeat modes are supported; paused announcements can be resumed or sent
   immediately, and the Discord channel can be changed from the panel.
-- `/checkout` shows Basic, Pro and Max, the guild's current plan and trial state, links to the plans
-  on koba.games and the 30-day Pro or Max trial buttons.
-- `/plan` is the self-serve seat manager: attach this server, release it, or move a seat here. `/transfer`
-  does the same move from a source-server picker and is restricted to the server owner.
-- Licenses belong to the Discord account, not a server. `/license activate` turns a key into the
-  account's Pro or Max membership, `/plan` attaches its seats to servers the account owns, and
-  `/license transfer` moves the plan and seats to another account. Legacy `standard` licenses map to Pro;
-  `enterprise` licenses map to Max.
+- `/plan` is the self-serve seat manager: membership and trial state, attach this server, release it,
+  or move a seat here from another server you own. Plans are sold on koba.games; trials, lifetime
+  access and manual plan changes come from `/dev plan grant` and `/dev plan assign`.
 - `/giveaway-entry` issues a personal portal link. Opening it on the public giveaway page records an
   entry against the same giveaway the Discord button feeds. Winner announcements go to the channel
   configured in `/config` → **Onboarding Roles & Events** and can also be sent in game.

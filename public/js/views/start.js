@@ -43,7 +43,7 @@ const STEPS = [
     check: (s) => ({ done: Boolean(s.homesOn || s.nightOn), note: [s.homesOn ? "Home teleports on" : null, s.nightOn ? "Skip night on" : null].filter(Boolean).join(" · ") || "None on yet." }) },
   { id: "page", title: "Build your Rivals listing", what: "Map image, hashtags, wipe schedule and links: the card players see on KOBA Rivals.", go: "#/public-page", guide: "public-page", action: "Build your listing",
     check: () => ({ done: false, note: "" }) },
-].filter((step) => !["bot", "systems", "channels", "players"].includes(step.id)); // KOBAbot is private now: its setup steps are gone.
+].filter((step) => !["bot", "systems", "channels", "players"].includes(step.id)); // KOBAbot is a separate product: its setup steps are gone.
 
 export function render(state, ctx) {
   if (ctx.session?.role !== "owner") return `<section class="card"><p class="hint">Get started is for Business accounts.</p></section>`;

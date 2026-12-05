@@ -1613,11 +1613,11 @@ async function main() {
 
   // --- rust item catalog -------------------------------------------------
   const catalog = allRustItems();
-  ok('Rust item catalog loads', catalog.length === 1207, `loaded ${catalog.length}`);
+  ok('Rust item catalog loads', catalog.length === 1203, `loaded ${catalog.length}`);
 
   const rifle = getRustItem('rifle.ak');
   ok('catalog resolves shortnames', rifle?.name === 'Assault Rifle', JSON.stringify(rifle));
-  ok('catalog carries item images', String(rifle?.image ?? '').startsWith('https://'), rifle?.image ?? 'none');
+  ok('catalog carries local item images', String(rifle?.image ?? '').startsWith('/assets/items/'), rifle?.image ?? 'none');
   ok('catalog search matches display names', searchRustItems('assault rifle')[0]?.shortname === 'rifle.ak');
   ok('catalog search ignores case and partial words', searchRustItems('ASSAULT RIF')[0]?.shortname === 'rifle.ak');
 
@@ -3954,14 +3954,14 @@ async function main() {
     const card = (id, footer, ts, { bot = true, buttons = true } = {}) => ({ id, createdTimestamp: ts, author: { id: bot ? BOT : '123' }, embeds: [{ footer: { text: footer } }], components: buttons ? [{}] : [], delete: async () => { deleted.push(id); } });
     const channel = {
       type: ChannelType.GuildText, id: 'c1', client: { user: { id: BOT } }, send: async () => null,
-      messages: { fetch: async () => [card('old', 'AstroBot panel · hub · © 2026 AstroBot', 1), card('new', 'KOBAbot panel · hub · © 2026 KOBAbot', 5), card('newer-no-buttons', 'KOBAbot panel · hub · © 2026', 9, { buttons: false }), card('someone-else', 'KOBAbot panel · hub', 7, { bot: false }), card('other-panel', 'KOBAbot panel · shop', 6)] },
+      messages: { fetch: async () => [card('old', 'koba panel · hub · © 2026 koba', 1), card('new', 'KOBAbot panel · hub · © 2026 KOBAbot', 5), card('newer-no-buttons', 'KOBAbot panel · hub · © 2026', 9, { buttons: false }), card('someone-else', 'KOBAbot panel · hub', 7, { bot: false }), card('other-panel', 'KOBAbot panel · shop', 6)] },
     };
     const state = await inspectPanelMessage(channel, PANEL_DEFINITIONS.hub);
     ok('the old-brand card and the new one are recognised as the same panel', state.found && state.duplicates.length === 2);
     ok('the real panel kept is the newest one that still has buttons', state.message.id === 'new');
     ok('another member’s message and other panels are never touched', ![state.message, ...state.duplicates].some((m) => ['someone-else', 'other-panel'].includes(m.id)));
     ok('duplicates are deleted', (await removeDuplicatePanels(state)) === 2 && deleted.sort().join() === 'newer-no-buttons,old');
-    ok('legacy markers match', panelMarkerMatches('AstroBot panel · games · v3 · © 2026 AstroBot', 'KOBAbot panel · games · v3') && panelMarkerMatches('Only you and ASTRO staff can see your ticket.', 'Only you and KOBA staff can see your ticket.') && !panelMarkerMatches('KOBAbot panel · shop', 'KOBAbot panel · hub'));
+    ok('legacy markers match', panelMarkerMatches('koba panel · games · v3 · © 2026 koba', 'KOBAbot panel · games · v3') && panelMarkerMatches('Only you and KOBA staff can see your ticket.', 'Only you and KOBAbot staff can see your ticket.') && !panelMarkerMatches('KOBAbot panel · shop', 'KOBAbot panel · hub'));
   }
 
   // A template (or anything else) never leaves the same role, category or channel twice.
@@ -3991,12 +3991,12 @@ async function main() {
     const audit = catalog.auditCatalogs();
     ok('every game catalog is complete', audit.length === 2 && audit.every((row) => row.items > 0 && row.problems.length === 0), JSON.stringify(audit.filter((row) => row.problems.length)));
     ok('KOBAbot supports Rust Console only: other games are never offered, and any stored game reads as Rust Console', JSON.stringify(catalog.GAME_IDS) === '["rust-console"]' && ['rust-pc', 'minecraft', 'cs2', 'palworld', 'ark-asa', undefined, 'nonsense'].every((g) => catalog.normalizeGame(g) === 'rust-console') && catalog.normalizeGame('rust-console') === 'rust-console');
-    ok('Rust Console lists the whole original item list', catalog.gameItems('rust-console').length === 1207);
+    ok('Rust Console lists the whole original item list', catalog.gameItems('rust-console').length === 1203);
     ok('a give command exists for Rust Console', catalog.buildGiveCommand('rust-console', { user: 'Alice', item: 'rifle.ak', quantity: 2 }).includes('rifle.ak'));
-    ok('items with a space in their id can be sold', Boolean(catalog.findGameItem('rust-pc', 'legacy bow')));
+    ok('an id that is not a valid console token is not sold', !catalog.findGameItem('rust-console', 'legacy bow'));
     const { shopCatalog } = await import('../src/services/shop-catalog.js');
     ok('a shop for any stored game uses the Rust Console item list', shopCatalog('minecraft').search('assault rifle', { limit: 5 }).length > 0 && shopCatalog('minecraft').game === 'rust-console' && shopCatalog('minecraft').label === 'Rust Console');
-    ok('a Rust Console shop keeps item ids and descriptions', Boolean(shopCatalog('rust-console').get('rifle.ak')?.itemId));
+    ok('a Rust Console shop keeps item images and stack sizes', Boolean(shopCatalog('rust-console').get('rifle.ak')?.image) && shopCatalog('rust-console').get('rifle.ak')?.stackSize >= 1);
 
     ok('the removed games are gone: only Rust Console and Rust PC remain in the catalog table', Object.keys(catalog.GAMES).join() === 'rust-console,rust-pc' && catalog.gameLabel('minecraft') === 'Game');
 
@@ -4024,8 +4024,8 @@ async function main() {
     const img = await loadImage(png);
     ok('the leaderboard picture is light', img.width === 1000 && img.height > 600);
     const fsMod = await import('node:fs');
-    ok('the three prize chests ship with the bot', [1, 2, 3].every((n) => fsMod.existsSync(new URL(`../assets/chests/${n}.png`, import.meta.url))));
     const lbSource = fsMod.readFileSync(new URL('../src/services/leaderboard-image.js', import.meta.url), 'utf8');
+    ok('prize chest art is optional, so the bot ships no chest pack', /chests\/\$\{place\}/.test(lbSource) && /\.catch\(\(\) => null\)/.test(lbSource));
     ok('only places 1 to 3 draw chests, the rest draw numbers', /isPodium/.test(lbSource) && /String\(index \+ 1\)/.test(lbSource));
   }
 

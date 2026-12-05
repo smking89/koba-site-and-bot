@@ -12,7 +12,8 @@ import { BrandIcon } from "@/components/brand";
 import { assetUrl, siteUrl } from "@/lib/api";
 import { loadAchievements, PLATFORM_WORD, type Achievements } from "@/lib/achievements";
 import { loadStreak, MILESTONES, MILESTONE_NAME, type StreakState } from "@/lib/streak";
-import { loadRewards, n, PRIZE_ICON, type CardLook, type RewardsState } from "@/lib/rewards";
+import { PrizeIcon } from "@/components/RouletteWheel";
+import { loadRewards, n, type CardLook, type RewardsState } from "@/lib/rewards";
 import { PlayerCard, STREAK_ART, STREAK_ICON } from "@/components/cards";
 import { useMe } from "@/lib/auth";
 import { loadBadges, type BadgeInfo } from "@/lib/badges";
@@ -107,7 +108,7 @@ export default function Profile() {
         </Pressable>
         <Pressable onPress={() => router.push("/rewards")} accessibilityRole="button" accessibilityLabel="Rewards">
           <Panel style={{ padding: 14, flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Image source={PRIZE_ICON.coin} style={{ width: 52, height: 52 }} contentFit="contain" />
+            <PrizeIcon name="coin" size={52} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ fontFamily: font.heading, fontSize: 20, color: color.gold }}>{n(rewards?.points ?? 0)} KOBA Points</Text>
               <Text style={{ fontFamily: font.body, fontSize: 13, color: "#dbe4ff" }}>

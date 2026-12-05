@@ -172,7 +172,7 @@ export function seatSummary(userId) {
 export function attachGuildSeat({ guildId, userId }) {
   const summary = seatSummary(userId);
   if (!summary.active || !summary.tier || summary.tier === 'basic') {
-    throw new ValidationError('You have no active Pro or Max subscription. Start a trial or buy a plan from /checkout.');
+    throw new ValidationError('You have no active Pro or Max subscription. Buy a plan on koba.games, or ask the KOBA team for a trial.');
   }
 
   const guild = getGuild(guildId);
@@ -180,7 +180,7 @@ export function attachGuildSeat({ guildId, userId }) {
 
   const existingPlan = guildPlan(guildId);
   if (guild.plan_owner_id && guild.plan_owner_id !== userId && existingPlan.id !== 'basic') {
-    throw new ValidationError('This server is already on another subscription. Use /transfer from the owning server first.');
+    throw new ValidationError('This server is already on another subscription. Release it from the owning server first.');
   }
 
   const existingSeat = summary.seats.some((seat) => String(seat.id) === String(guildId));

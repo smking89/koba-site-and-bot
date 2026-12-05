@@ -202,9 +202,15 @@ function renderMarkdown(text) {
     .replace(/\n/g, "<br>");
 }
 
+const RICH_TEXT_TAG = /<\/?(?:color|size|material|alpha|font|b|i|u)(?:\s*=\s*[^<>]*)?>/gi;
+
 function preview(template) {
   return renderMarkdown(
-    escapeMentions(template.replace(/\{([A-Za-z:-]+)\}/g, (match, key) => SAMPLE[key] ?? match)),
+    escapeMentions(
+      String(template)
+        .replace(RICH_TEXT_TAG, "")
+        .replace(/\{([A-Za-z:-]+)\}/g, (match, key) => SAMPLE[key] ?? match),
+    ),
   );
 }
 
@@ -220,6 +226,9 @@ function validate(template) {
   const unknown = [...new Set([...text.matchAll(/\{([A-Za-z:-]+)\}/g)].map((match) => match[1]).filter((name) => !KNOWN_TOKENS.has(name) && !name.startsWith("Currency:")))];
   if (unknown.length) warnings.push(`Unknown token${unknown.length === 1 ? "" : "s"} will stay visible: ${unknown.map((name) => `{${name}}`).join(", ")}.`);
   if (/@everyone|@here/i.test(text)) warnings.push("Mentions are escaped automatically; remove @everyone or @here unless you really want them visible.");
+  if (/<\/?(?:color|size|material|alpha|font|b|i|u)(?:\s*=\s*[^<>]*)?>/i.test(text)) {
+    warnings.push("Game-chat colour tags such as <Color=red> are removed before posting; Discord cannot colour plain text.");
+  }
   return { errors, warnings };
 }
 

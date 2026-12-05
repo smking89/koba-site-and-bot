@@ -1,0 +1,2 @@
+Screenshots of KOBA's own app screens (matchmaking, squads, badges), rendered for the bot
+and store listings. Project artwork, no third-party content.

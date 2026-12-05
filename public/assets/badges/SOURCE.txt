@@ -1,0 +1,10 @@
+The badge set is KOBA's own artwork, with one exception:
+
+- ranks/ (21 SVGs) — the v1 outline rank set from the Vector Ranks Pack by RhosGFX
+  (@RhosGFX), CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+  Rendered from kobabot/assets/vector-ranks by kobabot/scripts/import-rank-badges.js.
+- everything else (event, supporter, membership, staff, squad and platform badges) —
+  drawn for KOBA as SVG: one rounded-shield frame with a glyph per badge. No Discord
+  logo, rosette or other third-party mark is reproduced.
+
+catalog.json in this folder lists which badge uses which artwork.

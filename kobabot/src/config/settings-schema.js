@@ -360,6 +360,24 @@ export const CONFIG_SECTIONS = Object.freeze({
       text('killfeed.globalLayout', 'Global layout template', 'Global kills use {server} plus the standard kill tokens; KOBA progression tokens also work here.'),
     ],
   },
+  telemetry: {
+    label: 'Server activity',
+    description: 'Join/leave, death, PvE event and admin messages in the analytics channel.',
+    command: 'config',
+    fields: [
+      boolean('telemetry.joins', 'Join messages'),
+      boolean('telemetry.leaves', 'Leave messages'),
+      boolean('telemetry.deaths', 'Player death messages'),
+      boolean('telemetry.pveEvents', 'PvE event messages'),
+      boolean('telemetry.adminOverrides', 'Admin action messages'),
+      boolean('telemetry.browserStatus', 'Browser status messages'),
+      number(
+        'telemetry.eventCooldownMinutes',
+        'Event cooldown (minutes)',
+        { min: 0, max: 1440, help: 'Discord posts for a repeated event on one server within this window. 0 posts every one. The in-game announcement still fires every time.' },
+      ),
+    ],
+  },
   rules: {
     label: 'Server Rules',
     description: 'Your server rules: title, text, support channel and footer.',

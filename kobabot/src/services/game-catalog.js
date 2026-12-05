@@ -1,6 +1,7 @@
 import { keywordSearch } from '../utils/keyword-search.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { sharedItems } from './catalog-source.js';
 
 /**
  * The item catalog KOBAbot works with, and what it takes to hand an item to a player.
@@ -35,17 +36,44 @@ function disambiguate(items) {
   return items;
 }
 
+/**
+ * The shared catalogue, used when no dump has been installed in `src/data/catalog/`.
+ * It carries one Rust list for both entries above, so a fresh clone has a working
+ * catalogue with no untracked data file.
+ */
+function sharedCatalog() {
+  const shared = sharedItems();
+  return {
+    game: 'rust',
+    label: 'Rust',
+    note: shared.meta?.note ?? null,
+    items: shared.items.map((item) => ({
+      id: item.shortname,
+      name: item.name,
+      category: item.category,
+      platforms: ['console', 'pc'],
+      stack: item.stack,
+      image: item.image,
+    })),
+  };
+}
+
 function load(catalogId) {
   if (cache.has(catalogId)) return cache.get(catalogId);
-  const file = fileURLToPath(new URL(`../data/catalog/${catalogId}.json`, import.meta.url));
-  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  let raw;
+  try {
+    raw = JSON.parse(readFileSync(fileURLToPath(new URL(`../data/catalog/${catalogId}.json`, import.meta.url)), 'utf8'));
+  } catch {
+    if (catalogId !== 'rust') throw new Error(`No catalogue for ${catalogId}`);
+    raw = sharedCatalog();
+  }
   const items = (raw.items ?? []).map((item) => ({
     id: String(item.id),
     name: String(item.name),
     category: String(item.category || 'Misc'),
     platforms: Array.isArray(item.platforms) ? item.platforms : ['pc'],
     stack: Math.max(1, Number(item.stack) || 1),
-    image: typeof item.image === 'string' && item.image.startsWith('https://') ? item.image : null,
+    image: typeof item.image === 'string' && item.image.trim() ? item.image.trim() : null,
     nameLower: String(item.name).toLowerCase(),
     idLower: String(item.id).toLowerCase(),
   }));

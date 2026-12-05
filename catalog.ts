@@ -11,8 +11,8 @@ export type KitCatalogItem = {
   category: string;
   wear?: boolean;
   stack?: number;
+  /** Local icon path, e.g. /assets/items/stone_hatchet.png. */
   image?: string;
-  imageRemote?: string;
 };
 
 type CatalogFile = {

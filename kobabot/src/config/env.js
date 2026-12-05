@@ -82,9 +82,9 @@ export const env = Object.freeze({
   runtime: Object.freeze({
     commandTimeoutMs: int('COMMAND_TIMEOUT_MS', 15 * 60 * 1000),
     enableBackgroundJobs: bool('ENABLE_BACKGROUND_JOBS', true),
-    // Private mode is the hard launch gate: only the official/dev guilds are
-    // allowed to keep KOBAbot. Approval remains a separate, secondary check.
-    privateMode: bool('KOBABOT_PRIVATE', true),
+    // Open by default: anyone may invite KOBAbot to any server. Set
+    // KOBABOT_PRIVATE=true to restrict it to the official/dev guilds.
+    privateMode: bool('KOBABOT_PRIVATE', false),
     // When true, guilds must be approved with /dev guild approve before use.
     enforceGuildApproval: bool('ENFORCE_GUILD_APPROVAL', false),
   }),

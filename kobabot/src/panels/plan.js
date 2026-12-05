@@ -24,7 +24,7 @@ export default {
 
     const membershipLine = summary.active
       ? `**${summary.label}**${summary.lifetime ? ' · lifetime' : summary.expiresAt ? ` · ends ${relativeTimestamp(summary.expiresAt, 'R')}` : ''}`
-      : 'No active membership. Start the 14-day Pro trial or buy Pro/Max from `/checkout`.';
+      : 'No active membership. Plans are sold on koba.games, and the KOBA team can grant a Pro or Max trial.';
     const includedSeats = summary.membership ? Math.max(1, Number(summary.membership.server_limit) || 0) : 0;
     const seatLine = summary.active
       ? `**${summary.used}/${summary.seatLimit}** in use${summary.used < summary.seatLimit ? ` · ${summary.seatLimit - summary.used} available` : ' · all seats used'}\n${includedSeats} included with your plan`
@@ -43,10 +43,10 @@ export default {
     const description =
       params.notice ??
       (params.transferPicker && others.length === 0
-        ? 'No other server is attached to your subscription. Use a seat here first, then `/transfer` can move it.'
+        ? 'No other server is attached to your subscription. Attach this one first, then you can move a seat here.'
         : summary.active
           ? `Manage your **${summary.label}** membership and its Discord-server seats. Run \`/plan\` in each server you own.`
-          : 'Pro and Max memberships carry Discord-server seats. Attach a server here, or move an existing seat with `/transfer`.');
+          : 'Pro and Max memberships carry Discord-server seats. Attach a server here, or move an existing seat with **Move a seat here**.');
 
     const fields = [
       { name: 'Your membership', value: membershipLine, inline: false },
@@ -61,7 +61,7 @@ export default {
       {
         name: 'How seats work',
         value:
-          'The server owner runs `/plan` to attach a server to their own subscription. `/transfer` moves the subscription from one of your servers to this one without changing the plan or expiry.',
+          'The server owner runs `/plan` to attach a server to their own subscription. **Move a seat here** moves the subscription from one of your servers to this one without changing the plan or expiry.',
         inline: false,
       },
     ];

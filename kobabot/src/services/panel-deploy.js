@@ -78,9 +78,9 @@ export const PANEL_DEFINITIONS = Object.freeze({
           title: 'Games & Casino',
           color: COLORS.brand,
           description:
-            'Pick from the full game catalogue and open a wager prompt in one step. Solo games include Blackjack, UNO, Dice, Treasure Slots, Spin Wheel, Tower, Mines, Crash, Plinko, Roulette and four themed scratch cards; 1v1 challenges are available inside the Games panel.',
+            'Pick from the full game catalogue and open a wager prompt in one step. Solo games include Blackjack, Colour Clash, Dice, Treasure Slots, Spin Wheel, Tower, Mines, Crash, Plinko, Roulette and four themed scratch cards; 1v1 challenges are available inside the Games panel.',
           fields: [
-            { name: 'Solo games', value: 'Blackjack · UNO · Dice · Slots · Wheel · Tower · Mines · Crash · Plinko · Roulette · Radiation Rush · High-Voltage Grid · The Royal Vault · The Scrap Pile', inline: false },
+            { name: 'Solo games', value: 'Blackjack · Colour Clash · Dice · Slots · Wheel · Tower · Mines · Crash · Plinko · Roulette · Radiation Rush · High-Voltage Grid · The Royal Vault · The Scrap Pile', inline: false },
             { name: 'Open the panel', value: 'Press **Open games** to choose a game, buy jackpot raffle tickets, or configure the casino.', inline: false },
           ],
           footer: 'KOBAbot panel · games · v3',
@@ -244,7 +244,10 @@ export function planTemplatePanels(template) {
   return plan;
 }
 
-/** A panel's footer marker, ignoring which brand name it was posted under (KOBAbot, AstroBot...). */
+/**
+ * A panel's footer marker, ignoring the brand word and copyright line a card was
+ * posted under, so a card from an earlier release still counts as the same panel.
+ */
 const brandless = (text) => String(text ?? '').toLowerCase().replace(/astrobot|kobabot|astro|koba/g, 'brand');
 export function panelMarkerMatches(footerText, marker) {
   return Boolean(footerText) && brandless(footerText).includes(brandless(marker));
@@ -284,7 +287,7 @@ export async function inspectPanelMessage(channel, definition) {
   // buildEmbed appends the brand copyright to every footer, so the panel
   // marker is a prefix, never the whole footer text. An exact comparison made
   // the bot blind to its own panels and re-posted them on every repair.
-  // Cards posted under an older brand name (AstroBot) count as the same panel.
+  // Cards posted under an earlier brand name still count as the same panel.
   const botId = channel.client?.user?.id ?? null;
   const matches = [...(recent?.values?.() ?? recent ?? [])]
     .filter((entry) => panelMarkerMatches(footerKey(entry.embeds?.[0]), definition.marker) && (!botId || entry.author?.id === botId))

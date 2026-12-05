@@ -1,6 +1,6 @@
 import { getGuildSettings } from '../../db/repositories/guilds.js';
 import { createLogger } from '../../core/logger.js';
-import { truncate } from '../../utils/format.js';
+import { cleanServerLabel, escapeDiscordText, stripRichText, truncate } from '../../utils/format.js';
 import { COLORS } from '../../config/constants.js';
 import { buildEmbed } from '../../ui/embeds.js';
 import { onGameChat } from '../link-flow.js';
@@ -17,10 +17,24 @@ import { recordKillfeedEvent } from '../../db/repositories/killfeed.js';
 import { classifyDeath, classifyEvent, deliverCause, PLAYER_KILLED_SCIENTIST, rememberUnmatched } from '../death-messages.js';
 import { countdownReply, recordEvent } from '../events-countdown.js';
 import { chatAction, goHome, recordCombat, setHome } from '../homes-service.js';
+import { handleAutoKit } from '../auto-kit-service.js';
 import { castVote, isSkipNightTrigger } from '../skip-night.js';
 import { getTeamForUser } from '../../db/repositories/teams.js';
 
 const log = createLogger('telemetry');
+// Fallback for guilds saved before telemetry.eventCooldownMinutes existed.
+export const DEFAULT_EVENT_COOLDOWN_MINUTES = 30;
+const MAX_EVENT_COOLDOWN_MINUTES = 1440;
+
+/**
+ * Discord repeat window for one server's event posts, from
+ * telemetry.eventCooldownMinutes. 0 (or a bad value) turns the window off.
+ */
+export function eventCooldownMs(settings) {
+  const minutes = Number(settings?.telemetry?.eventCooldownMinutes ?? DEFAULT_EVENT_COOLDOWN_MINUTES);
+  if (!Number.isFinite(minutes) || minutes <= 0) return 0;
+  return Math.min(minutes, MAX_EVENT_COOLDOWN_MINUTES) * 60_000;
+}
 
 /**
  * Routes parsed WebRCON events to Discord channels and economy hooks.
@@ -33,6 +47,8 @@ export class TelemetryRouter {
     this.rconManager = rconManager;
     this.nightVotes = nightVotes;
     this.raidBuckets = new Map();
+    // serverId:event -> last posted, so one announcement is not posted twice.
+    this.eventCooldowns = new Map();
     // Last position seen for a gamertag, used for the {Distance} placeholder.
     this.playerCoords = new Map();
   }
@@ -58,10 +74,13 @@ export class TelemetryRouter {
         case 'chat':
           await this.handleChat(server, event);
           break;
-        case 'pve':
-          await this.handleWorldEvent(server, event);
-          await this.handlePve(server, event);
+        case 'pve': {
+          const worldEvent = await this.handleWorldEvent(server, event);
+          // A configured event message already covered it; the generic PvE embed
+          // is only the fallback, and a repeat inside the cooldown posts nothing.
+          if (!worldEvent.discord && !worldEvent.repeated) await this.handlePve(server, event);
           break;
+        }
         case 'world_event':
           await this.handleWorldEvent(server, event);
           break;
@@ -89,7 +108,7 @@ export class TelemetryRouter {
     await deliverCause({
       guildId: event.guildId,
       causeId: cause.id,
-      values: { name: name ?? 'Someone', victim: event.victim?.name ?? '', killer: event.killer?.name ?? event.cause ?? '', server: server.label ?? '', grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
+      values: { name: name ?? 'Someone', victim: event.victim?.name ?? '', killer: event.killer?.name ?? event.cause ?? '', server: cleanServerLabel(server.label, ''), grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
       connection: server,
       resolveChannel: (guildId, channelId) => this.resolveChannel(guildId, channelId),
     }).catch((error) => log.warn('Death message failed', error));
@@ -98,15 +117,27 @@ export class TelemetryRouter {
 
   async handleWorldEvent(server, event) {
     const cause = classifyEvent(event.raw);
-    if (!cause) return;
-    recordEvent(server.serverId ?? server.id, cause.id);
-    await deliverCause({
+    if (!cause) return { cause: null, discord: false, repeated: false };
+    const cooldownMs = eventCooldownMs(getGuildSettings(event.guildId));
+    // A repeat inside the window is still a real event to the game server, so
+    // the in-game announcement fires every time; only the Discord post is skipped.
+    const repeated = this.eventOnCooldown(server, cause.id, cooldownMs);
+    if (!repeated) recordEvent(server.serverId ?? server.id, cause.id);
+    const result = await deliverCause({
       guildId: event.guildId,
       causeId: cause.id,
-      values: { name: '', victim: '', killer: '', server: server.label ?? '', grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
+      values: { name: '', victim: '', killer: '', server: cleanServerLabel(server.label, ''), grid: event.coordinates?.grid ?? '', time: new Date().toUTCString().slice(17, 22) },
       connection: server,
       resolveChannel: (guildId, channelId) => this.resolveChannel(guildId, channelId),
-    }).catch((error) => log.warn('Event message failed', error));
+      skipDiscord: repeated,
+    }).catch((error) => {
+      log.warn('Event message failed', error);
+      return null;
+    });
+    // Only a posted Discord message starts the window, so a missing events
+    // channel still lets the generic PvE embed go out.
+    if (result?.discord) this.markEventPosted(server, cause.id);
+    return { cause, discord: Boolean(result?.discord), repeated };
   }
 
   async handleKill(server, event) {
@@ -239,7 +270,7 @@ export class TelemetryRouter {
         embeds: [
           buildEmbed({
             title: 'Player died',
-            description: `**${event.victim?.name ?? 'Unknown'}** died${event.coordinates ? ` at grid ${event.coordinates.grid}` : ''}.`,
+            description: `**${escapeDiscordText(event.victim?.name ?? 'Unknown')}** died${event.coordinates ? ` at grid ${event.coordinates.grid}` : ''}.`,
             color: COLORS.neutral,
           }),
         ],
@@ -257,7 +288,9 @@ export class TelemetryRouter {
     recordCombat(event.guildId, event.attacker?.name);
     const settings = getGuildSettings(event.guildId);
     if (!settings.orp.raidLinkEnabled) return;
-    if (Number(event.damage) < Number(settings.orp.raidLinkMinDamage)) return;
+    const damage = Number(event.damage);
+    // A line without a readable amount must not reach the alert as "NaN damage".
+    if (!Number.isFinite(damage) || damage < Number(settings.orp.raidLinkMinDamage)) return;
 
     // RaidLink targets the defending team, so the log must name the structure
     // owner ("... owned by Alice"). Without that, no alert is sent.
@@ -270,7 +303,7 @@ export class TelemetryRouter {
       team,
       onlineMembers: this.rconManager.onlineCountFor(team.id),
       zone: parseZone(team.orp_zone),
-      damage: Number(event.damage),
+      damage,
       point: event.coordinates,
     });
 
@@ -297,6 +330,32 @@ export class TelemetryRouter {
         allowedMentions: { parse: [] },
       })
       .catch(() => null);
+  }
+
+  eventCooldownKey(server, key) {
+    const value = String(key ?? '').trim().toLowerCase();
+    if (!value) return null;
+    return `${server?.serverId ?? server?.id ?? 'server'}:${value}`;
+  }
+
+  /** True while this event's Discord post is inside its window on this server. */
+  eventOnCooldown(server, key, cooldownMs, now = Date.now()) {
+    if (!(cooldownMs > 0)) return false;
+    const mapKey = this.eventCooldownKey(server, key);
+    if (!mapKey) return false;
+    const last = this.eventCooldowns.get(mapKey) ?? 0;
+    return Boolean(last) && now - last < cooldownMs;
+  }
+
+  /** Remembers a posted event so repeats inside the window are skipped. In memory, like the raid buckets. */
+  markEventPosted(server, key, now = Date.now()) {
+    const mapKey = this.eventCooldownKey(server, key);
+    if (!mapKey) return;
+    this.eventCooldowns.set(mapKey, now);
+    if (this.eventCooldowns.size > 500) {
+      // Windows are at most a day long.
+      for (const [entry, at] of this.eventCooldowns) if (now - at > MAX_EVENT_COOLDOWN_MINUTES * 60_000) this.eventCooldowns.delete(entry);
+    }
   }
 
   /** Coalesces raid damage per team into 10 second windows to avoid channel spam. */
@@ -354,7 +413,7 @@ export class TelemetryRouter {
       .send({
         embeds: [
           buildEmbed({
-            description: `**${event.player?.name ?? 'Unknown'}** ${isJoin ? 'joined' : 'left'} ${server.label} · ${online} online`,
+            description: `**${escapeDiscordText(event.player?.name ?? 'Unknown')}** ${isJoin ? 'joined' : 'left'} ${cleanServerLabel(server.label)} · ${online} online`,
             color: isJoin ? COLORS.success : COLORS.neutral,
           }),
         ],
@@ -364,10 +423,12 @@ export class TelemetryRouter {
   }
 
   async handleChat(server, event) {
-    onGameChat(event, this.client);
+    // The server connection is passed so a refused KOBAid DM can fall back to game chat.
+    onGameChat(event, this.client, server);
     if (!event.message) return;
 
     await this.handleHomeChat(server, event);
+    await this.handleAutoKitChat(server, event);
     const reply = countdownReply({ guildId: event.guildId, serverId: server.serverId ?? server.id, player: event.player?.name, message: event.message, channel: event.channel ?? null });
     if (reply && server.send) await server.send(`say ${reply.replace(/[\r\n;]+/g, ' ').slice(0, 240)}`).catch(() => null);
 
@@ -385,6 +446,22 @@ export class TelemetryRouter {
 
     // Frank answers FAQ keywords in Discord channels (see events/message-create).
     // In-game chat is only used for !night voting above.
+  }
+
+  /** A quick-chat phrase or word bound to a kit delivers it in game (auto-kits). */
+  async handleAutoKitChat(server, event) {
+    if (!event.player?.name) return;
+    try {
+      await handleAutoKit({
+        guildId: event.guildId,
+        serverId: server.serverId ?? server.id,
+        gamertag: event.player.name,
+        message: event.message,
+        connection: server,
+      });
+    } catch (error) {
+      log.warn(`Auto-kit delivery failed for ${event.guildId}`, error);
+    }
   }
 
   /** !sethome, !home, !setteamhome, !teamhome and the quick-chat phrases admins choose. Answers in game chat. */
@@ -413,20 +490,25 @@ export class TelemetryRouter {
     const settings = getGuildSettings(event.guildId);
     if (!settings.telemetry.pveEvents) return;
 
+    // Share the event message's key, so the two paths never report one event twice.
+    const key = classifyEvent(event.raw)?.id ?? event.subject;
+    if (this.eventOnCooldown(server, key, eventCooldownMs(settings))) return;
+
     const channel = await this.resolveChannel(event.guildId, settings.channels.telemetry);
     if (!channel) return;
 
-    await channel
+    const sent = await channel
       .send({
         embeds: [
           buildEmbed({
             title: 'PvE event',
-            description: `**${event.subject}** activity detected on ${server.label}.`,
+            description: `**${escapeDiscordText(event.subject ?? 'event').replace(/^./, (char) => char.toUpperCase())}** activity detected on ${cleanServerLabel(server.label)}.`,
             color: COLORS.info,
           }),
         ],
       })
       .catch(() => null);
+    if (sent) this.markEventPosted(server, key);
   }
 
   async handleAdmin(server, event) {
@@ -438,7 +520,7 @@ export class TelemetryRouter {
 
     await channel
       .send({
-        embeds: [buildEmbed({ title: 'Admin action', description: truncate(event.raw, 1900), color: COLORS.warning })],
+        embeds: [buildEmbed({ title: 'Admin action', description: stripRichText(truncate(event.raw, 1900)), color: COLORS.warning })],
       })
       .catch(() => null);
   }

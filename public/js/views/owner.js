@@ -325,7 +325,7 @@ export function mount(root, ctx) {
         ? `Choose a card plan whenever you're ready to keep ${plan.trial ? "the trial" : "the plan"}.`
         : portalButton
           ? "Use Manage billing to update payment details, switch plans or cancel."
-          : "Manage seats, billing and server limits from KOBAbot's <span class=\"mono\">/checkout</span> panel.";
+          : "Manage seats and server limits from KOBAbot's <span class=\"mono\">/plan</span> panel; billing is on koba.games.";
       planBody.innerHTML = `${summary}<p class="hint" style="margin-top:10px">Your ${esc(plan.trial ? "trial" : "plan")} is active. ${copy}</p>${seatHistoryLine}
         <div class="row row--wrap" style="margin-top:10px;gap:8px">${canBuy ? buyChoices : ""}${addServerButtons}${removeServerButton}${bundleHint}${seatButton}${seatSwap}${portalButton}${disconnectButton}${linkHint}</div>${lifetimeOffer}`;
       planBody.querySelectorAll("[data-seat]").forEach((button) =>

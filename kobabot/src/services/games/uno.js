@@ -1,7 +1,7 @@
 import { pick, rollInt, shuffle } from '../../utils/random.js';
 
 /**
- * Two-player UNO (player vs. house bot).
+ * Two-player Colour Clash (player vs. house bot). The game id stays `uno` so stored sessions keep working.
  *
  * Simplified rules: no stacking, no scoring across rounds. Wild cards choose a
  * color on play (the bot picks its most common color). Function cards behave as

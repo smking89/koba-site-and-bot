@@ -12,17 +12,17 @@ export default {
       title: 'Server Owner Panel',
       description:
         params.notice ??
-        'Owner controls: scheduled announcements, giveaways and winner destinations, polls, checkout, onboarding, configuration and economy operations.',
+        'Owner controls: scheduled announcements, giveaways and winner destinations, polls, plans and seats, onboarding, configuration and economy operations.',
       destinations: HUB_OWNER_DESTINATIONS,
       highlights:
-        'Announcements · giveaways · portal · polls · checkout · onboarding · config · licenses · analytics · shop · wipes',
+        'Announcements · giveaways · portal · polls · plan · onboarding · config · analytics · shop · wipes',
       footer: 'KOBAbot panel · server owner',
       color: COLORS.gold,
       buttons: [
         { panel: 'announcements', label: 'Announcements' },
         { panel: 'giveaways', label: 'Giveaways' },
         { panel: 'giveaway-portal', label: 'Portal' },
-        { panel: 'checkout', label: 'Checkout' },
+        { panel: 'plan', label: 'Plan' },
         { panel: 'config', label: 'Config' },
       ],
       extraRows: [

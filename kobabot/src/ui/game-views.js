@@ -176,7 +176,7 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
   const top = topCard(state);
   const playable = playableIndexes(state);
   const pendingWild = state.pendingWildIndex;
-  // UNO always uses its own fixed cards, card back and table. Deck choices and uploads only restyle the regular playing cards.
+  // Colour Clash always uses its own fixed cards, card back and table. Deck choices and uploads only restyle the regular playing cards.
   const cardBackPath = null;
   const tablePath = null;
   const cover = guildId ? getGameAsset(guildId, 'uno', 'cover') : null;
@@ -189,11 +189,11 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
   }
 
   const embed = buildEmbed({
-    title: 'UNO',
+    title: 'Colour Clash',
     color: COLORS.brand,
     description:
       `${state.message ?? ''}\n\n**Pile:** ${unoCardLabel(top)}` +
-      `\n**Active color:** ${state.activeColor}\n**Your cards:** ${state.player.length} · **Bot:** ${state.bot.length}${prizeLine(state.prize)}`,
+      `\n**Active colour:** ${state.activeColor}\n**Your cards:** ${state.player.length} · **Bot:** ${state.bot.length}${prizeLine(state.prize)}`,
     fields: [
       {
         name: 'Your hand',
@@ -203,7 +203,7 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
     footer: state.status === 'ended'
       ? (state.winner === 'player' ? 'You won!' : 'Bot won')
       : pendingWild != null
-        ? 'Choose a color for your wild card'
+        ? 'Choose a colour for your wild card'
         : `${playable.length} playable card(s)`,
     image: board ? 'attachment://uno-board.png' : null,
   });

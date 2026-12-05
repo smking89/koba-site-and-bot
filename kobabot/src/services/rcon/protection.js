@@ -1,3 +1,5 @@
+import { cleanServerLabel, escapeDiscordText } from '../../utils/format.js';
+
 /**
  * Base protection rules.
  *
@@ -106,12 +108,16 @@ export function describeZone(zone) {
 
 /** RaidLink alert text. Kept compact for private team channels. */
 export function formatRaidAlert({ team, damage, attacker, structure, coordinates, serverLabel = 'server' }) {
-  const attackerName = attacker?.name ? `**${attacker.name}**` : 'Unknown attacker';
+  // Labels and console names arrive with game markup and mention syntax, so
+  // every value is cleaned before it reaches a team channel. Stripping the tags
+  // leaves their surrounding spaces behind, hence the trim.
+  const clean = (value) => escapeDiscordText(value).trim();
+  const attackerName = attacker?.name ? `**${clean(attacker.name)}**` : 'Unknown attacker';
   const location = coordinates ? `Grid ${coordinates.grid}` : 'unknown location';
   return [
-    `**RaidLink** · ${serverLabel}`,
-    `${attackerName} hit **${structure}** for **${Math.round(damage)}** damage (${location}).`,
-    team ? `Team: **${team.name}** [${team.tag}]` : null,
+    `**RaidLink** · ${cleanServerLabel(serverLabel)}`,
+    `${attackerName} hit **${clean(structure) || 'structure'}** for **${Math.round(Number(damage) || 0)}** damage (${location}).`,
+    team ? `Team: **${clean(team.name)}** [${clean(team.tag)}]` : null,
   ]
     .filter(Boolean)
     .join('\n');

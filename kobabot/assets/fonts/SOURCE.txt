@@ -1,0 +1,3 @@
+Inter (Inter UI) by Rasmus Andersson and contributors.
+SIL Open Font License 1.1 — https://github.com/rsms/inter/blob/master/LICENSE.txt
+Bundled as WOFF2 for the images the bot draws (roulette, rewards, leaderboards).

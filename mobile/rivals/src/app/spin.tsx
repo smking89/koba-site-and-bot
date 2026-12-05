@@ -4,47 +4,17 @@ import { useEffect, useState } from "react";
 import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { Image } from "expo-image";
 import { ChevronLeft } from "lucide-react-native";
 import { Button, ErrorText, Panel } from "@/components/ui";
 import { Backdrop, BigTitle, Confetti, PopIn, Rays, buzz } from "@/components/fx";
 import { LookSwatch } from "@/components/Looks";
-import { equipLook, loadRewards, n, PRIZE_ICON, spinWheel, WHEEL_ART, type RewardsState, type Won } from "@/lib/rewards";
+import { PrizeIcon, Wheel } from "@/components/RouletteWheel";
+import { equipLook, loadRewards, n, spinWheel, type PrizeIcon as PrizeIconKey, type RewardsState, type Won } from "@/lib/rewards";
 import { play } from "@/lib/sound";
 import { color, font } from "@/theme";
 
 const POCKETS = 8;
 const SLICE = 360 / POCKETS;
-
-/** The wheel itself: pockets drawn around the centre, prize icon and label in each, rotated by `turn` (degrees). */
-function Wheel({ size, pockets, turn }: { size: number; pockets: RewardsState["wheel"]; turn: Animated.AnimatedInterpolation<string> | string }) {
-  const r = size / 2;
-  // The pocket picture is a 45° slice 326 × 425 with its point at the bottom: point at the centre, arc on the rim.
-  const wedgeW = r * (326 / 425);
-  return (
-    <View style={{ width: size, height: size }}>
-      <Image source={WHEEL_ART.glow} style={{ position: "absolute", left: -size * 0.2, top: -size * 0.2, width: size * 1.4, height: size * 1.4, opacity: 0.9 }} contentFit="contain" />
-      <Image source={WHEEL_ART.edge} style={{ position: "absolute", left: -size * 0.055, top: -size * 0.055, width: size * 1.11, height: size * 1.11 }} contentFit="contain" />
-      <Animated.View style={{ position: "absolute", width: size, height: size, transform: [{ rotate: turn }] }}>
-        {pockets.map((p, i) => (
-          <View key={i} style={[StyleSheet.absoluteFill, { transform: [{ rotate: `${i * SLICE}deg` }] }]}>
-            <Image source={WHEEL_ART.pocket[i % 2]} style={{ position: "absolute", left: r - wedgeW / 2, top: 0, width: wedgeW, height: r }} contentFit="fill" />
-            <View style={{ position: "absolute", left: r - size * 0.11, top: size * 0.07, width: size * 0.22, alignItems: "center" }}>
-              <Image source={PRIZE_ICON[p.icon]} style={{ width: size * 0.12, height: size * 0.12 }} contentFit="contain" />
-              <Text numberOfLines={2} style={[st.pocketText, { fontSize: Math.max(9, size * 0.032) }]}>{p.label.replace("Profile ", "").replace("Streak ", "")}</Text>
-            </View>
-          </View>
-        ))}
-        <Image source={WHEEL_ART.border} style={StyleSheet.absoluteFill} contentFit="contain" />
-      </Animated.View>
-      <Image source={WHEEL_ART.innerShadow} style={StyleSheet.absoluteFill} contentFit="contain" pointerEvents="none" />
-      {/* The winning pocket's frame stays at the top while the wheel turns under it. */}
-      {/* Sized so its arc frames the top pocket and its gold ball sits behind the centre button. */}
-      <Image source={WHEEL_ART.pointer} style={{ position: "absolute", left: r - (r * 1.25 * 382) / 593 / 2, top: -r * 0.08, width: (r * 1.25 * 382) / 593, height: r * 1.25 }} contentFit="contain" pointerEvents="none" />
-      <Image source={WHEEL_ART.button} style={{ position: "absolute", left: r - size * 0.11, top: r - size * 0.11, width: size * 0.22, height: size * 0.22 }} contentFit="contain" pointerEvents="none" />
-    </View>
-  );
-}
 
 export default function Spin() {
   const { width } = useWindowDimensions();
@@ -93,13 +63,15 @@ export default function Spin() {
 
   const turn = angle.interpolate({ inputRange: [0, 360], outputRange: ["0deg", "360deg"], extrapolate: "extend" });
   const spins = rewards?.spins ?? 0;
+  // The pop-up shows the prize's own icon; big point wins get the richer ones.
+  const prizeArt: PrizeIconKey = won?.type === "points" || !won ? ((won?.amount ?? 0) >= 250 ? "gem" : (won?.amount ?? 0) >= 100 ? "star" : "coin") : (won.type as PrizeIconKey);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.bg }} edges={["top", "bottom"]}>
       <Backdrop tint={["#3a1fb0", "#141a6a", "#050d22"]} />
       <View style={st.top}>
         <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} hitSlop={8} accessibilityLabel="Back" style={{ padding: 6 }}><ChevronLeft size={28} color="#fff" /></Pressable>
         <Text style={st.topTitle}>Free spin</Text>
-        <View style={st.pointsPill}><Image source={PRIZE_ICON.coin} style={{ width: 22, height: 22 }} /><Text style={st.pointsText}>{n(rewards?.points ?? 0)}</Text></View>
+        <View style={st.pointsPill}><PrizeIcon name="coin" size={22} /><Text style={st.pointsText}>{n(rewards?.points ?? 0)}</Text></View>
       </View>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18, alignItems: "center", paddingBottom: 40 }}>
         <Text style={st.spinsLeft}>{spins ? `${spins} free spin${spins === 1 ? "" : "s"}` : "No spins right now"}</Text>
@@ -125,7 +97,7 @@ export default function Spin() {
             }, [])
             .map((p) => (
               <View key={p.label} style={st.oddsRow}>
-                <Image source={PRIZE_ICON[p.icon]} style={{ width: 26, height: 26 }} contentFit="contain" />
+                <PrizeIcon name={p.icon} size={26} />
                 <Text style={st.oddsLabel}>{p.label}</Text>
                 <Text style={st.oddsChance}>{p.chance}%</Text>
               </View>
@@ -143,7 +115,7 @@ export default function Spin() {
               {won?.look ? (
                 <LookSwatch look={won.look} size={140} />
               ) : (
-                <Image source={won ? PRIZE_ICON[won.type === "points" ? (won.amount && won.amount >= 250 ? "gem" : won.amount && won.amount >= 100 ? "star" : "coin") : won.type] : PRIZE_ICON.coin} style={{ width: 150, height: 150 }} contentFit="contain" />
+                <PrizeIcon name={prizeArt} size={150} />
               )}
             </PopIn>
           </View>
@@ -178,7 +150,6 @@ const st = StyleSheet.create({
   pointsPill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, height: 34, borderRadius: 999, backgroundColor: "rgba(4,8,30,0.55)" },
   pointsText: { fontFamily: font.heading, fontSize: 16, color: color.gold },
   spinsLeft: { fontFamily: font.display, fontSize: 26, color: "#fff", textShadowColor: "rgba(0,0,20,0.6)", textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 1 },
-  pocketText: { fontFamily: font.heading, color: "#fff", textAlign: "center", lineHeight: 13, textShadowColor: "rgba(0,0,30,0.8)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 1 },
   how: { fontFamily: font.medium, fontSize: 14.5, lineHeight: 21, color: "#fff", textAlign: "center" },
   oddsTitle: { fontFamily: font.bold, fontSize: 12.5, letterSpacing: 1, color: color.muted },
   oddsRow: { flexDirection: "row", alignItems: "center", gap: 10 },

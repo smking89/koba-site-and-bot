@@ -308,6 +308,9 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     pveEvents: true,
     adminOverrides: true,
     deaths: false,
+    // A repeated event announcement (a supply drop seen twice) posts to Discord
+    // once inside this window. 0 posts every one. In-game announcements always fire.
+    eventCooldownMinutes: 30,
   },
 
   battlePass: {
@@ -468,8 +471,17 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
   misc: {
     autoKitsEnabled: true,
     playtimeCoinsEnabled: true,
-    // Kits registered from /kit-panel: [{ name, price, rconCommand, roleId }]
+    // Kits registered from /kit-panel: [{ name, price, rconCommand, roleId, bind, cooldownMinutes }].
+    // A kit with a `bind` (a quick-chat phrase or a typed word) is delivered in game when a player sends it.
     kits: [],
+    // Auto-kit replies, posted in game chat. Tokens: {user}, {kit}, {minutes}.
+    autoKit: {
+      deliveredMessage: '{user}, your {kit} kit has been delivered.',
+      cooldownMessage: '{user}, {kit} is on cooldown for another {minutes} min.',
+      cooldownMinutes: 30,
+      // Server-wide gift command for kits without their own. Tokens: {kit}, {user}.
+      commandTemplate: '',
+    },
     // Custom mini-games (kept for existing saved settings).
     customGames: [],
     orpAppearance: {
