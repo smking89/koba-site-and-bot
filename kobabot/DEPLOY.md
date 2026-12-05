@@ -72,7 +72,9 @@ npm run deploy      # registers slash commands with Discord
 ```
 
 `npm run deploy` registers globally by default; Discord can take up to an hour to propagate the
-first time. Re-running it after an update is what makes changes to command names and options
+first time. If `DISCORD_DEV_GUILD_ID` is set in `.env`, the script registers the commands only in that
+guild (instant, and startup logs "development mode"); remove the variable and deploy again when the
+bot should work in every server, because guild-scoped commands do not follow the bot elsewhere. Re-running it after an update is what makes changes to command names and options
 visible.
 
 ## 5. Run it as a service
