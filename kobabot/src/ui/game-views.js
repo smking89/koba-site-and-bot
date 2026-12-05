@@ -179,7 +179,7 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
   // Colour Clash always uses its own fixed cards, card back and table. Deck choices and uploads only restyle the regular playing cards.
   const cardBackPath = null;
   const tablePath = null;
-  const cover = guildId ? getGameAsset(guildId, 'uno', 'cover') : null;
+  const cover = guildId ? getGameAsset(guildId, 'colour-clash', 'cover') : null;
 
   let board = null;
   try {
@@ -217,7 +217,7 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
   if (state.status === 'ended') {
     return {
       embeds: [embed],
-      components: [row(button({ id: gameId('uno', 'again', sessionId), label: 'Rematch', style: ButtonStyle.Success }))],
+      components: [row(button({ id: gameId('colour-clash', 'again', sessionId), label: 'Rematch', style: ButtonStyle.Success }))],
       files,
     };
   }
@@ -226,11 +226,11 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
   if (pendingWild != null) {
     controls.push(
       row(
-        button({ id: gameId('uno', 'color-red', sessionId), label: 'Red', style: ButtonStyle.Danger }),
-        button({ id: gameId('uno', 'color-yellow', sessionId), label: 'Yellow', style: ButtonStyle.Secondary }),
-        button({ id: gameId('uno', 'color-green', sessionId), label: 'Green', style: ButtonStyle.Success }),
-        button({ id: gameId('uno', 'color-blue', sessionId), label: 'Blue', style: ButtonStyle.Primary }),
-        button({ id: gameId('uno', 'cancel-wild', sessionId), label: 'Cancel', style: ButtonStyle.Secondary }),
+        button({ id: gameId('colour-clash', 'color-red', sessionId), label: 'Red', style: ButtonStyle.Danger }),
+        button({ id: gameId('colour-clash', 'color-yellow', sessionId), label: 'Yellow', style: ButtonStyle.Secondary }),
+        button({ id: gameId('colour-clash', 'color-green', sessionId), label: 'Green', style: ButtonStyle.Success }),
+        button({ id: gameId('colour-clash', 'color-blue', sessionId), label: 'Blue', style: ButtonStyle.Primary }),
+        button({ id: gameId('colour-clash', 'cancel-wild', sessionId), label: 'Cancel', style: ButtonStyle.Secondary }),
       ),
     );
   } else if (state.turn === 'player') {
@@ -238,7 +238,7 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
       controls.push(
         row(
           stringSelect({
-            id: gameId('uno', 'card', sessionId),
+            id: gameId('colour-clash', 'card', sessionId),
             placeholder: 'Choose a card to play',
             options: playable.slice(0, 25).map((index) => ({
               label: `${index + 1}. ${unoCardLabel(state.player[index])}`,
@@ -249,7 +249,7 @@ export async function unoView(state, sessionId, { guildId = null, userId = null 
         ),
       );
     }
-    controls.push(row(button({ id: gameId('uno', 'draw', sessionId), label: 'Draw card', style: ButtonStyle.Secondary })));
+    controls.push(row(button({ id: gameId('colour-clash', 'draw', sessionId), label: 'Draw card', style: ButtonStyle.Secondary })));
   }
 
   return { embeds: [embed], components: controls, files };

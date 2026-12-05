@@ -4,7 +4,7 @@ import { ValidationError } from '../../core/errors.js';
 /** Games that can be played solo against the house. */
 export const SOLO_GAME_IDS = Object.freeze([
   'blackjack',
-  'uno',
+  'colour-clash',
   'dice',
   'slots',
   'wheel',
@@ -30,7 +30,7 @@ export const MULTIPLAYER_GAME_IDS = Object.freeze(['dice', 'coinflip']);
 
 export const DEFAULT_SOLO_GAMES = Object.freeze({
   blackjack: true,
-  uno: true,
+  'colour-clash': true,
   dice: true,
   slots: true,
   wheel: true,
@@ -98,9 +98,16 @@ function boolean(value, fallback) {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+/** Ids stored by earlier versions, read as a fallback so the rename does not reset a guild's setting. */
+const LEGACY_GAME_IDS = Object.freeze({ 'colour-clash': 'uno' });
+
+function storedValue(raw, id) {
+  return raw?.[id] ?? (LEGACY_GAME_IDS[id] ? raw?.[LEGACY_GAME_IDS[id]] : undefined);
+}
+
 function gameMap(defaults, raw) {
   return Object.fromEntries(
-    Object.entries(defaults).map(([id, fallback]) => [id, boolean(raw?.[id], fallback)]),
+    Object.entries(defaults).map(([id, fallback]) => [id, boolean(storedValue(raw, id), fallback)]),
   );
 }
 
@@ -179,7 +186,7 @@ export function getGameConfig(guildId) {
     },
     prizePools: Object.fromEntries(
       PRIZE_POOL_GAME_IDS.map((id) => {
-        const entry = prizePools[id] ?? {};
+        const entry = storedValue(prizePools, id) ?? {};
         const prizes = Array.isArray(entry.prizes)
           ? entry.prizes
               .slice(0, 20)

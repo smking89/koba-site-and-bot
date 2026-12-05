@@ -4029,12 +4029,12 @@ async function main() {
     ok('only places 1 to 3 draw chests, the rest draw numbers', /isPodium/.test(lbSource) && /String\(index \+ 1\)/.test(lbSource));
   }
 
-  // UNO is fixed; the logo on embeds is the current KOBA mark.
+  // Colour Clash is fixed; the logo on embeds is the current KOBA mark.
   {
     let refused = '';
-    try { assertGameAssetSlot('uno', 'uno_back'); } catch (error) { refused = error.message; }
-    ok('UNO card back and table cannot be uploaded', /cannot be changed/.test(refused), refused);
-    ok('UNO art slots are gone from the list', !GAME_ASSET_SLOTS.some((slot) => /^uno_/.test(slot.id)));
+    try { assertGameAssetSlot('colour-clash', 'colour-clash_back'); } catch (error) { refused = error.message; }
+    ok('Colour Clash card back and table cannot be uploaded', /cannot be changed/.test(refused), refused);
+    ok('Colour Clash art slots are gone from the list', !GAME_ASSET_SLOTS.some((slot) => /^(?:colour-clash|uno)_/.test(slot.id)));
     const unoSource = (await import('node:fs')).readFileSync(new URL('../src/ui/game-views.js', import.meta.url), 'utf8');
     ok('UNO ignores deck choices and guild uploads', /const cardBackPath = null;/.test(unoSource) && /const tablePath = null;/.test(unoSource));
     ok('the default logo is the current first-party mark', DEFAULT_BRAND_LOGO === 'https://koba.games/assets/koba-icon-192.png');

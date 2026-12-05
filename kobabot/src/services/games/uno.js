@@ -35,7 +35,7 @@ export function startUno({ wager }) {
   }
 
   return {
-    game: 'uno',
+    game: 'colour-clash',
     wager: Math.trunc(wager),
     deck,
     player,

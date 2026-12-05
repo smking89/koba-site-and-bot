@@ -121,7 +121,7 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     // that game credits one randomly selected amount from its configured list.
     prizePools: {
       blackjack: { enabled: false, prizes: [] },
-      uno: { enabled: false, prizes: [] },
+      'colour-clash': { enabled: false, prizes: [] },
       dice: { enabled: false, prizes: [] },
       slots: { enabled: false, prizes: [] },
       wheel: { enabled: false, prizes: [] },
@@ -144,7 +144,7 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
     },
     solo: {
       blackjack: true,
-      uno: true,
+      'colour-clash': true,
       dice: true,
       slots: true,
       wheel: true,

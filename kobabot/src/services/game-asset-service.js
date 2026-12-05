@@ -20,7 +20,7 @@ import {
 
 export const GAME_ASSET_GAMES = Object.freeze([
   { id: 'blackjack', label: 'Blackjack' },
-  { id: 'uno', label: 'Colour Clash' },
+  { id: 'colour-clash', label: 'Colour Clash' },
   { id: 'dice', label: 'Dice' },
   { id: 'slots', label: 'Treasure Slots' },
   { id: 'wheel', label: 'Spin Wheel' },
@@ -66,7 +66,7 @@ export function validateGameAssetUpload({ contentType, size } = {}) {
 
 export function assertGameAssetSlot(gameId, slot) {
   // Colour Clash's cards, card back and table are fixed. Only the regular playing cards (Blackjack) can be restyled.
-  if (/^uno_/.test(String(slot)))     throw new ValidationError('Colour Clash cards cannot be changed. Only the regular playing cards can be restyled with /card-style.');
+  if (/^(?:colour-clash|uno)_/.test(String(slot)))     throw new ValidationError('Colour Clash cards cannot be changed. Only the regular playing cards can be restyled with /card-style.');
   if (!GAME_ASSET_IDS.includes(String(gameId))) throw new ValidationError('Choose a valid game.');
   if (!GAME_ASSET_SLOT_IDS.includes(String(slot))) throw new ValidationError('Choose a valid artwork slot.');
 }
