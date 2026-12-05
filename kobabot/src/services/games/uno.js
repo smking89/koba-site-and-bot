@@ -1,7 +1,8 @@
 import { pick, rollInt, shuffle } from '../../utils/random.js';
 
 /**
- * Two-player Colour Clash (player vs. house bot). The game id stays `uno` so stored sessions keep working.
+ * Two-player Colour Clash (player vs. house bot). The game id is `colour-clash`; only the
+ * fallback tables in game-config.js still read the id it had before the rename.
  *
  * Simplified rules: no stacking, no scoring across rounds. Wild cards choose a
  * color on play (the bot picks its most common color). Function cards behave as
