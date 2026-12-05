@@ -1,7 +1,7 @@
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
-import { GIFEncoder, applyPalette, quantize } from '../vendor/gifenc.js';
 import { WHEEL_ORDER, discGeometry, drawRouletteDisc, pocketColour } from './wheel.js';
+import { encodeGif } from './gif-encoder.js';
 
 /**
  * Spinning wheels as animated GIFs. The wheel turns and slows down until the winning
@@ -57,44 +57,28 @@ const easeOut = (t) => 1 - (1 - t) ** 3;
  *   still: draws what does not move (background and plate); disc: the part that turns; over: what stays on top (rim, pointer, hub).
  */
 function encode(scene) {
-  const canvas = createCanvas(SIZE, SIZE);
-  const g = canvas.getContext('2d');
   const C = SIZE / 2;
-  const draw = (angle) => {
-    g.globalCompositeOperation = 'source-over';
-    g.fillStyle = BACKGROUND;
-    g.fillRect(0, 0, SIZE, SIZE);
-    scene.still(g);
-    g.save();
-    g.translate(C, C);
-    g.rotate(angle);
-    g.drawImage(scene.disc, -C, -C, SIZE, SIZE);
-    g.restore();
-    g.drawImage(scene.over, 0, 0, SIZE, SIZE);
-    return g.getImageData(0, 0, SIZE, SIZE).data;
-  };
-
   // The wheel starts a few laps behind and turns clockwise onto its final angle.
   const start = scene.endAngle - (TURNS + 0.37) * Math.PI * 2;
-  const frames = [];
-  for (let i = 0; i < FRAMES; i += 1) {
-    const t = i / (FRAMES - 1);
-    frames.push(draw(start + (scene.endAngle - start) * easeOut(t)));
-  }
-
-  // One palette for every frame, taken from the first, the middle and the last, so colours do not flicker.
-  const sample = new Uint8ClampedArray(frames[0].length * 3);
-  sample.set(frames[0], 0); sample.set(frames[Math.floor(FRAMES / 2)], frames[0].length); sample.set(frames[FRAMES - 1], frames[0].length * 2);
-  const palette = quantize(sample, 128);
-
-  const gif = GIFEncoder();
-  frames.forEach((data, i) => {
-    gif.writeFrame(applyPalette(data, palette), SIZE, SIZE, { palette, delay: i === FRAMES - 1 ? HOLD_MS : FRAME_MS, repeat: -1 });
+  return encodeGif({
+    width: SIZE,
+    height: SIZE,
+    frames: FRAMES,
+    frameMs: FRAME_MS,
+    holdMs: HOLD_MS,
+    colours: 128,
+    draw(g, i, t) {
+      g.fillStyle = BACKGROUND;
+      g.fillRect(0, 0, SIZE, SIZE);
+      scene.still(g);
+      g.save();
+      g.translate(C, C);
+      g.rotate(start + (scene.endAngle - start) * easeOut(t));
+      g.drawImage(scene.disc, -C, -C, SIZE, SIZE);
+      g.restore();
+      g.drawImage(scene.over, 0, 0, SIZE, SIZE);
+    },
   });
-  gif.finish();
-  const out = Buffer.from(gif.bytes());
-  out.durationMs = (FRAMES - 1) * FRAME_MS;
-  return out;
 }
 
 /** The plate and glow behind the wheel (shared by both games). */

@@ -78,9 +78,9 @@ export const PANEL_DEFINITIONS = Object.freeze({
           title: 'Games & Casino',
           color: COLORS.brand,
           description:
-            'Pick from the full game catalogue and open a wager prompt in one step. Solo games include Blackjack, UNO, Dice, Treasure Slots, Spin Wheel, Tower, Mines, Crash, Plinko, Roulette and four themed scratch cards; 1v1 challenges are available inside the Games panel.',
+            'Pick from the full game catalogue and open a wager prompt in one step. Solo games include Blackjack, Colour Clash, Dice, Treasure Slots, Spin Wheel, Tower, Mines, Crash, Plinko, Roulette and four themed scratch cards; 1v1 challenges are available inside the Games panel.',
           fields: [
-            { name: 'Solo games', value: 'Blackjack · UNO · Dice · Slots · Wheel · Tower · Mines · Crash · Plinko · Roulette · Radiation Rush · High-Voltage Grid · The Royal Vault · The Scrap Pile', inline: false },
+            { name: 'Solo games', value: 'Blackjack · Colour Clash · Dice · Slots · Wheel · Tower · Mines · Crash · Plinko · Roulette · Radiation Rush · High-Voltage Grid · The Royal Vault · The Scrap Pile', inline: false },
             { name: 'Open the panel', value: 'Press **Open games** to choose a game, buy jackpot raffle tickets, or configure the casino.', inline: false },
           ],
           footer: 'KOBAbot panel · games · v3',

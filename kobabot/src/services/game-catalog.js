@@ -1,6 +1,7 @@
 import { keywordSearch } from '../utils/keyword-search.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { sharedItems } from './catalog-source.js';
 
 /**
  * The item catalog KOBAbot works with, and what it takes to hand an item to a player.
@@ -36,21 +37,20 @@ function disambiguate(items) {
 }
 
 /**
- * The shared `catalog.json` at the repository root, used when no dump has been
- * installed in `src/data/catalog/`. It carries one Rust list for both entries above,
- * so a fresh clone has a working catalogue with no untracked data file.
+ * The shared catalogue, used when no dump has been installed in `src/data/catalog/`.
+ * It carries one Rust list for both entries above, so a fresh clone has a working
+ * catalogue with no untracked data file.
  */
 function sharedCatalog() {
-  const raw = JSON.parse(readFileSync(fileURLToPath(new URL('../../../catalog.json', import.meta.url)), 'utf8'));
-  const labels = new Map((raw.categories ?? []).map((entry) => [String(entry.id ?? '').toLowerCase(), String(entry.label ?? entry.id ?? '')]));
+  const shared = sharedItems();
   return {
     game: 'rust',
     label: 'Rust',
-    note: raw._meta?.note ?? null,
-    items: (raw.items ?? []).map((item) => ({
-      id: String(item.shortname),
-      name: String(item.name),
-      category: labels.get(String(item.category ?? '').toLowerCase()) || 'Misc',
+    note: shared.meta?.note ?? null,
+    items: shared.items.map((item) => ({
+      id: item.shortname,
+      name: item.name,
+      category: item.category,
       platforms: ['console', 'pc'],
       stack: item.stack,
       image: item.image,

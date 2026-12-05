@@ -67,6 +67,10 @@ jobs:
         run: node --check kobabot/src/services/bridge-server.js
       - name: KOBAbot runtime smoke
         run: npm --prefix kobabot run smoke
+      - name: KOBAbot unit tests
+        run: |
+          npm --prefix kobabot run test:autokit
+          npm --prefix kobabot run test:link
 
   archive:
     runs-on: ubuntu-latest

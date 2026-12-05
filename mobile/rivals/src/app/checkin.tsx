@@ -9,7 +9,8 @@ import { Button, Panel } from "@/components/ui";
 import { Backdrop, BigTitle, Confetti, CountUp, PopIn, Rays, buzz } from "@/components/fx";
 import { STREAK_ART, STREAK_ICON } from "@/components/cards";
 import { checkInToday, loadStreak, MILESTONE_NAME, type CheckInReward, type StreakState } from "@/lib/streak";
-import { n, PRIZE_ICON } from "@/lib/rewards";
+import { n, type PrizeIcon as PrizeIconName } from "@/lib/rewards";
+import { PrizeIcon } from "@/components/RouletteWheel";
 import { play } from "@/lib/sound";
 import { color, font, gloss } from "@/theme";
 
@@ -114,14 +115,14 @@ const STREAK_POINTS: Record<number, number> = { 3: 20, 7: 40, 14: 80, 30: 150 };
 
 /** The results screen after claiming: big DAY N!, what you got (one row each, numbers counting up), confetti. */
 function Reward({ day, reached, usedGrace, usedShields, reward, onDone }: { day: number; reached: number | null; usedGrace: boolean; usedShields: number; reward: CheckInReward | null; onDone: () => void }) {
-  const rows: { key: string; art: number; label: string; value: ReactNode }[] = [
+  const rows: { key: string; art: number | PrizeIconName; label: string; value: ReactNode }[] = [
     { key: "in", art: TILE.claimed, label: `Day ${day} check-in`, value: <Text style={st.rowValue}>Done</Text> },
     { key: "streak", art: STREAK_ICON, label: "Streak", value: <CountUp from={Math.max(0, day - 1)} to={day} delay={700} style={st.rowValue} /> },
   ];
   if (usedGrace) rows.push({ key: "grace", art: TILE.grace, label: "Grace day saved your streak", value: <Text style={st.rowValue}>Saved</Text> });
-  if (usedShields) rows.push({ key: "shield", art: PRIZE_ICON.shield, label: `Streak shield${usedShields === 1 ? "" : "s"} used`, value: <Text style={st.rowValue}>{usedShields}</Text> });
-  if (reward) rows.push({ key: "points", art: PRIZE_ICON.coin, label: "KOBA Points", value: <CountUp prefix="+" to={reward.points + reward.bonus} format={n} delay={900} style={[st.rowValue, { color: color.gold }]} /> });
-  if (reward?.spin) rows.push({ key: "spin", art: PRIZE_ICON.star, label: "Free spin", value: <Text style={[st.rowValue, { color: color.gold }]}>+1</Text> });
+  if (usedShields) rows.push({ key: "shield", art: "shield", label: `Streak shield${usedShields === 1 ? "" : "s"} used`, value: <Text style={st.rowValue}>{usedShields}</Text> });
+  if (reward) rows.push({ key: "points", art: "coin", label: "KOBA Points", value: <CountUp prefix="+" to={reward.points + reward.bonus} format={n} delay={900} style={[st.rowValue, { color: color.gold }]} /> });
+  if (reward?.spin) rows.push({ key: "spin", art: "star", label: "Free spin", value: <Text style={[st.rowValue, { color: color.gold }]}>+1</Text> });
   if (reached) {
     rows.push({ key: "badge", art: STREAK_ART(reached), label: `${MILESTONE_NAME[reached]} badge`, value: <Text style={[st.rowValue, { color: color.gold }]}>New</Text> });
     rows.push({ key: "score", art: SCORE_ICON, label: "KOBA Score", value: <CountUp prefix="+" to={STREAK_POINTS[reached] ?? 0} delay={1200} style={[st.rowValue, { color: color.gold }]} /> });
@@ -147,7 +148,7 @@ function Reward({ day, reached, usedGrace, usedShields, reward, onDone }: { day:
               <View style={st.row}>
                 <LinearGradient colors={["#2f6bff", "#1a3fae"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={[StyleSheet.absoluteFill, { borderRadius: 16 }]} />
                 <View style={st.rowShine} />
-                <Image source={row.art} style={st.rowArt} contentFit="contain" />
+                {typeof row.art === "string" ? <PrizeIcon name={row.art} size={44} /> : <Image source={row.art} style={st.rowArt} contentFit="contain" />}
                 <Text style={st.rowLabel}>{row.label}</Text>
                 {row.value}
               </View>

@@ -102,7 +102,7 @@ export default {
         const color = String(action).slice(6);
         const index = session.state.pendingWildIndex;
         if (index == null) throw new ValidationError('Choose a wild card first.');
-        if (!UNO_COLORS.includes(color)) throw new ValidationError('Choose a valid UNO color.');
+        if (!UNO_COLORS.includes(color)) throw new ValidationError('Choose a valid colour for Colour Clash.');
         session.state.pendingWildIndex = null;
         playCard(session.state, index, color);
       } else if (action === 'cancel-wild') {

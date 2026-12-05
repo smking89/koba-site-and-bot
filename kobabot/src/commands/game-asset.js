@@ -130,7 +130,7 @@ function listAssets(ctx, gameId = '') {
         title: 'Game artwork',
         color: COLORS.brand,
         description:
-          'Uploaded art is shown on the game result as a cover or win/loss image. UNO’s cards are fixed and cannot be changed.',
+          'Uploaded art is shown on the game result as a cover or win/loss image. Colour Clash’s cards are fixed and cannot be changed.',
         fields: fields.slice(0, 25),
         footer: 'PNG, JPEG or WebP · up to 4 MB · per server',
       }),

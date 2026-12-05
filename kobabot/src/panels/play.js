@@ -13,7 +13,7 @@ import { guildPlan } from '../services/plan-service.js';
 
 export const GAME_CATALOG = Object.freeze([
   { id: 'blackjack', label: 'Blackjack', blurb: 'Beat the dealer. Naturals pay 3:2.' },
-  { id: 'uno', label: 'UNO', blurb: 'Race the house bot to an empty hand.' },
+  { id: 'uno', label: 'Colour Clash', blurb: 'Match the colour or the number and race the house bot to an empty hand.' },
   { id: 'dice', label: 'Dice', blurb: 'Under, over or exactly 7 on two dice.' },
   { id: 'slots', label: 'Treasure Slots', blurb: 'Match three relics for up to 100x.' },
   { id: 'wheel', label: 'Spin Wheel', blurb: 'Spin the wheel. Stop on 2x or more to win.' },

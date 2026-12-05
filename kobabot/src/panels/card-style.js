@@ -29,7 +29,7 @@ export default {
       color: COLORS.brand,
       description:
         params.notice ??
-        'Pick the playing-card back used by Blackjack. Each deck ships with its own matching table, and your choice is saved per server. UNO always uses its own cards.',
+        'Pick the playing-card back used by Blackjack. Each deck ships with its own matching table, and your choice is saved per server. Colour Clash always uses its own cards.',
       fields: [
         { name: 'Current deck', value: `\`${usingCustom ? 'custom' : BACK_LABELS[deckKey]}\``, inline: true },
         { name: 'Custom artwork', value: customUrl ? `[uploaded asset](${customUrl})` : 'Not set', inline: true },

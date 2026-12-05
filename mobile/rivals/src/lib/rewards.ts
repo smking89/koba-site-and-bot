@@ -5,7 +5,8 @@ export type LookKind = "frame" | "name" | "ring" | "background";
 export type Look = { id: string; kind: LookKind; name: string; colors: string[] };
 /** What a player has on, as colours (on every player card). */
 export type CardLook = { frame?: string[]; name?: string; ring?: string[]; background?: string[] };
-export type Pocket = { label: string; chance: number; icon: keyof typeof PRIZE_ICON };
+export type PrizeIcon = "coin" | "boost" | "look" | "star" | "shield" | "gem";
+export type Pocket = { label: string; chance: number; icon: PrizeIcon };
 export type RewardsState = {
   points: number;
   lifetime: number;
@@ -28,24 +29,14 @@ export const startBoost = () => api<{ boostUntil: number; rewards: RewardsState 
 
 export const KIND_LABEL: Record<LookKind, string> = { frame: "Card frames", name: "Name colours", ring: "Avatar rings", background: "Card backgrounds" };
 
-/** The roulette wheel art (Super Casual Roulette kit) and the prize icons. */
-export const WHEEL_ART = {
-  edge: require("../../assets/roulette/edge.png"),
-  innerShadow: require("../../assets/roulette/inner-shadow.png"),
-  pocket: [require("../../assets/roulette/pocket-1.png"), require("../../assets/roulette/pocket-2.png")],
-  border: require("../../assets/roulette/pocket-border.png"),
-  pointer: require("../../assets/roulette/pointer.png"),
-  button: require("../../assets/roulette/button.png"),
-  glow: require("../../assets/roulette/glow.png"),
+/** The prize icon names; the wheel and the icons are drawn in components/RouletteWheel.tsx. */
+export const PRIZE_ICON: Record<PrizeIcon, PrizeIcon> = {
+  coin: "coin",
+  boost: "boost",
+  look: "look",
+  star: "star",
+  shield: "shield",
+  gem: "gem",
 };
-export const PRIZE_ICON = {
-  coin: require("../../assets/roulette/icon-coin.png"),
-  boost: require("../../assets/roulette/icon-boost.png"),
-  look: require("../../assets/roulette/icon-look.png"),
-  star: require("../../assets/roulette/icon-star.png"),
-  shield: require("../../assets/roulette/icon-shield.png"),
-  gem: require("../../assets/roulette/icon-gem.png"),
-};
-export const POINTS_ICON = PRIZE_ICON.coin;
 
 export const n = (v: number) => v.toLocaleString("en-US");

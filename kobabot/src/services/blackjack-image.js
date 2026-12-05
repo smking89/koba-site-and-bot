@@ -30,7 +30,7 @@ export const TABLE_FILES = Object.freeze({
   custom: 'table_blue.png',
 });
 
-/** Absolute path to a card-back PNG for Blackjack, UNO and the panel preview. */
+/* * Absolute path to a card-back PNG for Blackjack, Colour Clash and the panel preview. */
 export function cardBackPath(key) {
   return join(CARD_ROOT, 'card back', CARD_BACK_FILES[key] ?? CARD_BACK_FILES.classic);
 }

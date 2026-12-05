@@ -4,7 +4,7 @@ import { getGameAsset } from '../services/game-asset-service.js';
 
 /**
  * Adds a panel-uploaded game image to a view. A result-specific image wins,
- * falling back to the game cover. Generated attachments (such as the UNO board)
+ * falling back to the game cover. Generated attachments (such as the Colour Clash board)
  * are preserved and de-duplicated by filename.
  */
 export function withGameArt(payload, { guildId, gameId, outcome = 'cover' } = {}) {
@@ -15,7 +15,7 @@ export function withGameArt(payload, { guildId, gameId, outcome = 'cover' } = {}
 
   const name = basename(asset.file);
   const embed = payload.embeds[0];
-  // Generated boards (for example the UNO table) own the image slot; their
+  // Generated boards (for example the Colour Clash table) own the image slot; their
   // uploaded art becomes the thumbnail instead of replacing the board.
   if (embed.data?.image?.url) embed.setThumbnail(`attachment://${name}`);
   else embed.setImage(`attachment://${name}`);

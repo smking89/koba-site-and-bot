@@ -1,6 +1,6 @@
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 import { fileURLToPath } from 'node:url';
-import { GIFEncoder, applyPalette, quantize } from '../vendor/gifenc.js';
+import { encodeGif } from './gif-encoder.js';
 
 /**
  * Animated GIFs for the instant games: Treasure Slots, Dice, Plinko, Lootbox and the Target Range.
@@ -28,34 +28,6 @@ const easeOut = (t) => 1 - (1 - t) ** 3;
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
 /** Small repeatable "random" so the same result always draws the same frames. */
 const noise = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-
-/**
- * @param {{ width: number, height: number, frames: number, frameMs?: number, holdMs?: number, draw: (g: any, i: number, t: number) => void }} spec
- */
-export function encodeGif({ width, height, frames, frameMs = 70, holdMs = 6000, draw }) {
-  const canvas = createCanvas(width, height);
-  const g = canvas.getContext('2d');
-  const all = [];
-  for (let i = 0; i < frames; i += 1) {
-    g.globalCompositeOperation = 'source-over';
-    g.globalAlpha = 1;
-    g.fillStyle = BG;
-    g.fillRect(0, 0, width, height);
-    draw(g, i, i / (frames - 1));
-    all.push(Uint8ClampedArray.from(g.getImageData(0, 0, width, height).data));
-  }
-  // One palette for every frame (sampled from a handful of them) so colours do not flicker.
-  const picks = [0, Math.floor(frames / 3), Math.floor((2 * frames) / 3), frames - 1];
-  const sample = new Uint8ClampedArray(all[0].length * picks.length);
-  picks.forEach((p, k) => sample.set(all[p], k * all[0].length));
-  const palette = quantize(sample, 256);
-  const gif = GIFEncoder();
-  all.forEach((data, i) => gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay: i === frames - 1 ? holdMs : frameMs, repeat: -1 }));
-  gif.finish();
-  const out = Buffer.from(gif.bytes());
-  out.durationMs = (frames - 1) * frameMs; // how long the animation runs, so a message can wait before showing the result
-  return out;
-}
 
 const roundRect = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
 

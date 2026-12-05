@@ -1,6 +1,7 @@
 import { initDatabase, closeDatabase } from '../src/db/index.js';
 import { loadRegistry } from '../src/core/loader.js';
 import { logger } from '../src/core/logger.js';
+import { readFileSync } from 'node:fs';
 
 /**
  * Boot-time validation without a Discord connection:
@@ -38,6 +39,12 @@ function validatePayload(payload, command) {
 }
 
 async function main() {
+  // The item artwork cleanup must not regress: the catalogue ships its own icons only.
+  const catalogue = JSON.parse(readFileSync(new URL('../../catalog.json', import.meta.url), 'utf8'));
+  expect(catalogue.items.length > 1000, `catalog.json: only ${catalogue.items.length} items.`);
+  const remote = catalogue.items.filter((item) => 'imageRemote' in item || /^https?:/i.test(String(item.image ?? '')));
+  expect(remote.length === 0, `catalog.json: ${remote.length} item(s) still carry remote artwork (first: ${remote[0]?.shortname ?? '?'}).`);
+
   initDatabase();
 
   const { commands, components, panels, payloads } = await loadRegistry();

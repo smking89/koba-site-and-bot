@@ -106,7 +106,12 @@ text.
 The dashboard keeps the same brand in `bot_branding`; the developer-only branding page can
 replace the name, favicon, wordmark and palette. Migration `037_koba_rebrand.sql` renames a stock
 install, and a deployment still using `./data/astrobot.db` is picked up automatically when
-`./data/kobabot.db` does not exist yet.
+`./data/kobabot.db` does not exist yet. (The old filename and the `037` migration id are kept
+on purpose: renaming either would break existing installs.)
+
+The shop's item list comes from the tracked `catalog.json` at the repository root. An owner who
+wants their own list can drop an item dump at `src/data/rust-items.json`; it is untracked and
+takes priority when present.
 
 ## Layout
 
