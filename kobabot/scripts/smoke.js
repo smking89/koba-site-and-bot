@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CARD_BACK_FILES, TABLE_FILES, tablePath } from '../src/services/blackjack-image.js';
 import { idOf } from '../src/utils/parse.js';
-import { isStandaloneCommand } from '../src/core/router.js';
+import { handleInteraction, isStandaloneCommand } from '../src/core/router.js';
 import { assertManualMintAllowed, balances, claimDaily, credit, debit, depositToBank, mint, transfer } from '../src/services/economy-service.js';
 import { awardXp, summary } from '../src/services/progression-service.js';
 import { parseLine } from '../src/services/rcon/parser.js';
@@ -487,6 +487,34 @@ async function main() {
     fakeInteraction((payload) => { genericReply = payload; }),
   );
   ok('unexpected errors reply with the generic message', genericReply?.content === 'Something went wrong processing your request.');
+
+  // --- pre-rename game buttons ------------------------------------------
+  const componentReplies = [];
+  const oldComponent = (customId) => ({
+    customId,
+    user: { id: ALICE },
+    guildId: GUILD,
+    replied: false,
+    deferred: false,
+    isAutocomplete: () => false,
+    isChatInputCommand: () => false,
+    isMessageComponent: () => true,
+    isModalSubmit: () => false,
+    inGuild: () => true,
+    reply: async (payload) => componentReplies.push(payload),
+    followUp: async (payload) => componentReplies.push(payload),
+    editReply: async () => null,
+  });
+  // Both the game argument and a whole handler named after the old id, since panels of either age may be clicked.
+  await handleInteraction({}, oldComponent('ab:game:uno:again:session-1'));
+  await handleInteraction({}, oldComponent('ab:uno:again:session-2'));
+  const renameReply = componentReplies.map((payload) => payload.content ?? '').join(' | ');
+  ok(
+    'pre-rename game buttons answer with the new name',
+    componentReplies.length === 2 && /Colour Clash/.test(renameReply) && /\/play/.test(renameReply),
+    renameReply,
+  );
+  ok('pre-rename game buttons do not show the expired-session text', !/expired/i.test(renameReply), renameReply);
 
   // --- economy -----------------------------------------------------------
   credit({ guildId: GUILD, userId: ALICE, amount: 1000, respectCap: true });
