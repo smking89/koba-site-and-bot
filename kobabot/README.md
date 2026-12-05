@@ -268,6 +268,19 @@ configured **Rules support channel** (falling back to the ticket channel), the e
 a footer carrying the configured copyright and brand icon. Edit the title, text, copyright, support
 channel and default channel with `/config rules` (or under `/config` → **Server Rules**).
 
+### Kits and auto-kits
+
+`/kit-panel` registers a kit (name, coin price, WebRCON command, optional role) and binds it to a
+quick chat. The bind editor is two menus: pick the kit, then pick the quick chat by its plain text —
+`I need Scrap`, `I have Hatchet`, `I'm going for Medicine` — so the console code behind a bind never
+appears in the panel, and a kit's own command stays behind the scenes too. Typed-word binds (`!kit`)
+are still available from **Custom word or code**.
+
+Delivery command order: the kit's own command, then the server-wide **Kit command** set from
+**Messages**, then the built-in `kit givetoplayer "{kit}" "{user}"`. `{kit}` and `{user}` are filled
+in; a custom command must contain `{user}` so the kit reaches whoever asked for it. Cooldowns are per
+player and per kit, and `0` turns them off.
+
 ## LFG, partnerships and feature switches
 
 - `/lfg` is either **local** (one server) or **global** (every server that has LFG enabled and has

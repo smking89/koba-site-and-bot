@@ -13,6 +13,7 @@ import {
   renderAutoKitMessage,
   resetAutoKitCooldowns,
 } from '../src/services/auto-kit-service.js';
+import { QUICK_CHAT_PHRASES, quickChatLabel, quickChatPhrase } from '../src/config/quick-chat.js';
 import { formatKillfeed } from '../src/services/rcon/killfeed.js';
 import { chatLineFromFrame, parseLine } from '../src/services/rcon/parser.js';
 import { RconManager } from '../src/services/rcon/manager.js';
@@ -137,6 +138,48 @@ test('chat sent as a JSON frame reaches binds like a console chat line', async (
   });
   assert.equal(delivered.delivered, true);
   assert.equal(c.sent[0], 'kit givetoplayer "Starter" "Ada"');
+});
+
+test('the bind editor shows plain text and keeps the code internal', () => {
+  assert.equal(QUICK_CHAT_PHRASES.length, 24, '24 quick-chat phrases, 8 per group');
+  assert.equal(quickChatPhrase('d11_quick_chat_i_need_phrase_format food')?.label, 'I need Food');
+  assert.equal(quickChatLabel('d11_quick_chat_i_have_phrase_format d11_hatchet'), 'I have Hatchet');
+  assert.equal(quickChatLabel('D11_QUICK_CHAT_ACTIVITIES_PHRASE_FORMAT D11_MEDICINE'), "I'm going for Medicine");
+  assert.equal(quickChatLabel('!wood'), '!wood', 'typed words read as themselves');
+  assert.equal(quickChatLabel(''), '');
+  assert.equal(quickChatPhrase('!wood'), null);
+
+  // Every label is unique enough for a Discord select menu, and none leaks a kit name.
+  const labels = QUICK_CHAT_PHRASES.map((phrase) => phrase.label);
+  assert.equal(new Set(labels).size, labels.length);
+  assert.ok(labels.every((label) => !/elitekit|freekit|vipkit/i.test(label)));
+});
+
+test('a server-wide kit command is used when the kit has none of its own', async () => {
+  patchGuildSetting('111', 'misc.kits', [
+    { name: 'Starter', price: 0, rconCommand: null, roleId: null, bind: 'd11_quick_chat_food', cooldownMinutes: 0 },
+  ]);
+  patchGuildSetting('111', 'misc.autoKit', {
+    deliveredMessage: '{user}, your {kit} kit has been delivered.',
+    cooldownMessage: '{user}, {kit} is on cooldown for another {minutes} min.',
+    cooldownMinutes: 30,
+    commandTemplate: 'kit give {user} {kit}',
+  });
+  resetAutoKitCooldowns();
+  const c = connection();
+  await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: 'd11_quick_chat_food', connection: c });
+  assert.equal(c.sent[0], 'kit give Ada Starter');
+
+  // A kit's own command still wins over the server-wide one.
+  patchGuildSetting('111', 'misc.kits', [
+    { name: 'Starter', price: 0, rconCommand: 'kit givetoplayer "{kit}" "{user}"', roleId: null, bind: 'd11_quick_chat_food', cooldownMinutes: 0 },
+  ]);
+  resetAutoKitCooldowns();
+  const own = connection();
+  await handleAutoKit({ guildId: '111', serverId: 's1', gamertag: 'Ada', message: 'd11_quick_chat_food', connection: own });
+  assert.equal(own.sent[0], 'kit givetoplayer "Starter" "Ada"');
+
+  patchGuildSetting('111', 'misc.autoKit', { commandTemplate: '' });
 });
 
 test('message tokens are filled and cannot break the say command', () => {

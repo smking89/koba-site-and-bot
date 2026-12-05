@@ -4,6 +4,7 @@ import { modal, customId } from '../ui/components.js';
 import { parseIntStrict } from '../utils/parse.js';
 import { ValidationError } from '../core/errors.js';
 import { autoKitSettings } from '../services/auto-kit-service.js';
+import { quickChatLabel, quickChatPhrase, UNBIND_VALUE } from '../config/quick-chat.js';
 
 const MAX_BIND_LENGTH = 80;
 const MAX_MESSAGE_LENGTH = 200;
@@ -18,6 +19,24 @@ function assertUniqueBind(kits, bind, index) {
   if (!bind) return;
   const clash = kits.findIndex((kit, position) => position !== index && String(kit.bind ?? '').trim().toLowerCase() === bind);
   if (clash >= 0) throw new ValidationError(`**${kits[clash].name}** already uses \`${bind}\`. Give each kit its own bind.`);
+}
+
+/** Stores a bind for one kit and returns to the panel with a readable notice. */
+function saveBind(ctx, kits, index, bind, cooldown) {
+  const kit = kits[index];
+  assertUniqueBind(kits, bind, index);
+  const { settings } = patchGuildSetting(
+    ctx.guildId,
+    'misc.kits',
+    kits.map((entry, position) => (position === index ? { ...entry, bind, cooldownMinutes: cooldown } : entry)),
+    { actorId: ctx.userId },
+  );
+  ctx.guildConfig = settings;
+  if (!bind) return ctx.panel('kit-panel', { notice: `**${kit.name}** is no longer bound to a quick chat.` });
+  const source = quickChatPhrase(bind) ? `quick chat **${quickChatLabel(bind)}**` : `\`${bind}\``;
+  return ctx.panel('kit-panel', {
+    notice: `**${kit.name}** now delivers on ${source}${cooldown === null ? '' : `, once every ${cooldown} min`}.`,
+  });
 }
 
 /** /kit-panel admin buttons: kits, binds, auto-kit messages and the switch. */
@@ -104,54 +123,66 @@ export default {
 
     if (action === 'bind') {
       if (kits.length === 0) throw new ValidationError('Register a kit before binding one.');
-      const autoKit = autoKitSettings(ctx.guildId);
-
-      if (!ctx.isModal) {
-        return ctx.modal(
-          modal({
-            id: customId('kit', 'bind'),
-            title: 'Bind a kit',
-            fields: [
-              { id: 'index', label: `Kit number (1-${kits.length})`, required: true },
-              {
-                id: 'bind',
-                label: 'Quick-chat phrase or word',
-                placeholder: 'd11_quick_chat_… or !kit (blank unbinds)',
-                required: false,
-                maxLength: MAX_BIND_LENGTH,
-              },
-              {
-                id: 'cooldown',
-                label: 'Cooldown in minutes (blank = default)',
-                placeholder: String(autoKit.cooldownMinutes),
-                required: false,
-                maxLength: 5,
-              },
-            ],
-          }),
-        );
-      }
+      // The button opens the editor: pick a kit, then pick a quick chat by its plain text.
+      if (!ctx.isModal) return ctx.panel('kit-panel', { bindStep: 'kit' });
 
       const index = parseIntStrict(ctx.option('index'), { min: 1, max: kits.length, label: 'kit number' }) - 1;
-      const kit = kits[index];
       const bind = normaliseBind(ctx.option('bind'));
-      assertUniqueBind(kits, bind, index);
       const cooldown = ctx.option('cooldown')
         ? parseIntStrict(ctx.option('cooldown'), { min: 0, max: 10_080, label: 'cooldown' })
         : null;
+      return saveBind(ctx, kits, index, bind, cooldown);
+    }
 
-      const { settings } = patchGuildSetting(
-        ctx.guildId,
-        'misc.kits',
-        kits.map((entry, position) => (position === index ? { ...entry, bind, cooldownMinutes: cooldown } : entry)),
-        { actorId: ctx.userId },
+    if (action === 'bindkit') {
+      const index = Number(ctx.values?.[0]);
+      if (!Number.isInteger(index) || index < 0 || index >= kits.length) {
+        throw new ValidationError('Choose a kit from the menu.');
+      }
+      return ctx.panel('kit-panel', { bindStep: 'phrase', bindKit: index });
+    }
+
+    if (action === 'bindphrase') {
+      const index = Number(ctx.args?.[1]);
+      const kit = kits[index];
+      if (!kit) throw new ValidationError('That kit no longer exists. Open the panel again.');
+      const value = String(ctx.values?.[0] ?? '');
+      if (value === UNBIND_VALUE) return saveBind(ctx, kits, index, '', kit.cooldownMinutes ?? null);
+      const phrase = quickChatPhrase(value);
+      if (!phrase) throw new ValidationError('Choose a quick chat from the menu.');
+      return saveBind(ctx, kits, index, phrase.id, kit.cooldownMinutes ?? null);
+    }
+
+    if (action === 'bindcustom') {
+      const index = Number(ctx.args?.[1]);
+      const kit = kits[index];
+      if (!kit) throw new ValidationError('That kit no longer exists. Open the panel again.');
+      const autoKit = autoKitSettings(ctx.guildId);
+      return ctx.modal(
+        modal({
+          id: customId('kit', 'bind'),
+          title: 'Custom bind',
+          fields: [
+            { id: 'index', label: `Kit number (1-${kits.length})`, value: String(index + 1), required: true },
+            {
+              id: 'bind',
+              label: 'Typed word or quick-chat code',
+              value: kit.bind ?? '',
+              placeholder: '!kit (blank unbinds)',
+              required: false,
+              maxLength: MAX_BIND_LENGTH,
+            },
+            {
+              id: 'cooldown',
+              label: 'Cooldown in minutes (blank = default)',
+              value: kit.cooldownMinutes === null || kit.cooldownMinutes === undefined ? '' : String(kit.cooldownMinutes),
+              placeholder: String(autoKit.cooldownMinutes),
+              required: false,
+              maxLength: 5,
+            },
+          ],
+        }),
       );
-      ctx.guildConfig = settings;
-      return ctx.panel('kit-panel', {
-        notice: bind
-          ? `**${kit.name}** now delivers when a player sends \`${bind}\`${cooldown === null ? '' : `, once every ${cooldown} min`}.`
-          : `**${kit.name}** is no longer bound to a quick chat.`,
-      });
     }
 
     if (action === 'messages') {
@@ -186,6 +217,14 @@ export default {
                 required: true,
                 maxLength: 5,
               },
+              {
+                id: 'command',
+                label: 'Kit command (blank = built-in)',
+                value: autoKit.commandTemplate,
+                placeholder: 'kit givetoplayer "{kit}" "{user}"',
+                required: false,
+                maxLength: 200,
+              },
             ],
           }),
         );
@@ -195,15 +234,21 @@ export default {
       const cooldownMessage = String(ctx.option('cooldown') ?? '').trim().slice(0, MAX_MESSAGE_LENGTH);
       if (!deliveredMessage || !cooldownMessage) throw new ValidationError('Both messages need some text.');
       const cooldownMinutes = parseIntStrict(ctx.option('minutes'), { min: 0, max: 10_080, label: 'cooldown' });
+      const commandTemplate = String(ctx.option('command') ?? '').trim().slice(0, 200);
+      if (commandTemplate && !commandTemplate.includes('{user}')) {
+        throw new ValidationError('The kit command needs `{user}` so the kit reaches the player who asked for it.');
+      }
 
       const { settings } = patchGuildSetting(
         ctx.guildId,
         'misc.autoKit',
-        { deliveredMessage, cooldownMessage, cooldownMinutes },
+        { deliveredMessage, cooldownMessage, cooldownMinutes, commandTemplate },
         { actorId: ctx.userId },
       );
       ctx.guildConfig = settings;
-      return ctx.panel('kit-panel', { notice: 'Auto-kit messages saved. Tokens: `{user}`, `{kit}`, `{minutes}`.' });
+      return ctx.panel('kit-panel', {
+        notice: 'Auto-kit messages saved. Tokens: `{user}`, `{kit}`, `{minutes}` in messages and `{user}`, `{kit}` in the command.',
+      });
     }
 
     if (action === 'toggle') {

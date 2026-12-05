@@ -2,9 +2,10 @@ import { ButtonStyle } from 'discord.js';
 import { getGuildSettings } from '../db/repositories/guilds.js';
 import { COLORS } from '../config/constants.js';
 import { buildEmbed } from '../ui/embeds.js';
-import { button, customId, navRow, row } from '../ui/components.js';
+import { button, customId, navRow, row, stringSelect } from '../ui/components.js';
 import { formatCoins, truncate } from '../utils/format.js';
 import { autoKitSettings, kitCooldownMinutes } from '../services/auto-kit-service.js';
+import { QUICK_CHAT_PHRASES, quickChatLabel, UNBIND_VALUE } from '../config/quick-chat.js';
 
 /** /kit-panel admin surface for registering kits, binds and auto-kit messages. */
 export default {
@@ -27,7 +28,7 @@ export default {
             truncate(
               kits
                 .map((kit, index) => {
-                  const bind = kit.bind ? ` · bind \`${kit.bind}\` · ${kitCooldownMinutes(kit, autoKit)}m cooldown` : '';
+                  const bind = kit.bind ? ` · ${quickChatLabel(kit.bind)} · ${kitCooldownMinutes(kit, autoKit)}m cooldown` : '';
                   return `\`${index + 1}\` **${kit.name}** · ${kit.price ? formatCoins(kit.price) : 'free'} · \`${kit.rconCommand ?? 'no command'}\`${bind}`;
                 })
                 .join('\n'),
@@ -39,9 +40,10 @@ export default {
           value: truncate(
             [
               `Default cooldown: **${autoKit.cooldownMinutes} min**`,
-              `Binds: ${bound.length ? bound.map((kit) => `**${kit.name}** → \`${kit.bind}\``).join(' · ') : 'none yet, press Bind kit'}`,
+              `Binds: ${bound.length ? bound.map((kit) => `**${kit.name}** → ${quickChatLabel(kit.bind)}`).join(' · ') : 'none yet, press Bind kit'}`,
               `Delivered: ${autoKit.deliveredMessage}`,
               `Cooldown: ${autoKit.cooldownMessage}`,
+              `Command: \`${autoKit.commandTemplate || 'kit givetoplayer "{kit}" "{user}"'}\``,
               'Tokens: `{user}`, `{kit}`, `{minutes}`',
             ].join('\n'),
             1024,
@@ -51,7 +53,54 @@ export default {
       footer: 'Kit contents live in game, KOBAbot only calls the command and posts the message you set',
     });
 
+    const editor = [];
+    if (params.bindStep === 'kit' && kits.length > 0) {
+      editor.push(
+        row(
+          stringSelect({
+            id: customId('kit', 'bindkit'),
+            placeholder: 'Choose the kit to bind',
+            options: kits.slice(0, 25).map((kit, index) => ({
+              label: `${index + 1}. ${kit.name}`.slice(0, 100),
+              value: String(index),
+              description: kit.bind ? `Bound to ${quickChatLabel(kit.bind)}`.slice(0, 100) : 'Not bound yet',
+            })),
+          }),
+        ),
+      );
+    }
+    if (params.bindStep === 'phrase') {
+      const index = Number(params.bindKit);
+      const kit = kits[index];
+      if (kit) {
+        editor.push(
+          row(
+            stringSelect({
+              id: customId('kit', 'bindphrase', String(index)),
+              placeholder: `Quick chat for ${kit.name}`.slice(0, 150),
+              options: [
+                ...QUICK_CHAT_PHRASES.map((phrase) => ({
+                  label: phrase.label,
+                  value: phrase.id,
+                  description: phrase.group,
+                  default: phrase.id === String(kit.bind ?? '').trim().toLowerCase(),
+                })),
+                {
+                  label: 'Unbind this kit',
+                  value: UNBIND_VALUE,
+                  description: 'No quick chat delivers it',
+                  default: !kit.bind,
+                },
+              ],
+            }),
+          ),
+          row(button({ id: customId('kit', 'bindcustom', String(index)), label: 'Custom word or code' })),
+        );
+      }
+    }
+
     const controls = [
+      ...editor,
       row(
         button({ id: customId('kit', 'add'), label: 'Register kit', style: ButtonStyle.Success }),
         button({ id: customId('kit', 'bind'), label: 'Bind kit', style: ButtonStyle.Primary, disabled: kits.length === 0 }),

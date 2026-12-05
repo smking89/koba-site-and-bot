@@ -12,6 +12,9 @@ export const AUTO_KIT_DEFAULTS = Object.freeze({
   deliveredMessage: '{user}, your {kit} kit has been delivered.',
   cooldownMessage: '{user}, {kit} is on cooldown for another {minutes} min.',
   cooldownMinutes: 30,
+  // Server-wide command used when a kit has no command of its own. A kit's own
+  // template still wins; blank falls back to the built-in Console Edition gift.
+  commandTemplate: '',
 });
 
 const MAX_COOLDOWN_MINUTES = 10_080; // one week
@@ -41,6 +44,7 @@ export function autoKitSettings(guildId) {
     deliveredMessage: text(saved.deliveredMessage, AUTO_KIT_DEFAULTS.deliveredMessage).slice(0, 200),
     cooldownMessage: text(saved.cooldownMessage, AUTO_KIT_DEFAULTS.cooldownMessage).slice(0, 200),
     cooldownMinutes: clampCooldown(saved.cooldownMinutes ?? AUTO_KIT_DEFAULTS.cooldownMinutes),
+    commandTemplate: text(saved.commandTemplate, AUTO_KIT_DEFAULTS.commandTemplate).slice(0, 200),
   };
 }
 
@@ -109,7 +113,9 @@ export async function handleAutoKit({ guildId, serverId = null, gamertag, messag
     return { kit: kit.name, delivered: false, minutesLeft };
   }
 
-  await connection.send(buildKitCommand({ kitName: kit.name, gamertag: player, template: kit.rconCommand }));
+  await connection.send(
+    buildKitCommand({ kitName: kit.name, gamertag: player, template: kit.rconCommand || settings.commandTemplate }),
+  );
   cooldowns.set(cooldownKey, now);
   if (cooldowns.size > 20_000) cooldowns.clear();
   await say(connection, renderAutoKitMessage(settings.deliveredMessage, { user: player, kit: kit.name, minutes }));

@@ -67,9 +67,13 @@ and never paste tokens into chat or issue trackers.
 ## 4. Database and slash commands
 
 ```bash
-npm run migrate     # creates/updates the SQLite schema
-npm run deploy      # registers slash commands with Discord
+npm run migrate        # creates/updates the SQLite schema
+npm run deploy         # registers slash commands with Discord
+npm run deploy:global  # same, but publishes globally even when DISCORD_DEV_GUILD_ID is set
 ```
+
+`deploy:global` is the one to use when the bot should work in every server: it ignores
+`DISCORD_DEV_GUILD_ID` and clears the guild copies of the commands so nothing appears twice.
 
 `npm run deploy` registers globally by default; Discord can take up to an hour to propagate the
 first time. If `DISCORD_DEV_GUILD_ID` is set in `.env`, the script registers the commands only in that

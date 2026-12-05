@@ -13,6 +13,7 @@
     "start": "node --experimental-sqlite src/index.js",
     "dev": "node --experimental-sqlite --watch src/index.js",
     "deploy": "node --experimental-sqlite scripts/deploy-commands.js",
+    "deploy:global": "node --experimental-sqlite scripts/deploy-commands.js --global",
     "test:setup": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/setup-doctor.test.mjs",
     "test:link": "node --experimental-sqlite --no-warnings --test scripts/link-flow.test.mjs",
     "test:dashboard": "node --experimental-sqlite --no-warnings --test --test-force-exit scripts/dashboard.test.mjs",

@@ -479,6 +479,8 @@ export const DEFAULT_GUILD_SETTINGS = Object.freeze({
       deliveredMessage: '{user}, your {kit} kit has been delivered.',
       cooldownMessage: '{user}, {kit} is on cooldown for another {minutes} min.',
       cooldownMinutes: 30,
+      // Server-wide gift command for kits without their own. Tokens: {kit}, {user}.
+      commandTemplate: '',
     },
     // Custom mini-games (kept for existing saved settings).
     customGames: [],
