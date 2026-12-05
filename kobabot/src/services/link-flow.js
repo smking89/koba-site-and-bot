@@ -4,6 +4,12 @@ import { createLogger } from '../core/logger.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { getServer } from '../db/repositories/servers.js';
 import { getLinkByGamertag, getLinkByKobaId, upsertLink } from '../db/repositories/links.js';
+import {
+  deleteStoredAttempt,
+  listStoredAttempts,
+  pruneStoredAttempts,
+  saveStoredAttempt,
+} from '../db/repositories/link-attempts.js';
 import { QUICK_CHAT_PHRASES } from '../config/quick-chat.js';
 import { stripRichText } from '../utils/format.js';
 
@@ -18,8 +24,22 @@ export const QUICKCHAT_PHRASES = QUICK_CHAT_PHRASES.map((phrase) => phrase.label
 // Player KOBAids start with P and are P plus eight characters (older ones are shorter); business IDs start with B and are refused here.
 const KOBA_ID = /^\s*(?:koba\s*id\s*[:=-]?\s*)?([PB][2-9A-HJKMNP-Z]{5,8})\s*$/i;
 
-/** userId -> pending link. In memory on purpose: it expires in minutes. */
+/**
+ * userId -> pending link. The database is the source of truth, so a restart in
+ * the middle of the ten-minute window does not drop the player's attempt. The
+ * map is a write-through cache that keeps object identity for this run.
+ */
 const pending = new Map();
+let hydrated = false;
+
+function hydrate() {
+  if (hydrated) return;
+  hydrated = true;
+  pruneStoredAttempts();
+  for (const stored of listStoredAttempts()) pending.set(stored.userId, stored);
+}
+
+const persistAttempt = (attempt) => saveStoredAttempt(attempt);
 
 const normalise = (value) =>
   stripRichText(value).toLowerCase().replaceAll(/[^a-z0-9]+/g, ' ').trim();
@@ -58,20 +78,27 @@ export function startAttempt({ guildId, userId, platform, gamertag, region = nul
     expiresAt: Date.now() + EMOTE_WINDOW_MS,
     tries: 0,
   };
-  pending.set(userId, attempt);
+  hydrate();
+  pending.set(userId, persistAttempt(attempt));
   return { attempt };
 }
 
 export const getAttempt = (userId) => {
+  hydrate();
   const attempt = pending.get(userId);
   if (attempt && attempt.expiresAt <= Date.now()) {
     pending.delete(userId);
+    deleteStoredAttempt(userId);
     return null;
   }
   return attempt ?? null;
 };
 
-export const cancelAttempt = (userId) => pending.delete(userId);
+export const cancelAttempt = (userId) => {
+  hydrate();
+  deleteStoredAttempt(userId);
+  return pending.delete(userId);
+};
 
 const siteHeaders = () => ({ Authorization: `Bearer ${env.site.botApiSecret}` });
 
@@ -142,8 +169,9 @@ export async function quickLinkXbox({ guildId, userId, xuid }) {
 }
 
 /** The in-game chat hook. Called for every chat line the WebRCON manager parses. */
-export function onGameChat(event, client) {
+export function onGameChat(event, client, connection = null) {
   if (!event?.player?.name) return;
+  hydrate();
   for (const attempt of pending.values()) {
     if (attempt.stage !== 'emote' || attempt.expiresAt <= Date.now()) continue;
     if (attempt.serverId && attempt.serverId !== event.serverId) continue;
@@ -152,10 +180,15 @@ export function onGameChat(event, client) {
 
     attempt.stage = 'koba';
     attempt.expiresAt = Date.now() + KOBA_ID_WINDOW_MS;
+    persistAttempt(attempt);
     log.info(`Quick chat verified for ${attempt.gamertag} (user ${attempt.userId}).`);
-    askForKobaId(client, attempt).catch((error) =>
-      log.warn(`Could not DM ${attempt.userId} (DMs closed, or the bot is blocked): ${error.message}`),
-    );
+    deliverKobaIdPrompt(client, attempt, connection).then((sent) => {
+      if (sent || attempt.stage !== 'koba') return;
+      // The DM was refused, so put the attempt back on the quick-chat step: the
+      // player can open their DMs and send the same phrase again in the window.
+      attempt.stage = 'emote';
+      persistAttempt(attempt);
+    });
   }
 }
 
@@ -180,6 +213,66 @@ export const kobaIdPrompt = (attempt) =>
 export async function askForKobaId(client, attempt) {
   const user = await client.users.fetch(attempt.userId);
   await user.send({ embeds: [kobaIdPrompt(attempt)] });
+}
+
+/** userId -> last time a refused DM was reported, so the dev channel stays readable. */
+const dmFailures = new Map();
+const DM_REPORT_MS = 10 * 60 * 1000;
+
+async function reportDmFailure(client, attempt, error) {
+  const reason = error?.code === 50007 || /cannot send messages to this user/i.test(error?.message ?? '')
+    ? 'DMs are closed for this user'
+    : error?.message ?? 'unknown error';
+  log.warn(`Could not DM ${attempt.userId} (${reason}).`);
+
+  const last = dmFailures.get(attempt.userId) ?? 0;
+  if (Date.now() - last < DM_REPORT_MS) return;
+  dmFailures.set(attempt.userId, Date.now());
+
+  if (!env.discord.developerLogChannelId || !client?.isReady?.()) return;
+  try {
+    const channel = await client.channels.fetch(env.discord.developerLogChannelId).catch(() => null);
+    if (!channel?.isTextBased?.()) return;
+    await channel.send({
+      embeds: [
+        buildEmbed({
+          title: 'Link DM could not be sent',
+          color: COLORS.warning,
+          description: 'The player verified in game, but Discord refused the KOBAid DM. They were told in game chat instead.',
+          fields: [
+            { name: 'Discord user', value: `<@${attempt.userId}>`, inline: true },
+            { name: 'Gamertag', value: attempt.gamertag, inline: true },
+            { name: 'Reason', value: String(reason).slice(0, 1024) },
+          ],
+        }),
+      ],
+      allowedMentions: { parse: [] },
+    });
+  } catch (reportingError) {
+    log.warn(`Could not report the refused DM: ${reportingError.message}`);
+  }
+}
+
+/**
+ * Sends the KOBAid prompt, and when Discord refuses the DM the player is told
+ * in game chat (where they just spoke) and the failure is reported to the
+ * developer channel. Returns false so the caller can reopen the quick-chat step.
+ */
+export async function deliverKobaIdPrompt(client, attempt, connection = null) {
+  try {
+    await askForKobaId(client, attempt);
+    return true;
+  } catch (error) {
+    const closed = error?.code === 50007 || /cannot send messages to this user/i.test(error?.message ?? '');
+    if (connection?.send) {
+      const line = closed
+        ? `${attempt.gamertag}, KOBAbot could not DM you: your Discord DMs are closed. Turn on "Allow direct messages from server members", then send the quick chat again.`
+        : `${attempt.gamertag}, KOBAbot could not DM you. Run /link again in Discord.`;
+      await connection.send(`say ${line.replace(/[\r\n;"]+/g, ' ').slice(0, 240)}`).catch(() => null);
+    }
+    await reportDmFailure(client, attempt, error);
+    return false;
+  }
 }
 
 /** Asks the site whether this KOBAid exists. */
@@ -212,6 +305,7 @@ export async function onDirectMessage(message) {
     return true;
   }
   attempt.tries += 1;
+  persistAttempt(attempt);
   if (attempt.tries > 5) {
     cancelAttempt(attempt.userId);
     await message.reply('Too many tries. Run `/link` to start again.').catch(() => null);

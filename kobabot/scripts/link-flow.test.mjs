@@ -40,6 +40,7 @@ const { initDatabase } = await import('../src/db/index.js');
 initDatabase();
 const flow = await import('../src/services/link-flow.js');
 const { getLink, listLinksForUser, upsertLink } = await import('../src/db/repositories/links.js');
+const { getStoredAttempt } = await import('../src/db/repositories/link-attempts.js');
 const { openLinkPanel } = await import('../src/components/link.js');
 
 test.after(() => site.close());
@@ -104,6 +105,39 @@ test('the console quick-chat code advances the link and sends the KOBAid DM', as
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(flow.getAttempt(OTHER).stage, 'koba');
   assert.equal(sends.length, 1, 'the KOBAid prompt is DMed');
+  flow.cancelAttempt(OTHER);
+});
+
+test('a link attempt is stored, so a restart does not lose the ten-minute window', () => {
+  const started = flow.startAttempt({ guildId: GUILD, userId: OTHER, platform: 'xbox', gamertag: 'Restart Player', serverId: 's1' });
+  const stored = getStoredAttempt(OTHER);
+  assert.equal(stored.gamertag, 'Restart Player');
+  assert.equal(stored.stage, 'emote');
+  assert.equal(stored.emoteId, started.attempt.emoteId);
+  flow.cancelAttempt(OTHER);
+  assert.equal(getStoredAttempt(OTHER), null, 'cancelling clears the stored attempt');
+});
+
+test('a refused DM falls back to game chat and keeps the attempt usable', async () => {
+  const started = flow.startAttempt({ guildId: GUILD, userId: OTHER, platform: 'xbox', gamertag: 'No DMs', serverId: 's1' });
+  const said = [];
+  const connection = { send: async (line) => said.push(line) };
+  const client = {
+    users: {
+      fetch: async () => {
+        const error = new Error('Cannot send messages to this user');
+        error.code = 50007;
+        throw error;
+      },
+    },
+    isReady: () => false,
+  };
+  flow.onGameChat({ serverId: 's1', player: { name: 'No DMs' }, message: started.attempt.emoteId }, client, connection);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(said.length, 1, 'the player is told in game chat');
+  assert.match(said[0], /No DMs/);
+  assert.match(said[0], /DMs are closed/);
+  assert.equal(flow.getAttempt(OTHER).stage, 'emote', 'they can send the quick chat again');
   flow.cancelAttempt(OTHER);
 });
 

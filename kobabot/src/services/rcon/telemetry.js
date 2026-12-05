@@ -423,7 +423,8 @@ export class TelemetryRouter {
   }
 
   async handleChat(server, event) {
-    onGameChat(event, this.client);
+    // The server connection is passed so a refused KOBAid DM can fall back to game chat.
+    onGameChat(event, this.client, server);
     if (!event.message) return;
 
     await this.handleHomeChat(server, event);
