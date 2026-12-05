@@ -146,9 +146,9 @@ async function overlay(outer, rim) {
   } else {
     g.fillStyle = GOLD;
     g.beginPath();
-    g.moveTo(C, C - outer * 1.04);
-    g.lineTo(C - 9, C - outer * 0.86);
-    g.lineTo(C + 9, C - outer * 0.86);
+    g.moveTo(C, C - outer * 0.82);
+    g.lineTo(C - 9, C - outer * 1.02);
+    g.lineTo(C + 9, C - outer * 1.02);
     g.closePath();
     g.fill();
   }

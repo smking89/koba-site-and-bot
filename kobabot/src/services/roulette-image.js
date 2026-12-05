@@ -48,13 +48,13 @@ function tinted(img, colour, size) {
 
 export const pocketColour = (n) => (n === 0 ? 'green' : RED.has(n) ? 'red' : 'black');
 
-/** The winning-pocket pointer, drawn when the operator has no marker art. */
+/** The winning-pocket pointer, drawn when the operator has no marker art. It points down into the rim. */
 function pointer(g, outer) {
   g.fillStyle = GOLD;
   g.beginPath();
-  g.moveTo(C, C - outer * 1.04);
-  g.lineTo(C - 15, C - outer * 0.84);
-  g.lineTo(C + 15, C - outer * 0.84);
+  g.moveTo(C, C - outer * 0.8);
+  g.lineTo(C - 15, C - outer * 1.03);
+  g.lineTo(C + 15, C - outer * 1.03);
   g.closePath();
   g.fill();
 }

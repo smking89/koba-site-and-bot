@@ -58,6 +58,9 @@ export function stripRichText(value) {
  */
 export function cleanServerLabel(value, fallback = 'server') {
   const text = stripRichText(String(value ?? ''))
+    // Chat also copies an unterminated tag ("<Color=Green" with no closing ">"),
+    // so any tag fragment left at the end is dropped too.
+    .replaceAll(/<\/?(?:color|size|material|alpha|font|b|i|u)(?:\s*=\s*[^<>]*)?$/gi, '')
     .replaceAll(/\s+/g, ' ')
     .trim();
   return text || fallback;
