@@ -35,7 +35,7 @@ non-jailed (root) SSH account, or use **cPanel → Software → Setup Node.js Ap
 ```bash
 git clone https://github.com/smking89/koba-site-and-bot.git ~/koba-site-and-bot
 cd ~/koba-site-and-bot/kobabot
-git checkout freebuff/05a16d902de0f1a100ef609d   # branch with open mode + plan commands
+git checkout freebuff/kit-panels-binds-and-killfeed-fix   # open mode, plan commands, docs
 npm ci --no-audit --no-fund
 ```
 
