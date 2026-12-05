@@ -42,7 +42,7 @@ import { parseRouletteBet, spinRoulette } from '../src/services/games/roulette.j
 import { PLINKO_MULTIPLIERS, PLINKO_ROWS, dropPlinko } from '../src/services/games/plinko.js';
 import { JACKPOT_ODDS, JACKPOT_SEED, awardJackpot, contributeJackpot, getJackpot, getJackpotHistory } from '../src/services/jackpot-service.js';
 import { buyJackpotTicket, drawJackpot, getJackpotDrawHistory, getJackpotDrawState } from '../src/services/jackpot-raffle-service.js';
-import { getGameConfig } from '../src/services/games/game-config.js';
+import { getGameConfig, isLegacyGameId } from '../src/services/games/game-config.js';
 import { awardGamePrize } from '../src/services/game-prize-service.js';
 import { liveTotals, recordLiveStats } from '../src/services/server-live-service.js';
 import { statsLine } from '../src/services/stats-channels.js';
@@ -4044,6 +4044,27 @@ async function main() {
     ok('BRAND_LOGO_URL replaces the KOBA mark', resolveBrandLogo({ envLogo: 'https://example.com/ok.png' }) === 'https://example.com/ok.png');
     ok('a BRAND_LOGO_URL that is not a link is ignored', resolveBrandLogo({ envLogo: './logo.png' }) === DEFAULT_BRAND_LOGO);
     ok('no embed footer carries a retired logo', (await Promise.all([...registry.panels.values()].map((panel) => panel.render({ ctx: makeCtx(), params: {} })))).every((payload) => payload.embeds.every((e) => !/i\.ibb\.co\/wZj01YTN|astro/i.test(JSON.stringify((e.toJSON?.() ?? e).footer ?? '')))));
+  }
+
+  // The rename is one-way: the old id is read through the fallback table, never written again.
+  {
+    const fsMod = await import('node:fs');
+    const pathMod = await import('node:path');
+    const urlMod = await import('node:url');
+    const srcRoot = urlMod.fileURLToPath(new URL('../src/', import.meta.url));
+    const walk = (dir) => fsMod.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = pathMod.join(dir, entry.name);
+      if (entry.isDirectory()) return walk(full);
+      return entry.name.endsWith('.js') ? [full] : [];
+    });
+    // Only the legacy fallback table may spell the old id; everything else derives from it.
+    const legacyReaders = new Set(['services/games/game-config.js']);
+    const offenders = walk(srcRoot)
+      .filter((file) => !legacyReaders.has(pathMod.relative(srcRoot, file).replaceAll('\\', '/')))
+      .filter((file) => /(['"])uno\1/.test(fsMod.readFileSync(file, 'utf8')))
+      .map((file) => pathMod.relative(srcRoot, file));
+    ok('no game id literal "uno" outside the legacy fallback', offenders.length === 0, offenders.join(', '));
+    ok('old game ids are recognised and current ones are not', isLegacyGameId('uno') && !isLegacyGameId('colour-clash'));
   }
 
   console.log(`\n${checks - failures.length}/${checks} smoke checks passed.`);

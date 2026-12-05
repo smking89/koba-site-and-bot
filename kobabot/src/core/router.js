@@ -10,6 +10,7 @@ import { reportError } from './reporter.js';
 import { ensureGuild, getGuild, getGuildSettings } from '../db/repositories/guilds.js';
 import { getTeamForUser } from '../db/repositories/teams.js';
 import { parseCustomId } from '../ui/components.js';
+import { isLegacyGameId } from '../services/games/game-config.js';
 import { assertFeatureEnabled, featureForCommand } from '../services/feature-service.js';
 import { createLogger } from './logger.js';
 import { PRIVATE_GUILD_MESSAGE, isPrivateGuild } from './private.js';
@@ -157,6 +158,15 @@ async function handleComponent(client, interaction) {
   const parsed = parseCustomId(interaction.customId);
   if (!parsed) {
     await safeEphemeral(interaction, 'This panel has expired. Run the command again.');
+    return;
+  }
+
+  // Panels posted before the Colour Clash rename still carry its old id, and their sessions are long gone.
+  if (isLegacyGameId(parsed.handler) || isLegacyGameId(parsed.args[0])) {
+    await safeEphemeral(
+      interaction,
+      'That button is from an old panel: the game is called **Colour Clash** now. Run `/play` and choose it to start a new match.',
+    );
     return;
   }
 

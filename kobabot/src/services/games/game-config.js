@@ -101,6 +101,11 @@ function boolean(value, fallback) {
 /** Ids stored by earlier versions, read as a fallback so the rename does not reset a guild's setting. */
 const LEGACY_GAME_IDS = Object.freeze({ 'colour-clash': 'uno' });
 
+/** True for an id a game no longer uses: old panels and stored rows still spell the pre-rename one. */
+export function isLegacyGameId(id) {
+  return Object.values(LEGACY_GAME_IDS).includes(String(id ?? ''));
+}
+
 function storedValue(raw, id) {
   return raw?.[id] ?? (LEGACY_GAME_IDS[id] ? raw?.[LEGACY_GAME_IDS[id]] : undefined);
 }
