@@ -128,13 +128,20 @@ export default {
         button({ id: customId('kit', 'remove'), label: 'Remove kit', style: ButtonStyle.Danger, disabled: kits.length === 0 }),
         button({ id: customId('kit', 'map'), label: 'KAOSBOT map', disabled: kits.length === 0 }),
       ),
-      row(
-        button({ id: customId('kit', 'messages'), label: 'Messages' }),
-        button({ id: customId('kit', 'toggle'), label: autoKit.enabled ? 'Auto-kits off' : 'Auto-kits on' }),
-        button({ id: customId('ppanel', 'open'), label: 'Player view' }),
-      ),
-      navRow({ backPanel: 'kit-panel' }),
     ];
+    // Discord allows five action rows per message. The quick-chat editor takes up
+    // to three, so the secondary row steps aside while it is open; the nav row
+    // always stays so Back and Close are reachable.
+    if (controls.length < 4) {
+      controls.push(
+        row(
+          button({ id: customId('kit', 'messages'), label: 'Messages' }),
+          button({ id: customId('kit', 'toggle'), label: autoKit.enabled ? 'Auto-kits off' : 'Auto-kits on' }),
+          button({ id: customId('ppanel', 'open'), label: 'Player view' }),
+        ),
+      );
+    }
+    controls.push(navRow({ backPanel: 'kit-panel' }));
 
     return { embeds: [embed], components: controls };
   },

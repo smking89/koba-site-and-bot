@@ -4,6 +4,8 @@ import { createLogger } from '../core/logger.js';
 import { buildEmbed } from '../ui/embeds.js';
 import { getServer } from '../db/repositories/servers.js';
 import { getLinkByGamertag, getLinkByKobaId, upsertLink } from '../db/repositories/links.js';
+import { QUICK_CHAT_PHRASES } from '../config/quick-chat.js';
+import { stripRichText } from '../utils/format.js';
 
 const log = createLogger('link-flow');
 
@@ -11,20 +13,35 @@ export const EMOTE_WINDOW_MS = 10 * 60 * 1000;
 export const KOBA_ID_WINDOW_MS = 10 * 60 * 1000;
 export const REGIONS = ['NA-East', 'NA-West', 'EU', 'SA', 'APAC'];
 export const CONSOLES = ['PS5', 'PS4'];
-/** Console quick-chat phrases. One is picked at random for each attempt. */
-export const QUICKCHAT_PHRASES = ['Hello', 'Thanks', 'Help', 'Yes', 'No', 'Sorry', 'Follow me', 'Wait'];
+/** Console quick-chat phrases the bot asks for. One is picked at random for each attempt. */
+export const QUICKCHAT_PHRASES = QUICK_CHAT_PHRASES.map((phrase) => phrase.label);
 // Player KOBAids start with P and are P plus eight characters (older ones are shorter); business IDs start with B and are refused here.
 const KOBA_ID = /^\s*(?:koba\s*id\s*[:=-]?\s*)?([PB][2-9A-HJKMNP-Z]{5,8})\s*$/i;
 
 /** userId -> pending link. In memory on purpose: it expires in minutes. */
 const pending = new Map();
 
-const normalise = (value) => String(value ?? '').toLowerCase().replaceAll(/[^a-z0-9]+/g, ' ').trim();
+const normalise = (value) =>
+  stripRichText(value).toLowerCase().replaceAll(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * Console builds send a quick chat as its code (`d11_quick_chat_...`), typed
+ * builds send the words, so a bind matches either the phrase or its code.
+ */
+export function matchesEmote(attempt, message) {
+  const line = normalise(message);
+  if (!line) return false;
+  if (attempt?.emoteId && line.includes(normalise(attempt.emoteId))) return true;
+  return Boolean(attempt?.emote) && line === normalise(attempt.emote);
+}
 
 export function startAttempt({ guildId, userId, platform, gamertag, region = null, console: consoleType = null, serverId = null }) {
   const existing = getLinkByGamertag(guildId, gamertag);
   if (existing && existing.user_id !== userId) return { error: 'That gamertag is already linked to another Discord account.' };
 
+  // A catalogue phrase is used so the console's code (`d11_quick_chat_...`) can be
+  // matched, not just the words a typed chat line would carry.
+  const phrase = QUICK_CHAT_PHRASES[Math.floor(Math.random() * QUICK_CHAT_PHRASES.length)];
   const attempt = {
     guildId,
     userId,
@@ -36,7 +53,8 @@ export function startAttempt({ guildId, userId, platform, gamertag, region = nul
     // Both consoles prove the gamertag in game. Being online is not proof: anyone could type the
     // gamertag of a player who happens to be on the server.
     stage: 'emote',
-    emote: QUICKCHAT_PHRASES[Math.floor(Math.random() * QUICKCHAT_PHRASES.length)],
+    emote: phrase.label,
+    emoteId: phrase.id,
     expiresAt: Date.now() + EMOTE_WINDOW_MS,
     tries: 0,
   };
@@ -130,12 +148,14 @@ export function onGameChat(event, client) {
     if (attempt.stage !== 'emote' || attempt.expiresAt <= Date.now()) continue;
     if (attempt.serverId && attempt.serverId !== event.serverId) continue;
     if (normalise(event.player.name) !== normalise(attempt.gamertag)) continue;
-    if (normalise(event.message) !== normalise(attempt.emote)) continue;
+    if (!matchesEmote(attempt, event.message)) continue;
 
     attempt.stage = 'koba';
     attempt.expiresAt = Date.now() + KOBA_ID_WINDOW_MS;
     log.info(`Quick chat verified for ${attempt.gamertag} (user ${attempt.userId}).`);
-    askForKobaId(client, attempt).catch((error) => log.warn(`Could not DM ${attempt.userId}: ${error.message}`));
+    askForKobaId(client, attempt).catch((error) =>
+      log.warn(`Could not DM ${attempt.userId} (DMs closed, or the bot is blocked): ${error.message}`),
+    );
   }
 }
 

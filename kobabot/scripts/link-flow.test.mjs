@@ -95,6 +95,18 @@ test('manual Xbox must send the quick chat in game, being online is not enough',
   flow.cancelAttempt(OTHER);
 });
 
+test('the console quick-chat code advances the link and sends the KOBAid DM', async () => {
+  const started = flow.startAttempt({ guildId: GUILD, userId: OTHER, platform: 'xbox', gamertag: 'Code Sender', serverId: 's1' });
+  // Console Edition sends the phrase as a code, not as its words.
+  const sends = [];
+  const client = { users: { fetch: async () => ({ send: async (payload) => sends.push(payload) }) } };
+  flow.onGameChat({ serverId: 's1', player: { name: 'Code Sender' }, message: started.attempt.emoteId }, client);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(flow.getAttempt(OTHER).stage, 'koba');
+  assert.equal(sends.length, 1, 'the KOBAid prompt is DMed');
+  flow.cancelAttempt(OTHER);
+});
+
 test("a KOBAid that belongs to another Discord account is refused", async () => {
   const replies = [];
   flow.startAttempt({ guildId: '555555555555555555', userId: OTHER, platform: 'xbox', gamertag: 'Thief', serverId: 's1' });
